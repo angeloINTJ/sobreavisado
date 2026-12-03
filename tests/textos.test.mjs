@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  diaCurto, diaLongo, emQuantoTempo, iniciais, intervaloDeDias, maiuscula, primeiroNome, quandoMuda, quandoSincronizou,
-  tituloDoMes,
+  agruparDias, diaCurto, diaLongo, emQuantoTempo, fraseDoConflito, iniciais, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
+  quandoSincronizou, tipoDeAusencia, tituloDoMes,
 } from '../app/js/dominio/textos.js';
 
 const AGORA = new Date(2026, 11, 3, 14, 30); // quinta, 3 de dezembro de 2026, 14:30
@@ -62,4 +62,34 @@ test('textos: nomes, iniciais e maiúscula inicial', () => {
   assert.equal(iniciais('Élio da Costa'), 'ÉC', 'o acento fica');
   assert.equal(maiuscula('amanhã às 08:00'), 'Amanhã às 08:00');
   assert.equal(maiuscula(''), '');
+});
+
+test('textos: o tipo da ausência no meio da frase; um tipo desconhecido volta como veio', () => {
+  assert.equal(tipoDeAusencia('ferias'), 'férias');
+  assert.equal(tipoDeAusencia('indisponivel'), 'indisponível');
+  assert.equal(maiuscula(tipoDeAusencia('ferias')), 'Férias');
+  assert.equal(tipoDeAusencia('viagem'), 'viagem');
+  // O que o objeto herda não é um tipo.
+  assert.equal(tipoDeAusencia('constructor'), 'constructor');
+});
+
+test('textos: dias seguidos viram blocos, mesmo fora de ordem, repetidos e na virada do mês e do ano', () => {
+  assert.deepEqual(agruparDias([]), []);
+  assert.deepEqual(agruparDias(['2026-12-05']), [{ inicio: '2026-12-05', fim: '2026-12-05', dias: 1 }]);
+  assert.deepEqual(agruparDias(['2026-12-03', '2026-12-02', '2026-12-04', '2026-12-08', '2026-12-02']), [
+    { inicio: '2026-12-02', fim: '2026-12-04', dias: 3 },
+    { inicio: '2026-12-08', fim: '2026-12-08', dias: 1 },
+  ]);
+  assert.deepEqual(agruparDias(['2027-01-03', '2026-12-31', '2027-01-01']), [
+    { inicio: '2026-12-31', fim: '2027-01-01', dias: 2 },
+    { inicio: '2027-01-03', fim: '2027-01-03', dias: 1 },
+  ]);
+  // Um dia de intervalo já separa os blocos.
+  assert.equal(agruparDias(['2026-12-02', '2026-12-04']).length, 2);
+});
+
+test('textos: a frase do conflito concorda em número, no dia e na ausência', () => {
+  assert.equal(fraseDoConflito(1), 'Você tem 1 dia de sobreaviso durante a sua ausência.');
+  assert.equal(fraseDoConflito(2), 'Você tem 2 dias de sobreaviso durante as suas ausências.');
+  assert.equal(fraseDoConflito(31), 'Você tem 31 dias de sobreaviso durante as suas ausências.');
 });

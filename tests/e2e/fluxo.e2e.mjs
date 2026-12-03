@@ -16,6 +16,12 @@
  *   4. ligar ao GitHub: no arquivo só há cifra;
  *   5. o convite leva a escala ao aparelho B; edições simultâneas dos dois
  *      convergem; uma edição sem rede sobe quando a rede volta;
+ *   5b. ausências: no aparelho B, quem usa o aparelho é escolhido no próprio
+ *      formulário e cada campo erra por si; as férias de Bruno chegam ao
+ *      aparelho A (ponto e nomes no dia do calendário, "Ausentes neste dia" na
+ *      folha); a ausência de Ana que se cruza com a dele é aviso, não bloqueio;
+ *      a de outra pessoa abre só para leitura; cancelar pede confirmação; as
+ *      passadas ficam recolhidas; "constructor" na URL abre "não encontrada";
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
  *
@@ -37,8 +43,10 @@ import { criarGitHubFalso } from '../apoio/github_falso.mjs';
 import { decifrar } from '../../app/js/dados/cripto.js';
 import { deBase64Url } from '../../app/js/dominio/base64.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
+import { somarDias } from '../../app/js/dominio/datas.js';
 import { ajustesDe } from '../../app/js/dominio/escala.js';
-import { plantaoAgora } from '../../app/js/dominio/plantao.js';
+import { diaDePlantao, plantaoAgora } from '../../app/js/dominio/plantao.js';
+import { diaLongo, maiuscula } from '../../app/js/dominio/textos.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -97,6 +105,19 @@ function lerDoArmazem(pagina, chave) {
       leitura.onerror = () => rejeitar(leitura.error);
     };
   }), chave);
+}
+
+/** Grava uma chave no IndexedDB do app, na página: para um estado que a tela não cria. */
+function gravarNoArmazem(pagina, chave, valor) {
+  return pagina.evaluate(([nome, dado]) => new Promise((resolver, rejeitar) => {
+    const pedido = indexedDB.open('sobreavisado', 1);
+    pedido.onerror = () => rejeitar(pedido.error);
+    pedido.onsuccess = () => {
+      const escrita = pedido.result.transaction('chaves', 'readwrite').objectStore('chaves').put(dado, nome);
+      escrita.onsuccess = () => resolver();
+      escrita.onerror = () => rejeitar(escrita.error);
+    };
+  }), [chave, valor]);
 }
 
 /** Espera uma condição sobre a página, conferindo de novo até dar certo. */
@@ -297,6 +318,158 @@ async function principal() {
       await b.locator('.agora-nome').waitFor();
       const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
       assert.deepEqual(docB.dias, docA.dias);
+    });
+
+    // ---- ausências: no aparelho B quem usa é Bruno, e no A é Ana. Cada um escolhe no formulário, ali mesmo.
+    const ferias = {};
+    const rotuloDoDia = (chave) => maiuscula(diaLongo(chave));
+    const sincronizar = (pagina) => pagina.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
+    const ausenciasDe = async (pagina, pessoa) => Object.values((await lerDoArmazem(pagina, 'documento')).ausencias).filter((x) => x.pessoa === pessoa);
+
+    await passo('ausências, aparelho B: escolhe quem o usa no formulário, vê o erro de cada campo e marca férias', async () => {
+      await b.goto(`${base}#/pessoas`);
+      const acesso = b.getByRole('link', { name: /Ausências/ });
+      await acesso.getByText('Nenhuma marcada').waitFor();
+      await capturar(b, '12a-pessoas-com-acesso');
+      await acesso.click();
+      await b.getByText('Nenhuma ausência marcada').waitFor();
+      assert.equal(await b.locator('nav a[aria-current="page"]').innerText(), 'Pessoas', 'as rotas de ausência acendem o destino Pessoas');
+      await capturar(b, '12b-ausencias-vazio');
+
+      // Os dias de Bruno daqui para a frente: as férias cobrem dois deles.
+      const docB = await lerDoArmazem(b, 'documento');
+      const bruno = Object.keys(docB.pessoas).find((id) => docB.pessoas[id].nome === 'Bruno Reis');
+      const hoje = diaDePlantao(new Date(await b.evaluate(() => Date.now())), ajustesDe(docB).horaPassagem);
+      const diasDeBruno = Object.keys(docB.dias).filter((dia) => dia >= hoje && docB.dias[dia].p === bruno).sort();
+      assert.ok(diasDeBruno.length >= 2, 'o modelo dá a Bruno pelo menos dois dias daqui para a frente');
+      Object.assign(ferias, { bruno, hoje, fim: diasDeBruno[1] });
+
+      await b.getByRole('link', { name: 'Marcar ausência' }).click();
+      // Sem "quem usa este aparelho", o formulário pergunta ali mesmo.
+      await b.getByLabel('Quem usa este aparelho').selectOption({ label: 'Bruno Reis' });
+      await b.getByLabel('Início').waitFor();
+      assert.equal((await lerDoArmazem(b, 'aparelho')).eu, bruno, 'a escolha fica guardada neste aparelho');
+      assert.equal(await b.locator('nav a[aria-current="page"]').innerText(), 'Pessoas');
+      await capturar(b, '12c-ausencia-nova');
+
+      // Sem tipo e com o fim antes do início: um erro por campo, cada um dizendo o que fazer. Nada é gravado.
+      await b.getByLabel('Fim', { exact: true }).fill(somarDias(hoje, -1));
+      await b.getByRole('button', { name: 'Salvar ausência' }).click();
+      await b.getByText('Escolha o tipo da ausência').waitFor();
+      await b.getByText('O fim vem antes do início').waitFor();
+      await capturar(b, '12d-ausencia-erro');
+      assert.deepEqual(await ausenciasDe(b, bruno), [], 'com erro, nada é gravado');
+
+      await b.getByLabel('Férias').check();
+      await b.getByLabel('Fim', { exact: true }).fill(ferias.fim);
+      await b.getByRole('button', { name: 'Salvar ausência' }).click();
+      await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      const linhaDeBruno = b.locator('li.linha-ausencia', { hasText: 'Bruno Reis' });
+      await linhaDeBruno.waitFor();
+      assert.match(await linhaDeBruno.innerText(), /Férias/);
+      assert.deepEqual((await ausenciasDe(b, bruno)).map((x) => [x.tipo, x.inicio, x.fim, x.removida]), [['ferias', hoje, ferias.fim, false]]);
+      // Bruno está escalado em dois dos dias das férias: a lista e a tela Agora dizem isso, em texto neutro.
+      await b.getByText('Você tem 2 dias de sobreaviso durante as suas ausências.').waitFor();
+      await capturar(b, '12e-ausencias-lista');
+      await b.goto(`${base}#/pessoas`);
+      await b.getByRole('link', { name: /Ausências/ }).getByText('1 próxima').waitFor();
+      await b.goto(base);
+      await b.getByText('Você tem 2 dias de sobreaviso durante as suas ausências.').waitFor();
+      await capturar(b, '12f-agora-com-conflito');
+
+      await sincronizar(b);
+      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'as férias subiram ao GitHub', 15_000);
+    });
+
+    await passo('ausências, aparelho A: as férias de B chegam, com o ponto e os nomes no dia e na folha do dia', async () => {
+      await a.goto(`${base}#/mes`);
+      const celula = a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(ferias.hoje)}"]`);
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return /Ausentes: Bruno Reis \(férias\)/.test(await celula.getAttribute('aria-label', { timeout: 2000 }).catch(() => ''));
+      }, 'as férias de B chegaram ao aparelho A', 20_000);
+      assert.notEqual(await celula.getAttribute('data-ausencia'), null, 'o dia das férias tem o ponto');
+      // O dia anterior ao início, se está na grade, não tem o ponto.
+      const antes = a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(somarDias(ferias.hoje, -1))}"]`);
+      if (await antes.count()) assert.equal(await antes.getAttribute('data-ausencia'), null, 'o dia antes das férias não tem o ponto');
+      await a.getByText('O ponto marca um dia com alguém ausente').waitFor();
+      await capturar(a, '12g-mes-com-ausente');
+
+      await celula.click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByText('Ausentes neste dia: Bruno Reis (férias).').waitFor();
+      await capturar(a, '12h-folha-com-ausente');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+    });
+
+    await passo('ausências, aparelho A: uma ausência que se cruza com a de B é aviso, não bloqueio; a de B abre só para leitura', async () => {
+      await a.goto(`${base}#/ausencias/nova`);
+      await a.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
+      await a.getByLabel('Indisponível').check();
+      await a.getByLabel('Início').fill(ferias.hoje);
+      await a.getByLabel('Fim', { exact: true }).fill(ferias.hoje);
+      const aviso = a.locator('.faixa-alerta');
+      await aviso.getByText('Outra pessoa ausente nesses dias').waitFor();
+      await aviso.getByText('Bruno Reis').waitFor();
+      await capturar(a, '12i-ausencia-sobreposicao');
+      await a.getByRole('button', { name: 'Salvar ausência' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      assert.equal(await a.locator('li.linha-ausencia').count(), 2, 'a ausência que se cruza foi gravada, ao lado da de B');
+      assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Pessoas');
+
+      await a.locator('li.linha-ausencia', { hasText: 'Bruno Reis' }).locator('a').click();
+      await a.getByText('Só Bruno muda ou cancela esta ausência.').waitFor();
+      assert.equal(await a.getByRole('button', { name: 'Salvar ausência' }).count(), 0, 'a ausência de outra pessoa não abre para edição');
+      await capturar(a, '12j-ausencia-leitura');
+    });
+
+    await passo('ausências, aparelho B: cancelar a própria ausência pede confirmação; desistir não grava nada', async () => {
+      await b.goto(`${base}#/ausencias`);
+      await b.locator('li.linha-ausencia', { hasText: 'Bruno Reis' }).locator('a').click();
+      await b.getByRole('button', { name: 'Salvar ausência' }).waitFor();
+      await b.getByRole('button', { name: 'Cancelar ausência' }).click();
+      const dialogo = b.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: 'Cancelar esta ausência?' }).waitFor();
+      await capturar(b, '12k-cancelar-ausencia');
+      await dialogo.getByRole('button', { name: 'Manter ausência' }).click();
+      await dialogo.waitFor({ state: 'detached' });
+      assert.deepEqual((await ausenciasDe(b, ferias.bruno)).map((x) => x.removida), [false], 'desistir não grava a lápide');
+      await b.getByRole('button', { name: 'Cancelar ausência' }).click();
+      await dialogo.getByRole('button', { name: 'Cancelar ausência' }).click();
+      await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      assert.deepEqual((await ausenciasDe(b, ferias.bruno)).map((x) => x.removida), [true], 'cancelar grava a lápide, não apaga o registro');
+      assert.equal(await b.locator('li.linha-ausencia', { hasText: 'Bruno Reis' }).count(), 0, 'a ausência cancelada sai da lista');
+    });
+
+    await passo('ausências, aparelho B: as passadas ficam recolhidas e abrem num toque', async () => {
+      // O fim de uma ausência nova não pode ter passado, então a passada entra direto no armazém,
+      // com B sem nada esperando para subir (uma rodada em curso regravaria o documento).
+      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'B sem nada esperando para subir', 15_000);
+      const documento = await lerDoArmazem(b, 'documento');
+      const passada = { pessoa: ferias.bruno, inicio: somarDias(ferias.hoje, -10), fim: somarDias(ferias.hoje, -8), tipo: 'indisponivel', removida: false, t: 1, por: 'e2e' };
+      await gravarNoArmazem(b, 'documento', { ...documento, ausencias: { ...documento.ausencias, 'passada-e2e': passada } });
+      await b.reload();
+      await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      const resumo = b.locator('details.recolher > summary', { hasText: 'Passadas (1)' });
+      await resumo.waitFor();
+      const linhaPassada = b.locator('details.recolher li.linha-ausencia').first();
+      assert.equal(await linhaPassada.isVisible(), false, 'as passadas começam recolhidas');
+      await resumo.click();
+      await linhaPassada.waitFor();
+      assert.match(await linhaPassada.innerText(), /Indisponível/);
+      await capturar(b, '12l-ausencias-passadas');
+    });
+
+    await passo('um id herdado de Object.prototype na URL abre "não encontrada", não uma tela quebrada', async () => {
+      for (const [rota, titulo] of [
+        ['pessoas/constructor', 'Pessoa não encontrada'], ['pessoas/__proto__', 'Pessoa não encontrada'],
+        ['ausencias/constructor', 'Ausência não encontrada'], ['ausencias/__proto__', 'Ausência não encontrada'],
+      ]) {
+        await a.goto(`${base}#/${rota}`);
+        await a.getByRole('heading', { level: 1, name: titulo }).waitFor();
+      }
+      await capturar(a, '12m-ausencia-nao-encontrada');
     });
 
     await passo('edições simultâneas nos dois aparelhos convergem', async () => {

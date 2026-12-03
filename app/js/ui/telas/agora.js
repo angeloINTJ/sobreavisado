@@ -5,7 +5,8 @@
  *   1. quem está com o celular (a foto grande; tocar nela abre o WhatsApp);
  *   2. até quando e quem recebe depois;
  *   3. como fica a semana;
- *   4. quando são os meus próximos dias (se o aparelho sabe quem eu sou).
+ *   4. quando são os meus próximos dias (se o aparelho sabe quem eu sou), e um
+ *      aviso se algum deles cai numa ausência minha.
  *
  * O título da tela é o nome de quem está de sobreaviso, no estilo display:
  * é a única coisa que se lê de longe. A ação primária é mandar mensagem para
@@ -18,6 +19,7 @@ import { plantaoAgora, proximosPlantoes, semana } from '../../dominio/plantao.js
 import {
   DIAS_CURTOS, diaLongo, emQuantoTempo, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
 } from '../../dominio/textos.js';
+import { avisoDeConflito } from '../ausencia.js';
 import { botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
@@ -160,6 +162,7 @@ export function telaAgora(ctx) {
     conteudo: [
       cartaoDeAgora(ctx),
       secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
+      avisoDeConflito(ctx),
       meusDias(ctx),
       linhaDeSincronia(ctx),
     ],

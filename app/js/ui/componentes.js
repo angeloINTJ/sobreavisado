@@ -223,9 +223,11 @@ export function abrirFolha({ titulo, conteudo }) {
  * @param {string} opcoes.texto a consequência, em uma ou duas frases
  * @param {string} opcoes.rotulo o botão que confirma: verbo e objeto
  * @param {boolean} [opcoes.destrutivo] pinta o botão de perigo
+ * @param {string} [opcoes.recusar] o botão que desiste, "Cancelar" por padrão; troque quando o
+ *   rótulo de quem confirma também começa com "Cancelar" ("Manter ausência")
  * @returns {Promise<boolean>} true só se a pessoa confirmou
  */
-export async function confirmar({ titulo, texto, rotulo, destrutivo = false }) {
+export async function confirmar({ titulo, texto, rotulo, destrutivo = false, recusar = 'Cancelar' }) {
   const dialogo = h('dialog', { class: 'dialogo', 'aria-label': titulo });
   dialogo.append(h('div', { class: 'folha-corpo' },
     h('div', { class: 'folha-cabeca' }, h('h2', {}, titulo)),
@@ -233,7 +235,7 @@ export async function confirmar({ titulo, texto, rotulo, destrutivo = false }) {
     h('div', { class: 'acoes' },
       botao({ rotulo, peso: destrutivo ? 'destrutivo' : 'primario', aoClicar: () => dialogo.close('sim') }),
       // Cancelar é o primeiro foco de um diálogo destrutivo: Enter não apaga nada.
-      h('button', { class: 'botao botao-secundario', type: 'button', autofocus: destrutivo, onclick: () => dialogo.close() }, 'Cancelar'),
+      h('button', { class: 'botao botao-secundario', type: 'button', autofocus: destrutivo, onclick: () => dialogo.close() }, recusar),
     ),
   ));
   return (await abrirModal(dialogo)) === 'sim';
