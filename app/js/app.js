@@ -32,6 +32,7 @@ import { h, icone, preencher } from './ui/dom.js';
 import { iniciarTema } from './ui/preferencias.js';
 import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
+import { telaAusencia, telaAusencias } from './ui/telas/ausencias.js';
 import { telaConectar, telaConvite, telaEntrar } from './ui/telas/conexao.js';
 import { rotaDoMes, telaMes } from './ui/telas/mes.js';
 import { telaModelo } from './ui/telas/modelo.js';
@@ -47,9 +48,9 @@ const DESTINOS = [
 ];
 
 /** Telas que pertencem a um destino sem começar com o nome dele. */
-const DESTINO_DE = { modelo: 'mes', passar: 'mes', conectar: 'ajustes', convite: 'ajustes', entrar: '' };
+const DESTINO_DE = { modelo: 'mes', passar: 'mes', ausencias: 'pessoas', conectar: 'ajustes', convite: 'ajustes', entrar: '' };
 
-/** As rotas. ":x" captura o segmento. A ordem importa: "pessoas/nova" antes de "pessoas/:id". */
+/** As rotas. ":x" captura o segmento. A ordem importa: "pessoas/nova" antes de "pessoas/:id", e "ausencias/nova" antes de "ausencias/:id". */
 const ROTAS = [
   ['', (ctx) => telaAgora(ctx)],
   ['mes', (ctx) => telaMes(ctx)],
@@ -59,6 +60,9 @@ const ROTAS = [
   ['pessoas', (ctx) => telaPessoas(ctx)],
   ['pessoas/nova', (ctx) => telaPessoa(ctx)],
   ['pessoas/:id', (ctx, id) => telaPessoa(ctx, id)],
+  ['ausencias', (ctx) => telaAusencias(ctx)],
+  ['ausencias/nova', (ctx) => telaAusencia(ctx)],
+  ['ausencias/:id', (ctx, id) => telaAusencia(ctx, id)],
   ['ajustes', (ctx) => telaAjustes(ctx)],
   ['conectar', (ctx) => telaConectar(ctx)],
   ['convite', (ctx) => telaConvite(ctx)],

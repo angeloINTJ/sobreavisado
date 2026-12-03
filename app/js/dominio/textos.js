@@ -125,6 +125,52 @@ export function intervaloDeDias(inicio, fim) {
   return `${diaCurto(inicio)} a ${diaCurto(fim)}`;
 }
 
+/** Os tipos de ausência, escritos para o meio de uma frase. */
+const NOMES_DOS_TIPOS = { ferias: 'férias', indisponivel: 'indisponível' };
+
+/**
+ * O tipo de uma ausência como se escreve no meio de uma frase: "férias",
+ * "indisponível" (no começo dela, `maiuscula`). Um tipo que o app não conhece
+ * volta como veio, em vez de sumir da tela.
+ * @param {string} tipo
+ * @returns {string}
+ */
+export function tipoDeAusencia(tipo) {
+  return Object.hasOwn(NOMES_DOS_TIPOS, tipo) ? NOMES_DOS_TIPOS[tipo] : String(tipo);
+}
+
+/**
+ * Junta dias seguidos em blocos, para listar "ter, 8 a qua, 9 de dez" em vez de
+ * um dia por linha. A entrada pode vir fora de ordem e com repetidos; o dia 31
+ * e o dia 1 do mês seguinte são seguidos.
+ * @param {string[]} chaves
+ * @returns {Array<{inicio: string, fim: string, dias: number}>} em ordem
+ */
+export function agruparDias(chaves) {
+  const blocos = [];
+  for (const chave of [...new Set(chaves)].sort()) {
+    const ultimo = blocos.at(-1);
+    if (ultimo && somarDias(ultimo.fim, 1) === chave) {
+      ultimo.fim = chave;
+      ultimo.dias += 1;
+    } else {
+      blocos.push({ inicio: chave, fim: chave, dias: 1 });
+    }
+  }
+  return blocos;
+}
+
+/**
+ * A frase de quem tem sobreaviso em dia de ausência: "Você tem 2 dias de
+ * sobreaviso durante as suas ausências." Com um dia só, tudo vai para o
+ * singular: "Você tem 1 dia de sobreaviso durante a sua ausência."
+ * @param {number} dias quantos dias de sobreaviso caem numa ausência (1 ou mais)
+ * @returns {string}
+ */
+export function fraseDoConflito(dias) {
+  return `Você tem ${contar(dias, 'dia', 'dias')} de sobreaviso durante ${dias === 1 ? 'a sua ausência' : 'as suas ausências'}.`;
+}
+
 /**
  * Quando foi a última sincronia: "agora há pouco", "hoje às 09:05",
  * "ontem às 22:00" ou "28/11 às 07:00".

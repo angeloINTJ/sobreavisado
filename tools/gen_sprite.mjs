@@ -67,6 +67,7 @@ const ICONES = {
   chave: 'key-round',
   pessoa: 'user-round',
   entrar: 'log-in',
+  ausencia: 'calendar-x',
 };
 
 /**

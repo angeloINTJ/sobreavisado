@@ -9,12 +9,17 @@
  *
  * Embaixo, quantos dias cada um tem no mês: o revezamento justo se confere
  * aqui, e os dias sem ninguém aparecem como pendência.
+ *
+ * Um ponto no canto do dia diz que alguém está ausente (dominio/ausencias.js).
+ * É de tinta-2, sem cor por pessoa (AGENTS.md, desvios registrados); os nomes
+ * vão no rótulo do dia e na folha dele.
  */
 import { trocarDias } from '../../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { chaveDe, diaDaSemana, diasDaSemana } from '../../dominio/datas.js';
 import { contagemDoMes, mes as gradeDoMes, pessoaDoDia } from '../../dominio/plantao.js';
 import { DIAS_CURTOS, diaCurto, diaLongo, maiuscula, primeiroNome, tituloDoMes } from '../../dominio/textos.js';
+import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
@@ -73,11 +78,13 @@ function calendario(ctx, ano, mes) {
       semana.map((dia) => {
         const pessoa = dia.pessoa && documento.pessoas[dia.pessoa] ? documento.pessoas[dia.pessoa] : null;
         const nome = pessoa ? pessoa.nome : 'ninguém';
+        // Quem está ausente no dia: o ponto é para quem vê, os nomes vão no rótulo.
+        const ausentes = ausentesDoDia(documento, dia.chave);
         return h('button', {
           class: 'calendario-dia', type: 'button',
-          dataset: { fora: dia.doMes ? undefined : '', troca: ctx.troca === dia.chave ? '' : undefined },
+          dataset: { fora: dia.doMes ? undefined : '', troca: ctx.troca === dia.chave ? '' : undefined, ausencia: ausentes.length ? '' : undefined },
           'aria-current': dia.hoje ? 'date' : null,
-          'aria-label': `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${nome}`,
+          'aria-label': `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${nome}${ausentes.length ? `. Ausentes: ${ausentes.join(', ')}` : ''}`,
           onclick: () => (ctx.troca ? fazerTroca(ctx, dia.chave) : abrirDia(ctx, dia.chave)),
         },
         h('span', { class: 'calendario-numero' }, String(Number(dia.chave.slice(8)))),
@@ -136,6 +143,7 @@ export function telaMes(ctx, parametro) {
     };
   }
 
+  const grade = calendario(ctx, ano, mes);
   return {
     titulo,
     conteudo: [
@@ -143,7 +151,10 @@ export function telaMes(ctx, parametro) {
       ctx.troca && faixa(h('div', { class: 'pilha-curta' },
         h('p', {}, `Toque no dia que vai trocar com ${diaCurto(ctx.troca)}.`),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
-      calendario(ctx, ano, mes),
+      grade,
+      // O ponto não diz sozinho o que é: a legenda só aparece quando há um à vista.
+      grade.querySelector('[data-ausencia]') && h('p', { class: 'apoio-texto' },
+        'O ponto marca um dia com alguém ausente. Toque no dia para ver quem. ', h('a', { href: '#/ausencias' }, 'Ver as ausências')),
       h('div', { class: 'acoes' },
         botao({ rotulo: 'Preencher com modelo', peso: 'primario', icone: 'modelo', href: '#/modelo' }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'trocar', href: '#/passar' }),

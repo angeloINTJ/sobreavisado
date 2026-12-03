@@ -6,12 +6,17 @@
  * Escolher uma pessoa grava na hora e fecha a folha: é o toque mais comum do
  * app, e um botão "Salvar" a mais seria um passo sem decisão. O aviso diz o
  * que ficou gravado.
+ *
+ * Quem está ausente no dia aparece em texto ("Ausentes neste dia: Ana (férias)"):
+ * a ausência não muda a escala, então a lista de quem pode ficar com o celular
+ * continua inteira.
  */
 import { atribuirDias } from '../dominio/edicao.js';
 import { nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { pessoaDoDia } from '../dominio/plantao.js';
 import { diaCurto, diaLongo, maiuscula, primeiroNome } from '../dominio/textos.js';
 import { linkDoWhatsApp } from '../dominio/contatos.js';
+import { ausentesDoDia } from './ausencia.js';
 import { abrirFolha, avisar, botao } from './componentes.js';
 import { h } from './dom.js';
 import { avatar } from './pessoa.js';
@@ -55,8 +60,10 @@ export function abrirDia(ctx, chave) {
       };
 
       const ativas = pessoasAtivas(documento);
+      const ausentes = ausentesDoDia(documento, chave);
       return h('div', { class: 'pilha' },
         h('p', { class: 'corpo-texto' }, atual ? `Neste dia: ${nomeDe(documento, atual)}.` : 'Ninguém escalado neste dia.'),
+        ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
         conversa && botao({
           rotulo: `Mandar mensagem para ${primeiroNome(pessoaAtual.nome)}`, icone: 'mensagem', href: conversa, alvo: '_blank', largo: true,
         }),

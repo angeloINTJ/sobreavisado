@@ -271,6 +271,8 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 .campo { display: grid; gap: var(--espaco-2); min-width: 0; }
 .campo > label, .campo > legend, .campo-rotulo { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
 .campo-opcional { font-weight: 400; }
+/* Num fieldset a legend fica fora da grade, e o gap não a alcança: o espaço até as opções é dela. */
+.campo > legend { padding-bottom: var(--espaco-2); }
 
 .campo input:not([type="radio"]):not([type="checkbox"]), .campo textarea, .campo select {
   width: 100%; min-height: var(--alvo-toque); padding: var(--espaco-3);
@@ -426,7 +428,7 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 .calendario-dia {
   min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1);
   padding: var(--espaco-1); cursor: pointer; border: 0; border-radius: 0;
-  background: var(--superficie); color: var(--tinta);
+  background: var(--superficie); color: var(--tinta); position: relative;
 }
 .calendario-dia:hover { background: var(--superficie-2); }
 .calendario-dia:focus-visible { outline-offset: -2px; }
@@ -503,6 +505,35 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 .passos { display: grid; gap: var(--espaco-2); list-style: decimal; padding-left: var(--espaco-5); font: 400 16px/24px var(--font-texto); }
 .faixa-texto { display: grid; gap: var(--espaco-2); min-width: 0; }
 .campo textarea { font: 500 13px/20px var(--font-mono); }
+
+/* ---------- ausências ---------- */
+
+/* O dia com alguém ausente: um ponto no canto, de tinta-2 (sem cor nova, sem cor
+   por pessoa). Os nomes estão no aria-label do dia e na folha dele; a legenda
+   embaixo do calendário explica o ponto. */
+.calendario-dia[data-ausencia]::after {
+  content: ""; position: absolute; top: var(--espaco-1); right: var(--espaco-1);
+  width: 6px; height: 6px; border-radius: var(--raio-total); background: var(--tinta-2);
+}
+
+/* Linha de navegação com ícone: o acesso a Ausências, em Pessoas. */
+.item-marca { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+
+/* Os dias dentro de uma faixa seguem o texto dela, não o corpo de 16 px da lista. */
+.faixa .linha-bloco { font: 400 13px/18px var(--font-texto); padding-block: var(--espaco-1); }
+
+/* As ausências passadas: um grupo recolhido. O título é o <summary>, com a
+   altura de um alvo de toque, e o chevron gira quando abre. */
+.recolher > summary {
+  display: flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-toque);
+  cursor: pointer; list-style: none;
+  font: 600 18px/24px var(--font-display); letter-spacing: -0.005em;
+}
+.recolher > summary::-webkit-details-marker { display: none; }
+.recolher > summary:hover { color: var(--acento); }
+.recolher > summary .ic { color: var(--tinta-2); }
+.recolher[open] > summary .ic { transform: rotate(90deg); }
+.recolher[open] > summary { margin-bottom: var(--espaco-3); }
 
 /* ---------- toque e movimento ---------- */
 
