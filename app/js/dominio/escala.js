@@ -161,8 +161,12 @@ function normalizarModelo(bruto) {
  * recusados, porque o id é chave de mapa: `mapa["__proto__"] = registro` troca
  * o protótipo do mapa em vez de criar a chave, e `mapa["constructor"]`, sem
  * ninguém ter gravado essa chave, devolve a função que todo objeto herda.
+ *
+ * É exportada para quem cria um registro (pedidos.js) conferir o id novo com a
+ * regra da normalização: um registro com id que ela recusa seria gravado e
+ * sumiria na leitura seguinte.
  */
-function ehId(valor) {
+export function ehId(valor) {
   // O typeof vem antes porque ID.test converte o valor em texto: undefined viraria "undefined", que passa.
   return typeof valor === 'string' && ID.test(valor) && !(valor in Object.prototype);
 }

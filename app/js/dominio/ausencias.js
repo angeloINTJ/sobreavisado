@@ -35,7 +35,7 @@
  * mesclagem, a edição de verdade de outro aparelho.
  */
 import { diasEntre, ehChave } from './datas.js';
-import { LIMITE_DA_AUSENCIA, TIPOS_DE_AUSENCIA, ajustesDe, pessoasAtivas } from './escala.js';
+import { LIMITE_DA_AUSENCIA, TIPOS_DE_AUSENCIA, ajustesDe, nomeDe, pessoasAtivas } from './escala.js';
 import { diaDePlantao, diaEncerrado } from './plantao.js';
 import { diaCurto } from './textos.js';
 
@@ -169,6 +169,23 @@ export function ausentesNoDia(documento, dia) {
  */
 export function estaAusente(documento, pessoa, dia) {
   return ausentesNoDia(documento, dia).some((ausente) => ausente.pessoa === pessoa);
+}
+
+/**
+ * A frase da tela que diz que a pessoa está ausente num dia, para recusar um
+ * dia que ela receberia: "Bruno marcou férias em sáb, 5 de dez." Vale a regra
+ * de estaAusente. Com duas ausências da pessoa no dia, conta a de menor id
+ * (ausentesNoDia ordena por pessoa e id): a frase de um dia tem uma resposta só.
+ * @param {object} documento
+ * @param {string} pessoa
+ * @param {string} dia a chave do dia
+ * @returns {string|null} null quando a pessoa não está ausente nesse dia
+ */
+export function motivoDaAusencia(documento, pessoa, dia) {
+  const ausente = ausentesNoDia(documento, dia).find((registro) => registro.pessoa === pessoa);
+  if (!ausente) return null;
+  const marcou = ausente.tipo === 'ferias' ? 'marcou férias' : 'marcou que está indisponível';
+  return `${nomeDe(documento, pessoa)} ${marcou} em ${diaCurto(dia)}.`;
 }
 
 /**

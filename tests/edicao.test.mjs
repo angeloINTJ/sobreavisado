@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, passarDias, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarModelo, salvarPessoa,
-  trocarDias,
+  atribuirDias, ficarComDia, passarDias, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarModelo,
+  salvarPessoa, tirarDoRevezamento, trocarDias,
 } from '../app/js/dominio/edicao.js';
+import { fimDoDia } from '../app/js/dominio/plantao.js';
 
 const C = { t: 200, por: 'eu' };
 
@@ -141,4 +142,163 @@ test('edição: salvarAjustes e salvarModelo gravam o registro inteiro com o car
   const comModelo = semAlterarEntrada((doc) => salvarModelo(doc, { semana, girar: true, ancora: '2026-12-07' }, C));
   assert.deepEqual(comModelo.modelo, { semana, girar: true, ancora: '2026-12-07', t: 200, por: 'eu' });
   assert.notEqual(comModelo.modelo.semana, semana, 'a lista é copiada, não compartilhada');
+});
+
+// --- ficarComDia e tirarDoRevezamento ---
+//
+// Estas duas olham as ausências e o fim do dia, que só o formato 2 tem, e por isso têm a sua referência. O "agora" é
+// a quinta 03/12/2026, às 12:00, com a passagem às 08:00: o dia 03 está em curso e o 02 já está encerrado.
+//   02/12 ana (encerrado) · 03/12 ana (em curso) · 04/12 bruno · 05/12 registro de ninguém · 06/12 e 01/12 sem registro
+//   07/12 ana · 08/12 carla · velho saiu do revezamento
+// O documento de entrada vai congelado: uma edição que o alterasse lançaria TypeError.
+
+const AGORA = new Date(2026, 11, 3, 12, 0);
+
+function base2() {
+  return {
+    formato: 2,
+    leitura: 1,
+    pessoas: {
+      ana: { nome: 'Ana', telefone: '5511911110001', foto: 'data:image/jpeg;base64,AAAA', ordem: 0, removida: false, t: 1, por: 'x' },
+      bruno: { nome: 'Bruno', telefone: '', foto: null, ordem: 1, removida: false, t: 1, por: 'x' },
+      carla: { nome: 'Carla', telefone: '', foto: null, ordem: 2, removida: false, t: 1, por: 'x' },
+      velho: { nome: 'Velho', telefone: '', foto: null, ordem: 3, removida: true, t: 1, por: 'x' },
+    },
+    dias: {
+      '2026-12-02': { p: 'ana', t: 1, por: 'x' },
+      '2026-12-03': { p: 'ana', t: 1, por: 'x' },
+      '2026-12-04': { p: 'bruno', t: 1, por: 'x' },
+      '2026-12-05': { p: null, t: 1, por: 'x' },
+      '2026-12-07': { p: 'ana', t: 1, por: 'x' },
+      '2026-12-08': { p: 'carla', t: 1, por: 'x' },
+    },
+    ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'x' },
+    modelo: null,
+    pedidos: {},
+    propostas: {},
+    aceites: {},
+    ausencias: {},
+  };
+}
+
+/** Congela o valor por dentro: uma gravação nele lança TypeError. */
+function congelar(valor) {
+  if (valor && typeof valor === 'object' && !Object.isFrozen(valor)) {
+    Object.freeze(valor);
+    Object.values(valor).forEach(congelar);
+  }
+  return valor;
+}
+
+/** A referência com uma edição à mão (a que o código testado não faz), já congelada. */
+function base2Com(editar) {
+  const doc = base2();
+  editar(doc);
+  return congelar(doc);
+}
+
+const ausenciaDe = (pessoa, inicio, fim, tipo = 'ferias', removida = false) => ({ pessoa, inicio, fim, tipo, removida, t: 1, por: 'x' });
+
+/** As chaves (coleção/chave) dos registros carimbados com C, em ordem: o que a edição de fato carimbou. */
+function carimbados(doc) {
+  const achados = [];
+  for (const colecao of ['pessoas', 'dias', 'pedidos', 'propostas', 'aceites', 'ausencias']) {
+    for (const [chave, registro] of Object.entries(doc[colecao])) if (registro.t === C.t) achados.push(`${colecao}/${chave}`);
+  }
+  return achados.sort();
+}
+
+/** Confere uma recusa: nada gravado (o documento volta o mesmo) e um motivo que é uma frase da tela. */
+function assertRecusa(resultado, doc, esperado) {
+  assert.equal(resultado.documento, doc, 'nada é gravado, e o documento volta o mesmo');
+  assert.match(resultado.motivo, /^\p{Lu}.*\.$/u, 'maiúscula no começo e ponto no fim');
+  assert.equal(resultado.motivo, esperado);
+}
+
+test('edição: ficarComDia põe a pessoa num dia sem registro e num dia de ninguém, e carimba só esse dia', () => {
+  for (const [dia, pessoa] of [['2026-12-06', 'bruno'], ['2026-12-05', 'carla']]) {
+    const { documento, motivo } = ficarComDia(congelar(base2()), pessoa, dia, AGORA, C);
+    assert.equal(motivo, null, dia);
+    assert.deepEqual(documento.dias[dia], { p: pessoa, t: 200, por: 'eu' }, dia);
+    assert.deepEqual(carimbados(documento), [`dias/${dia}`], `${dia}: só esse dia é carimbado`);
+  }
+});
+
+test('edição: ficarComDia recusa um dia que já tem dono, inclusive o da própria pessoa', () => {
+  const doc = congelar(base2());
+  assertRecusa(ficarComDia(doc, 'carla', '2026-12-04', AGORA, C), doc, 'Sex, 4 de dez já é de Bruno.');
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-12-04', AGORA, C), doc, 'Sex, 4 de dez já é de Bruno.');
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-12-07', AGORA, C), doc, 'Seg, 7 de dez já é de Ana.');
+});
+
+test('edição: ficarComDia recusa um dia encerrado, que acaba na passagem seguinte e não à meia-noite', () => {
+  const doc = congelar(base2());
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-12-01', AGORA, C), doc, 'Ter, 1 de dez já passou.');
+  // O dia 06 está vazio e acaba às 08:00 do 07.
+  const fim = fimDoDia('2026-12-06', '08:00');
+  assert.equal(ficarComDia(doc, 'bruno', '2026-12-06', new Date(fim.getTime() - 1), C).motivo, null, '1 ms antes do fim');
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-12-06', fim, C), doc, 'Dom, 6 de dez já passou.');
+});
+
+test('edição: ficarComDia recusa quem está ausente nesse dia', () => {
+  const comAusencia = (registro) => base2Com((d) => { d.ausencias.a1 = registro; });
+  const ausente = comAusencia(ausenciaDe('bruno', '2026-12-06', '2026-12-06'));
+  assertRecusa(ficarComDia(ausente, 'bruno', '2026-12-06', AGORA, C), ausente, 'Bruno marcou férias em dom, 6 de dez.');
+  const indisponivel = comAusencia(ausenciaDe('bruno', '2026-12-05', '2026-12-06', 'indisponivel'));
+  assertRecusa(ficarComDia(indisponivel, 'bruno', '2026-12-06', AGORA, C), indisponivel, 'Bruno marcou que está indisponível em dom, 6 de dez.');
+  // A ausência cancelada, a de outra pessoa e a de outros dias não impedem.
+  for (const registro of [
+    ausenciaDe('bruno', '2026-12-06', '2026-12-06', 'ferias', true),
+    ausenciaDe('carla', '2026-12-06', '2026-12-06'),
+    ausenciaDe('bruno', '2026-12-07', '2026-12-09'),
+  ]) {
+    assert.equal(ficarComDia(comAusencia(registro), 'bruno', '2026-12-06', AGORA, C).motivo, null);
+  }
+});
+
+test('edição: ficarComDia recusa pessoa fora do revezamento e dia que não existe', () => {
+  const doc = congelar(base2());
+  for (const pessoa of ['velho', 'fantasma', 'constructor', '__proto__', null]) {
+    assertRecusa(ficarComDia(doc, pessoa, '2026-12-06', AGORA, C), doc, 'Escolha quem usa este aparelho.');
+  }
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-02-30', AGORA, C), doc, 'Escolha um dia do calendário.');
+});
+
+test('edição: tirarDoRevezamento esvazia os dias da pessoa que ainda não acabaram e a marca como removida', () => {
+  const doc = congelar(base2());
+  const resultado = tirarDoRevezamento(doc, 'ana', AGORA, C);
+  assert.deepEqual(Object.keys(resultado), ['documento']);
+  const { documento } = resultado;
+  assert.deepEqual(documento.dias['2026-12-03'], { p: null, t: 200, por: 'eu' }, 'o dia em curso esvazia');
+  assert.deepEqual(documento.dias['2026-12-07'], { p: null, t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-02'], doc.dias['2026-12-02'], 'o dia encerrado continua com o nome dela');
+  assert.deepEqual(documento.pessoas.ana, { nome: 'Ana', telefone: '', foto: null, ordem: 0, removida: true, t: 200, por: 'eu' });
+  assert.deepEqual(carimbados(documento), ['dias/2026-12-03', 'dias/2026-12-07', 'pessoas/ana'], 'os dias dos outros não são carimbados');
+  assert.deepEqual(documento.dias['2026-12-04'], doc.dias['2026-12-04']);
+});
+
+test('edição: tirarDoRevezamento não toca em dia encerrado: o dia vai até a passagem seguinte, e não até a meia-noite', () => {
+  const doc = congelar(base2());
+  // 04/12 às 03:00: o calendário já está no dia 04, mas o dia de plantão 03 só acaba às 08:00.
+  const cedo = tirarDoRevezamento(doc, 'ana', new Date(2026, 11, 4, 3, 0), C).documento;
+  assert.deepEqual(cedo.dias['2026-12-03'], { p: null, t: 200, por: 'eu' }, 'o dia 03 ainda não acabou');
+  assert.deepEqual(cedo.dias['2026-12-02'], doc.dias['2026-12-02'], 'o dia 02 já tinha acabado');
+  // 04/12 às 08:00: o dia 03 acabou, e fica como estava.
+  const depois = tirarDoRevezamento(doc, 'ana', new Date(2026, 11, 4, 8, 0), C).documento;
+  assert.deepEqual(depois.dias['2026-12-03'], doc.dias['2026-12-03']);
+  assert.deepEqual(carimbados(depois), ['dias/2026-12-07', 'pessoas/ana']);
+});
+
+test('edição: tirarDoRevezamento de quem não existe, ou de quem já saiu sem dia a esvaziar, não muda nada', () => {
+  const doc = congelar(base2());
+  // O id vem da barra de endereço (#/pessoas/<id>): "constructor" existe em todo objeto.
+  for (const id of ['fantasma', 'constructor', '__proto__', 'toString']) {
+    assert.equal(tirarDoRevezamento(doc, id, AGORA, C).documento, doc, id);
+  }
+  assert.equal(tirarDoRevezamento(doc, 'velho', AGORA, C).documento, doc, 'já tinha saído');
+  // Já tinha saído, mas ficou com um dia que não acabou: o dia esvazia, e o cadastro não é carimbado de novo.
+  const comDia = base2Com((d) => { d.dias['2026-12-09'] = { p: 'velho', t: 1, por: 'x' }; });
+  const { documento } = tirarDoRevezamento(comDia, 'velho', AGORA, C);
+  assert.deepEqual(documento.dias['2026-12-09'], { p: null, t: 200, por: 'eu' });
+  assert.deepEqual(carimbados(documento), ['dias/2026-12-09']);
 });
