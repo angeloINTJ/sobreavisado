@@ -129,13 +129,14 @@ test('pedidos: criar para passar dias leva recebe vazio, e as listas ficam em or
 test('pedidos: criar recusa quem não é dono do dia que entrega, nem do dia que recebe', () => {
   const doc = congelar(base());
   const recusar = (dados, esperado, rotulo) => assertRecusa(criarPedido(doc, 'p1', { ...TROCA, ...dados }, AGORA, C), doc, esperado, rotulo);
-  recusar({ entrega: ['2026-12-05'] }, 'Sáb, 5 de dez agora é de Bruno.', 'entrega um dia do outro');
-  recusar({ entrega: ['2026-12-04', '2026-12-07'] }, 'Seg, 7 de dez agora é de Carla.', 'entrega um dia de um terceiro');
-  recusar({ recebe: ['2026-12-07'] }, 'Seg, 7 de dez agora é de Carla.', 'recebe um dia que não é do outro');
-  recusar({ recebe: ['2026-12-10'] }, 'Qui, 10 de dez agora está sem ninguém.', 'recebe um dia de ninguém');
-  recusar({ recebe: ['2026-12-11'] }, 'Sex, 11 de dez agora está sem ninguém.', 'recebe um dia sem registro');
+  // Quem lê é quem cria: o fato sobre o dia leva o que fazer.
+  recusar({ entrega: ['2026-12-05'] }, 'Sáb, 5 de dez agora é de Bruno. Escolha outra pessoa ou outro dia.', 'entrega um dia do outro');
+  recusar({ entrega: ['2026-12-04', '2026-12-07'] }, 'Seg, 7 de dez agora é de Carla. Escolha outra pessoa ou outro dia.', 'entrega um dia de um terceiro');
+  recusar({ recebe: ['2026-12-07'] }, 'Seg, 7 de dez agora é de Carla. Escolha outra pessoa ou outro dia.', 'recebe um dia que não é do outro');
+  recusar({ recebe: ['2026-12-10'] }, 'Qui, 10 de dez agora está sem ninguém. Escolha outra pessoa ou outro dia.', 'recebe um dia de ninguém');
+  recusar({ recebe: ['2026-12-11'] }, 'Sex, 11 de dez agora está sem ninguém. Escolha outra pessoa ou outro dia.', 'recebe um dia sem registro');
   // O mesmo dia nos dois lados: um dia não é de duas pessoas.
-  recusar({ recebe: ['2026-12-04'] }, /^Sex, 4 de dez agora é de /, 'o mesmo dia nos dois lados');
+  recusar({ recebe: ['2026-12-04'] }, /^Sex, 4 de dez agora é de .*\. Escolha outra pessoa ou outro dia\.$/, 'o mesmo dia nos dois lados');
 });
 
 test('pedidos: criar recusa dia encerrado, e o dia acaba na passagem seguinte, não à meia-noite', () => {
@@ -155,9 +156,10 @@ test('pedidos: criar recusa de igual a para e pessoa fora do revezamento', () =>
   const doc = congelar(base());
   const recusar = (dados, esperado, rotulo) => assertRecusa(criarPedido(doc, 'p1', { ...TROCA, ...dados }, AGORA, C), doc, esperado, rotulo);
   recusar({ para: 'ana', recebe: [] }, 'Escolha outra pessoa para receber o pedido.', 'de igual a para');
-  recusar({ para: 'velho' }, 'Velho não está no revezamento.', 'quem recebe saiu');
-  recusar({ de: 'velho' }, 'Velho não está no revezamento.', 'quem entrega saiu');
-  recusar({ para: 'fantasma' }, 'Pessoa desconhecida não está no revezamento.', 'quem recebe não existe');
+  recusar({ para: 'velho' }, 'Velho não está no revezamento. Escolha outra pessoa ou outro dia.', 'quem recebe saiu');
+  // Quem entrega é quem cria, o "eu" do aparelho: a frase fala com ele.
+  recusar({ de: 'velho' }, 'Você não está no revezamento. Escolha quem usa este aparelho.', 'quem entrega saiu');
+  recusar({ para: 'fantasma' }, 'Pessoa desconhecida não está no revezamento. Escolha outra pessoa ou outro dia.', 'quem recebe não existe');
 });
 
 test('pedidos: criar confere os limites do formato: pelo menos um dia que vai, e até 62 no total', () => {
@@ -198,7 +200,8 @@ test('pedidos: ninguém recebe dia em que está ausente na criação, e quem ent
   const criar = (doc, dados = TROCA) => criarPedido(doc, 'p1', dados, AGORA, C);
   // Bruno recebe o 04 da Ana: as férias dele no 04 impedem.
   const bruno = comAusencia('f1', ausencia('bruno', '2026-12-04', '2026-12-04'));
-  assertRecusa(criar(bruno), bruno, 'Bruno marcou férias em sex, 4 de dez.', 'quem recebe o dia que entra');
+  // A ausência da outra pessoa fica na 3ª pessoa, com o que fazer: escolher outra pessoa ou outro dia.
+  assertRecusa(criar(bruno), bruno, 'Bruno marcou férias em sex, 4 de dez. Escolha outra pessoa ou outro dia.', 'quem recebe o dia que entra');
   // Ana recebe o 05 do Bruno: ser indisponível no 05 impede. Quem cria o pedido é ela, e a frase fala com ela.
   const ana = comAusencia('i1', ausencia('ana', '2026-12-05', '2026-12-06', 'indisponivel'));
   assertRecusa(criar(ana), ana, 'Você marcou que está indisponível em sáb, 5 de dez. Cancele a ausência ou escolha outro dia.', 'quem recebe o dia de volta');

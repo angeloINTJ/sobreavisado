@@ -5,6 +5,9 @@
  * O caso que mais importa é o da edição feita enquanto uma sincronia está no
  * ar: ela não pode sumir quando a rodada termina e troca a cópia local.
  *
+ * A trava: editar não muda a escala aceita (`dias`), nem na janela entre o PUT
+ * aceito de uma decisão e a gravação final dela; só a decisão muda.
+ *
  * As decisões (decidir) são gravadas por compare-and-swap: a decisão muda a
  * escala aceita numa rodada que termina num PUT aceito pelo `sha`. Os testes delas
  * provocam o que acontece entre a leitura e o PUT (uma gravação de outro
@@ -258,13 +261,72 @@ test('estado: editar guarda antes de avisar e carimba com o id do aparelho', asy
   assert.equal(estado.sincronia.pendente, false, 'sem conexão não há o que ficar pendente');
 });
 
+test('estado: editar recusa mudar a escala aceita, e nada muda', async () => {
+  // A trava: `dias` só muda por decisão, com o PUT aceito pelo sha. Uma edição que muda os dias lança TypeError, e nada é
+  // guardado, avisado nem agendado; a mesma edição com os dias iguais em conteúdo (outro objeto, outra ordem) vale.
+  // Controle negativo: sem a trava, a primeira edição grava o 10/12 e o teste falha no retrato.
+  const github = criarGitHubFalso();
+  const [, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+  const antes = retrato(bruno);
+  const avisos = avisosDe(bruno);
+  const tentativas = [
+    ['atribuir um dia', (documento, carimbo) => atribuirDias(documento, ['2026-12-10'], 'ana', carimbo)],
+    ['tirar um dia', (documento) => {
+      const dias = { ...documento.dias };
+      delete dias['2026-12-04'];
+      return { ...documento, dias };
+    }],
+    ['regravar um dia só com outro carimbo', (documento, carimbo) => ({
+      ...documento, dias: { ...documento.dias, '2026-12-04': { ...documento.dias['2026-12-04'], t: carimbo.t } },
+    })],
+    ['junto com outra edição', (documento, carimbo) => atribuirDias(salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo), ['2026-12-10'], 'ana', carimbo)],
+  ];
+  for (const [nome, transformar] of tentativas) {
+    await assert.rejects(bruno.editar(transformar), TypeError, nome);
+  }
+  assert.deepEqual(retrato(bruno), antes, 'o documento, a sincronia e o armazém ficam iguais');
+  assert.deepEqual(avisos, [], 'nenhuma tela é avisada');
+  assert.equal(bruno.temporizador, null, 'nenhuma sincronia é agendada');
+
+  await bruno.editar((documento, carimbo) => ({
+    ...salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo),
+    dias: Object.fromEntries(Object.entries(documento.dias).reverse()),
+  }));
+  clearTimeout(bruno.temporizador);
+  assert.equal(bruno.documento.pessoas.carla.nome, 'Carla Souza', 'os mesmos dias, em outro objeto e em outra ordem, passam');
+  assert.deepEqual(avisos, ['edicao']);
+});
+
+test('estado: a edição que tenta mudar a escala durante a gravação final de uma decisão é recusada, e a escala fica a do GitHub', async () => {
+  // A janela que o passo 6 relatou: o PUT da decisão já foi aceito e a gravação final está presa no armazém quando a
+  // edição chega. Sem a trava, ela parte do resultado, fica pendente e sobe na rodada seguinte, sem passar pelo sha.
+  // Controle negativo: sem a trava, o 10/12 da edição chega ao GitHub.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const lento = new ArmazemLento();
+  const bruno = await entraNaEscala(github, ana, { armazem: lento });
+  const { presa, soltar } = lento.segurar('documento');
+  const decisao = bruno.decidir(aceitarTroca('bruno'));
+  await presa;
+  const edicao = bruno.editar((documento, carimbo) => atribuirDias(documento, ['2026-12-10'], 'bruno', carimbo));
+  soltar();
+  assert.deepEqual(await decisao, { feito: true, motivo: null });
+  await assert.rejects(edicao, TypeError, 'a edição é recusada');
+  await bruno.sincronizarAgora();
+  const lá = await remoto(github, bruno);
+  assert.deepEqual(daTroca(lá), ['bruno', 'ana'], 'a decisão vale');
+  assert.equal(lá.dias['2026-12-10'], undefined, 'o dia da edição não sobe');
+  assert.equal(bruno.documento.dias['2026-12-10'], undefined, 'nem fica na cópia local');
+  assert.equal(mesmoConteudo(bruno.documento, lá), true);
+});
+
 test('estado: o carimbo não anda para trás com o relógio atrasado', async () => {
   let agora = new Date(2026, 11, 3, 10, 0);
   const estado = await aparelho(criarGitHubFalso(), { relogio: () => agora });
   await estado.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
   agora = new Date(2026, 11, 1, 10, 0);
-  await estado.editar((doc, c) => atribuirDias(doc, ['2026-12-05'], 'ana', c));
-  assert.ok(estado.documento.dias['2026-12-05'].t > estado.documento.pessoas.ana.t);
+  await estado.editar((doc, c) => salvarPessoa(doc, 'bruno', { nome: 'Bruno' }, c));
+  assert.ok(estado.documento.pessoas.bruno.t > estado.documento.pessoas.ana.t);
 });
 
 test('estado: conectar cria a escala no GitHub e outro aparelho entra pelo convite', async () => {
@@ -298,32 +360,32 @@ test('estado: uma edição feita durante a sincronia não se perde', async () =>
   const github = criarGitHubFalso();
   const a = await aparelho(github);
   await a.conectar(conexaoDo(github), APP);
-  await a.editar((doc, c) => atribuirDias(doc, ['2026-12-01'], 'ana', c));
+  await a.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
 
-  // A edição de 02/12 acontece entre a leitura e a gravação da rodada.
+  // A edição de Bruno acontece entre a leitura e a gravação da rodada.
   github.antesDaProximaGravacao(() => {
-    a.editar((doc, c) => atribuirDias(doc, ['2026-12-02'], 'bruno', c));
+    a.editar((doc, c) => salvarPessoa(doc, 'bruno', { nome: 'Bruno' }, c));
   });
   await a.sincronizarAgora();
-  assert.equal(a.documento.dias['2026-12-01'].p, 'ana');
-  assert.equal(a.documento.dias['2026-12-02'].p, 'bruno', 'a edição do meio continua na cópia local');
+  assert.equal(a.documento.pessoas.ana.nome, 'Ana');
+  assert.equal(a.documento.pessoas.bruno?.nome, 'Bruno', 'a edição do meio continua na cópia local');
   assert.equal(a.sincronia.pendente, true, 'e fica pendente para a próxima rodada');
 
   await a.sincronizarAgora();
   const lá = await remoto(github, a);
-  assert.deepEqual([lá.dias['2026-12-01'].p, lá.dias['2026-12-02'].p], ['ana', 'bruno']);
+  assert.deepEqual([lá.pessoas.ana.nome, lá.pessoas.bruno.nome], ['Ana', 'Bruno']);
 });
 
 test('estado: erro de sincronia fica registrado e a cópia local continua', async () => {
   const github = criarGitHubFalso();
   const a = await aparelho(github);
   await a.conectar(conexaoDo(github), APP);
-  await a.editar((doc, c) => atribuirDias(doc, ['2026-12-01'], 'ana', c));
+  await a.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
   github.falharProxima('rede');
   await a.sincronizarAgora();
   assert.equal(a.sincronia.erro.tipo, 'rede');
   assert.equal(a.sincronia.pendente, true);
-  assert.equal(a.documento.dias['2026-12-01'].p, 'ana');
+  assert.equal(a.documento.pessoas.ana.nome, 'Ana');
 
   await a.sincronizarAgora();
   assert.equal(a.sincronia.erro, null, 'a rodada seguinte limpa o erro');
@@ -686,7 +748,7 @@ test('estado: uma mudança que falha não trava a fila das seguintes', async () 
   await armazem.gravar('documento', escalaDeTres());
   const bruno = await aparelho(criarGitHubFalso(), { armazem, relogio });
   const [falha, segue] = await Promise.allSettled([
-    bruno.editar((documento, carimbo) => atribuirDias(documento, ['não é um dia'], 'ana', carimbo)),
+    bruno.editar(() => { throw new TypeError('edição com defeito'); }),
     bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo)),
   ]);
   assert.equal(falha.status, 'rejected');

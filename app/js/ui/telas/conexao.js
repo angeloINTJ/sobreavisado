@@ -9,7 +9,11 @@
  * O convite é uma senha (docs/PLANO.md §6): as telas dizem isso onde ele é
  * mostrado, e nenhuma delas o escreve no meio da página.
  *
- * Formulários: não são redesenhados quando a escala sincroniza.
+ * Formulários: não são redesenhados quando a escala sincroniza. A falha de
+ * ligar ou de entrar entra numa região viva só, junto do botão e no mesmo
+ * item da grade que ele (o padrão de telas/ausencias.js): vazia, ela não abre
+ * folga; e a faixa que entra nela não leva `role`, porque uma região viva
+ * dentro de outra é lida duas vezes.
  */
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
@@ -46,7 +50,7 @@ export function telaConectar(ctx) {
   const repo = h('input', { type: 'text', name: 'repo', value: 'sobreavisado-dados', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const caminho = h('input', { type: 'text', name: 'caminho', value: 'escala.json', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const token = h('input', { type: 'password', name: 'token', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-  const resultado = h('div', { 'aria-live': 'polite' });
+  const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const enviar = botao({ rotulo: 'Ligar ao GitHub', peso: 'primario', icone: 'nuvem', tipo: 'submit' });
 
   const formulario = h('form', { class: 'formulario', novalidate: true },
@@ -61,8 +65,7 @@ export function telaConectar(ctx) {
     campo({ id: 'conectar-repo', rotulo: 'Repositório', controle: repo }),
     campo({ id: 'conectar-caminho', rotulo: 'Arquivo da escala', controle: caminho, ajuda: 'O caminho do arquivo dentro do repositório. Ele é criado se não existir.' }),
     campo({ id: 'conectar-token', rotulo: 'Token do GitHub', controle: token, ajuda: 'Fica só neste aparelho e vai no convite dos colegas, para eles também gravarem a escala.' }),
-    resultado,
-    h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/ajustes' })),
+    h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/ajustes' }))),
   );
 
   formulario.addEventListener('submit', async (evento) => {
@@ -76,7 +79,7 @@ export function telaConectar(ctx) {
       avisar('Escala ligada ao GitHub. Agora convide os colegas.');
       ctx.navegar('#/convite');
     } catch (erro) {
-      preencher(resultado, faixa(erro.message, 'perigo', { role: 'alert' }));
+      preencher(resultado, faixa(erro.message, 'perigo'));
       voltar();
     }
   });
@@ -150,7 +153,7 @@ export function telaConvite(ctx) {
 export function telaEntrar(ctx) {
   const { estado } = ctx;
   const titulo = 'Entrar na escala';
-  const resultado = h('div', { 'aria-live': 'polite' });
+  const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const recebido = ctx.conviteRecebido;
   const colado = h('textarea', { name: 'convite', rows: '3', autocomplete: 'off', spellcheck: 'false' });
   const enviar = botao({ rotulo: 'Entrar na escala', peso: 'primario', icone: 'entrar', tipo: 'submit' });
@@ -163,14 +166,15 @@ export function telaEntrar(ctx) {
       avisar('Pronto: este aparelho está na escala.');
       ctx.navegar('#/');
     } catch (erro) {
-      preencher(resultado, faixa(erro.message, 'perigo', { role: 'alert' }));
+      preencher(resultado, faixa(erro.message, 'perigo'));
       voltar();
     }
   };
 
   const formulario = h('form', { class: 'formulario', novalidate: true });
+  // O convite que chegou estragado é o que a tela diz primeiro, ao abrir: texto fixo, fora da região viva das falhas de agora.
   if (recebido?.erro) {
-    formulario.append(faixa(recebido.erro, 'perigo', { role: 'alert' }));
+    formulario.append(faixa(recebido.erro, 'perigo'));
   }
   if (recebido?.convite) {
     const { dono, repo } = recebido.convite;
@@ -185,7 +189,7 @@ export function telaEntrar(ctx) {
       campo({ id: 'entrar-convite', rotulo: 'Convite', controle: colado }),
     );
   }
-  formulario.append(resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' })));
+  formulario.append(h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' }))));
 
   formulario.addEventListener('submit', async (evento) => {
     evento.preventDefault();

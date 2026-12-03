@@ -1,5 +1,7 @@
 /**
- * modelo.js — a semana modelo que preenche a escala.
+ * modelo.js — a semana modelo: quem ela põe em cada dia. Quem a usa é a
+ * proposta do mês (propostas.propostaDoModelo), que pula quem está ausente; a
+ * escala aceita nunca é preenchida direto pelo modelo.
  *
  * O modelo é uma semana: para cada dia da semana, uma pessoa (ou ninguém).
  * Ele se repete de dois jeitos (docs/PLANO.md §3):
@@ -21,7 +23,7 @@
  * Quem não está na ordem (removido do revezamento) não é escalado: o dia fica
  * sem ninguém.
  */
-import { diaDaSemana, diasEntre, inicioDaSemana, somarDias } from './datas.js';
+import { diaDaSemana, diasEntre, inicioDaSemana } from './datas.js';
 
 /**
  * Quem o modelo põe num dia.
@@ -40,45 +42,4 @@ export function pessoaPeloModelo(modelo, ordem, chave, primeiroDia = 1) {
   const semanas = diasEntre(inicioDaSemana(modelo.ancora, primeiroDia), inicioDaSemana(chave, primeiroDia)) / 7;
   const total = ordem.length;
   return ordem[(((posicao + semanas) % total) + total) % total];
-}
-
-/**
- * O que o modelo mudaria num intervalo: só os dias em que a pessoa muda, em
- * ordem de data. É o que a tela mostra antes de aplicar.
- * @param {object} documento
- * @param {object} modelo
- * @param {string[]} ordem
- * @param {string} inicio primeiro dia, inclusive
- * @param {string} fim último dia, inclusive
- * @param {0|1} [primeiroDia]
- * @returns {Array<{chave: string, antes: string|null, depois: string|null}>}
- */
-export function previaDoModelo(documento, modelo, ordem, inicio, fim, primeiroDia = 1) {
-  const mudancas = [];
-  for (let chave = inicio; chave <= fim; chave = somarDias(chave, 1)) {
-    const antes = documento.dias[chave]?.p ?? null;
-    const depois = pessoaPeloModelo(modelo, ordem, chave, primeiroDia);
-    if (antes !== depois) mudancas.push({ chave, antes, depois });
-  }
-  return mudancas;
-}
-
-/**
- * Aplica o modelo num intervalo. Grava só os dias que mudam, com o carimbo; os
- * outros ficam como estavam, carimbo inclusive (a mesclagem depende disso).
- * @param {object} documento
- * @param {object} modelo
- * @param {string[]} ordem
- * @param {string} inicio
- * @param {string} fim
- * @param {{t: number, por: string}} carimbo
- * @param {0|1} [primeiroDia]
- * @returns {object} documento novo
- */
-export function aplicarModelo(documento, modelo, ordem, inicio, fim, carimbo, primeiroDia = 1) {
-  const dias = { ...documento.dias };
-  for (const { chave, depois } of previaDoModelo(documento, modelo, ordem, inicio, fim, primeiroDia)) {
-    dias[chave] = { p: depois, t: carimbo.t, por: carimbo.por };
-  }
-  return { ...documento, dias };
 }

@@ -5,6 +5,11 @@
  *
  * Ajustes não tem botão primário: nenhuma ação é "a" da tela (o mesmo desvio
  * registrado no cipar). Cada grupo tem o seu botão secundário.
+ *
+ * O resultado de "Trocar o token" e de "Procurar atualização" entra numa
+ * região viva só, junto do botão e no mesmo item da grade que ele (o padrão
+ * de telas/ausencias.js): vazia, ela não abre folga; e a faixa que entra nela
+ * não leva `role`, porque uma região viva dentro de outra é lida duas vezes.
  */
 import { salvarAjustes } from '../../dominio/edicao.js';
 import { ajustesDe, pessoasAtivas } from '../../dominio/escala.js';
@@ -142,13 +147,12 @@ function grupoDaSincronia(ctx) {
       titulo: 'Trocar o token',
       conteudo: (fechar) => {
         const token = h('input', { type: 'password', name: 'token', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-        const resultado = h('div', { 'aria-live': 'polite' });
+        const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
         const salvar = botao({ rotulo: 'Salvar token', peso: 'primario', tipo: 'submit' });
         const formulario = h('form', { class: 'formulario', novalidate: true },
           h('p', { class: 'corpo-texto' }, 'Use quando o token do GitHub venceu ou foi revogado. A chave e a escala continuam as mesmas; os colegas precisam do convite novo, que leva o token novo.'),
           campo({ id: 'novo-token', rotulo: 'Token novo do GitHub', controle: token, ajuda: 'Refinado, só para o repositório da escala, com leitura e escrita em Contents.' }),
-          resultado,
-          h('div', { class: 'acoes' }, salvar));
+          h('div', {}, resultado, h('div', { class: 'acoes' }, salvar)));
         formulario.addEventListener('submit', async (evento) => {
           evento.preventDefault();
           const valor = token.value.trim();
@@ -162,7 +166,7 @@ function grupoDaSincronia(ctx) {
             avisar('Token trocado. Mande o convite novo aos colegas.');
             ctx.navegar('#/convite');
           } catch (falha) {
-            preencher(resultado, faixa(falha.message, 'perigo', { role: 'alert' }));
+            preencher(resultado, faixa(falha.message, 'perigo'));
             salvar.disabled = false;
             salvar.lastChild.textContent = 'Salvar token';
           }
@@ -214,7 +218,7 @@ function grupoDoWidget(ctx) {
 function grupoDaVersao() {
   const carimbo = h('span', { class: 'dado-texto' }, '…');
   versaoEmUso().then((versao) => { carimbo.textContent = versao ?? 'sem service worker'; });
-  const resultado = h('div', { 'aria-live': 'polite' });
+  const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const procurar = botao({
     rotulo: 'Procurar atualização', icone: 'sincronizar',
     aoClicar: async () => {
@@ -233,8 +237,7 @@ function grupoDaVersao() {
   });
   return secao('Versão',
     h('p', { class: 'corpo-texto' }, `Sobreavisado ${VERSAO} · `, carimbo),
-    h('div', { class: 'acoes' }, procurar),
-    resultado,
+    h('div', {}, resultado, h('div', { class: 'acoes' }, procurar)),
   );
 }
 

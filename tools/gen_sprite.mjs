@@ -43,6 +43,7 @@ const ICONES = {
   avancar: 'chevron-right',
   mensagem: 'message-circle',
   trocar: 'arrow-left-right',
+  passar: 'arrow-right',
   modelo: 'calendar-range',
   mais: 'plus',
   editar: 'pencil',

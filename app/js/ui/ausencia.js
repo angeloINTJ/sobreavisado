@@ -8,8 +8,8 @@
  * O domínio (dominio/ausencias.js) responde; aqui só se decide como mostrar.
  * Nada daqui grava: a ausência não muda a escala. O aviso de conflito diz o
  * que acontece (um dia de sobreaviso cai numa ausência de quem usa o
- * aparelho) e mostra os dias; o atalho para passá-los a outra pessoa ainda não
- * existe, e a troca fica para quem está escalado combinar.
+ * aparelho), mostra os dias e leva a Passar dias já com eles: o pedido vai
+ * para outra pessoa, que aceita no app dela.
  */
 import { ausenciasEmOrdem, ausentesNoDia, conflitosComAceita } from '../dominio/ausencias.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../dominio/escala.js';
@@ -17,6 +17,7 @@ import { diaDePlantao } from '../dominio/plantao.js';
 import { agruparDias, fraseDoConflito, intervaloDeDias, maiuscula, tipoDeAusencia } from '../dominio/textos.js';
 import { faixa } from './componentes.js';
 import { h } from './dom.js';
+import { rotaDePassar } from './pedido.js';
 import { pessoaDoAparelho } from './pessoa.js';
 
 /**
@@ -67,8 +68,9 @@ export function ausentesDoDia(documento, chave) {
 
 /**
  * O aviso de que quem usa este aparelho tem sobreaviso durante uma ausência
- * dele: a frase e os dias, em texto neutro (uma faixa sem cor de estado). Só
- * conta o dia que ainda não acabou.
+ * dele: a frase, os dias, em texto neutro (uma faixa sem cor de estado), e o
+ * atalho para pedir que outra pessoa fique com eles. Só conta o dia que ainda
+ * não acabou.
  * @param {object} ctx
  * @returns {HTMLElement|null} null sem conflito, ou sem ninguém usando o aparelho
  */
@@ -83,5 +85,6 @@ export function avisoDeConflito(ctx) {
     h('ul', { class: 'lista-simples' }, agruparDias(dias).map((bloco) => h('li', { class: 'linha-bloco' },
       h('span', {}, maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))),
       h('span', {}, bloco.dias === 1 ? '1 dia' : `${bloco.dias} dias`)))),
+    h('p', {}, h('a', { href: rotaDePassar(dias) }, dias.length === 1 ? 'Pedir para passar esse dia' : 'Pedir para passar esses dias')),
   ]);
 }
