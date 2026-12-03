@@ -287,6 +287,12 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 .campo-ajuda { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
 .campo[data-erro] .campo-ajuda { color: var(--perigo); }
 
+/* Os avisos de um formulário (as datas que se cruzam, a falha ao salvar) moram numa região
+   viva só, acima das ações e junto delas num único item da grade: um item vazio da grade
+   abriria, sozinho, uma folga a mais. Vazia, a região não ocupa nada; com uma faixa, o vão
+   até o botão é o da grade. */
+.faixa-viva > :not(:empty) { margin-bottom: var(--espaco-5); }
+
 /* Grupo de opções: rádios desenhados como linhas de 44 px, a linha inteira é o alvo. */
 .opcoes { display: grid; gap: var(--espaco-2); }
 .opcoes-lado { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
@@ -510,7 +516,9 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 
 /* O dia com alguém ausente: um ponto no canto, de tinta-2 (sem cor nova, sem cor
    por pessoa). Os nomes estão no aria-label do dia e na folha dele; a legenda
-   embaixo do calendário explica o ponto. */
+   embaixo do calendário explica o ponto. O ponto tem 6 px, a medida do ponto do
+   selo (.selo::before, ANGULO.md §4.3): um desvio da grade de 4 px, registrado
+   em AGENTS.md (Medidas de peças). */
 .calendario-dia[data-ausencia]::after {
   content: ""; position: absolute; top: var(--espaco-1); right: var(--espaco-1);
   width: 6px; height: 6px; border-radius: var(--raio-total); background: var(--tinta-2);

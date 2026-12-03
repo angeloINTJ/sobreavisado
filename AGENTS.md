@@ -49,7 +49,7 @@ Desvio registrado não é defeito; desvio calado é.
 - **Ajustes não tem botão primário.** Cada grupo de lá tem o seu secundário: nenhuma ação é "a" da tela (o mesmo do `cipar`).
 - **O véu de diálogo** é `--tinta` com opacidade, em `dialog::backdrop`: ausência de conteúdo, não cor de conteúdo (o §12 do guia trata o véu assim). No tema escuro ele clareia o fundo em vez de escurecer; continua cumprindo o papel de recuar o que está atrás.
 - **O aviso passageiro** usa `superficie` com `linha-forte` e a sombra flutuante; o guia cita o toast sem especificá-lo.
-- **Medidas de peças.** Avatares de 24, 32, 40, 64 e 96 px, a célula do calendário (64 a 72 px) e o dia da semana (104 px) são dimensões de componente, como os 40 px do botão no guia, e não distâncias da grade.
+- **Medidas de peças.** Avatares de 24, 32, 40, 64 e 96 px, a célula do calendário (64 a 72 px), o dia da semana (104 px) e o ponto de 6 px do dia com ausência no calendário são dimensões de componente, como os 40 px do botão no guia, e não distâncias da grade. O ponto é a mesma medida do `.selo::before` (ANGULO.md §4.3, "ponto de 6px").
 - **O nome de quem está de sobreaviso é o display da tela Agora**: é o único texto que se lê de longe, e o guia permite um display por tela.
 - **O dia de hoje no calendário** é o número sobre um círculo de `acento`: é o destaque da tela de mês, e o par `acento`/`acento-tinta` é o da tabela de combinações.
 - **Sem cor por pessoa.** O guia permite cor de dado em gráfico, e um calendário com uma cor por pessoa caberia nessa exceção; preferimos a foto, que identifica melhor e não abre a paleta. Uma cor por pessoa, se vier, entra aqui como desvio, com contraste medido.

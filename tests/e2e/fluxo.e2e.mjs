@@ -17,11 +17,17 @@
  *   5. o convite leva a escala ao aparelho B; edições simultâneas dos dois
  *      convergem; uma edição sem rede sobe quando a rede volta;
  *   5b. ausências: no aparelho B, quem usa o aparelho é escolhido no próprio
- *      formulário e cada campo erra por si; as férias de Bruno chegam ao
- *      aparelho A (ponto e nomes no dia do calendário, "Ausentes neste dia" na
- *      folha); a ausência de Ana que se cruza com a dele é aviso, não bloqueio;
- *      a de outra pessoa abre só para leitura; cancelar pede confirmação; as
- *      passadas ficam recolhidas; "constructor" na URL abre "não encontrada";
+ *      formulário (o foco vai para o primeiro campo) e cada campo erra por si;
+ *      o formulário tem uma região viva só, a 24 px do último campo e do botão,
+ *      e a falha ao guardar entra nela; as férias de Bruno chegam ao aparelho A
+ *      (ponto e nomes no dia do calendário, "Ausentes neste dia" na folha); a
+ *      ausência de Ana que se cruza com a dele é aviso, não bloqueio: o aviso
+ *      sai e volta com as datas, e o Fim acompanha um Início que passou dele;
+ *      a de outra pessoa abre só para leitura; cancelar pede confirmação, e o
+ *      endereço da cancelada diz "cancelada"; as passadas ficam recolhidas e
+ *      abrem só para leitura; "constructor" na URL, e a ausência de quem a
+ *      escala não conhece, abrem "não encontrada"; um endereço mal codificado
+ *      abre "Página não encontrada", sem exceção;
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
  *
@@ -282,7 +288,10 @@ async function principal() {
       await capturar(a, '10-convite');
       conexao = await lerDoArmazem(a, 'conexao');
       const bruto = github.arquivos.get('escala.json').conteudo;
-      for (const segredo of ['Ana', 'Bruno', '5511999990001', '2026-']) assert.equal(bruto.includes(segredo), false, `"${segredo}" às claras no GitHub`);
+      // Nomes completos, com espaço: a cifra vai em base64, que não tem espaço, então
+      // só um vazamento os produz. "Ana" sozinho aparecia na cifra por acaso, em
+      // algumas rodadas, e o passo falhava sem defeito nenhum.
+      for (const segredo of ['Ana Lima', 'Bruno Reis', '5511999990001', '2026-']) assert.equal(bruto.includes(segredo), false, `"${segredo}" às claras no GitHub`);
       const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
       assert.equal(Object.keys(remoto.pessoas).length, 3);
     });
@@ -325,6 +334,16 @@ async function principal() {
     const rotuloDoDia = (chave) => maiuscula(diaLongo(chave));
     const sincronizar = (pagina) => pagina.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
     const ausenciasDe = async (pagina, pessoa) => Object.values((await lerDoArmazem(pagina, 'documento')).ausencias).filter((x) => x.pessoa === pessoa);
+    // O vão vertical, em px, entre o pé de um elemento e o topo de outro. A folga da grade do formulário é de 24.
+    const vaoEntre = async (pagina, acima, abaixo) => Math.round(await pagina.evaluate(([de, ate]) => (
+      document.querySelector(ate).getBoundingClientRect().top - document.querySelector(de).getBoundingClientRect().bottom
+    ), [acima, abaixo]));
+    // As regiões vivas do formulário aberto, e se alguma está dentro de outra: região dentro de região é lida duas vezes.
+    const regioesVivas = (pagina) => pagina.evaluate(() => [...document.querySelectorAll('form [aria-live], form [role="alert"], form [role="status"]')].map((regiao) => ({
+      viva: regiao.getAttribute('aria-live') ?? regiao.getAttribute('role'),
+      dentroDeOutra: regiao.parentElement.closest('[aria-live], [role="alert"], [role="status"]') !== null,
+    })));
+    const UMA_REGIAO_VIVA = [{ viva: 'polite', dentroDeOutra: false }];
 
     await passo('ausências, aparelho B: escolhe quem o usa no formulário, vê o erro de cada campo e marca férias', async () => {
       await b.goto(`${base}#/pessoas`);
@@ -350,6 +369,11 @@ async function principal() {
       await b.getByLabel('Início').waitFor();
       assert.equal((await lerDoArmazem(b, 'aparelho')).eu, bruno, 'a escolha fica guardada neste aparelho');
       assert.equal(await b.locator('nav a[aria-current="page"]').innerText(), 'Pessoas');
+      // O seletor saiu da tela com a escolha: o foco não pode cair no <body>, vai para o primeiro campo.
+      await esperarAte(() => b.evaluate(() => document.activeElement?.id === 'ausencia-inicio'), 'o foco foi para o Início depois de escolher quem usa o aparelho');
+      // Uma região viva só, sem outra dentro, e fora da grade: da ajuda do Fim ao botão há uma folga (24 px), e a região vazia não abre outra.
+      assert.deepEqual(await regioesVivas(b), UMA_REGIAO_VIVA, 'o formulário tem uma região viva só, e nenhuma dentro de outra');
+      assert.equal(await vaoEntre(b, '#ausencia-fim-ajuda', 'form button[type="submit"]'), 24, 'sem aviso, da ajuda do Fim ao botão há só a folga da grade');
       await capturar(b, '12c-ausencia-nova');
 
       // Sem tipo e com o fim antes do início: um erro por campo, cada um dizendo o que fazer. Nada é gravado.
@@ -362,6 +386,25 @@ async function principal() {
 
       await b.getByLabel('Férias').check();
       await b.getByLabel('Fim', { exact: true }).fill(ferias.fim);
+
+      // Sem espaço no aparelho, a tela diz isso e fica onde está. A primeira gravação do armazém falha de propósito, e a
+      // seguinte é a de verdade. A falha entra na região viva que já existe, sem papel de alerta (seria uma dentro da outra).
+      await b.evaluate(() => {
+        const original = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function falhar() {
+          IDBObjectStore.prototype.put = original;
+          throw new Error('e2e: sem espaço no armazém');
+        };
+      });
+      await b.getByRole('button', { name: 'Salvar ausência' }).click();
+      await b.locator('form [aria-live] .faixa-perigo').getByText('Não foi possível guardar a ausência neste aparelho').waitFor();
+      assert.deepEqual(await regioesVivas(b), UMA_REGIAO_VIVA, 'com a falha na tela, ainda é uma região viva só, e nenhuma dentro de outra');
+      assert.equal(await vaoEntre(b, '#ausencia-fim-ajuda', 'form .faixa-perigo'), 24, 'a falha fica uma folga da grade abaixo do Fim');
+      assert.equal(await vaoEntre(b, 'form .faixa-perigo', 'form button[type="submit"]'), 24, 'e uma folga da grade acima do botão');
+      assert.equal(await b.getByRole('button', { name: 'Salvar ausência' }).isEnabled(), true, 'o botão volta, para tentar de novo');
+      assert.deepEqual(await ausenciasDe(b, bruno), [], 'sem espaço, nada é gravado');
+      await capturar(b, '12d2-ausencia-falha');
+
       await b.getByRole('button', { name: 'Salvar ausência' }).click();
       await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
       const linhaDeBruno = b.locator('li.linha-ausencia', { hasText: 'Bruno Reis' });
@@ -407,11 +450,31 @@ async function principal() {
       await a.goto(`${base}#/ausencias/nova`);
       await a.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
       await a.getByLabel('Indisponível').check();
-      await a.getByLabel('Início').fill(ferias.hoje);
-      await a.getByLabel('Fim', { exact: true }).fill(ferias.hoje);
+      const [inicio, fim] = [a.getByLabel('Início'), a.getByLabel('Fim', { exact: true })];
       const aviso = a.locator('.faixa-alerta');
+      const depois = somarDias(ferias.fim, 1);
+
+      // Sem cruzamento, sem aviso. O Início e o Fim que o formulário traz (hoje) caem nas férias de Bruno, então o aviso
+      // do primeiro desenho tem de sair quando as datas mudam: sem os ouvintes que recalculam, ele ficaria.
+      await inicio.fill(depois);
+      await fim.fill(depois);
+      assert.equal(await aviso.count(), 0, 'datas depois das férias de Bruno não têm aviso');
+      // O Fim acompanha um Início que passou dele (o caso comum é uma ausência de um dia só), e fica onde está quando o Início ainda vem antes.
+      const maisTarde = somarDias(depois, 3);
+      await inicio.fill(maisTarde);
+      assert.equal(await fim.inputValue(), maisTarde, 'o Fim acompanha o Início que passou dele');
+      await fim.fill(somarDias(maisTarde, 2));
+      await inicio.fill(depois);
+      assert.equal(await fim.inputValue(), somarDias(maisTarde, 2), 'o Fim fica onde está quando o Início ainda vem antes');
+      assert.equal(await aviso.count(), 0, 'ainda sem cruzamento, ainda sem aviso');
+
+      // Datas que cruzam com as de Bruno: o aviso entra, e salvar continua valendo.
+      await inicio.fill(ferias.hoje);
       await aviso.getByText('Outra pessoa ausente nesses dias').waitFor();
+      await fim.fill(ferias.hoje);
       await aviso.getByText('Bruno Reis').waitFor();
+      assert.equal(await vaoEntre(a, '#ausencia-fim-ajuda', 'form .faixa-alerta'), 24, 'o aviso fica uma folga da grade abaixo do Fim');
+      assert.equal(await vaoEntre(a, 'form .faixa-alerta', 'form button[type="submit"]'), 24, 'e uma folga da grade acima do botão');
       await capturar(a, '12i-ausencia-sobreposicao');
       await a.getByRole('button', { name: 'Salvar ausência' }).click();
       await a.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
@@ -440,15 +503,26 @@ async function principal() {
       await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
       assert.deepEqual((await ausenciasDe(b, ferias.bruno)).map((x) => x.removida), [true], 'cancelar grava a lápide, não apaga o registro');
       assert.equal(await b.locator('li.linha-ausencia', { hasText: 'Bruno Reis' }).count(), 0, 'a ausência cancelada sai da lista');
+
+      // O endereço da cancelada diz que ela foi cancelada (o de uma que nunca existiu diz "não encontrada", mais adiante).
+      const lapides = Object.entries((await lerDoArmazem(b, 'documento')).ausencias).filter(([, x]) => x.pessoa === ferias.bruno && x.removida).map(([id]) => id);
+      assert.equal(lapides.length, 1, 'uma lápide, a das férias de Bruno');
+      await b.goto(`${base}#/ausencias/${encodeURIComponent(lapides[0])}`);
+      await b.getByRole('heading', { level: 1, name: 'Ausência cancelada' }).waitFor();
+      await b.getByText('Esta ausência foi cancelada').waitFor();
+      await capturar(b, '12k2-ausencia-cancelada');
+      await b.goto(`${base}#/ausencias`);
     });
 
-    await passo('ausências, aparelho B: as passadas ficam recolhidas e abrem num toque', async () => {
+    await passo('ausências, aparelho B: as passadas ficam recolhidas e abrem num toque, só para leitura', async () => {
       // O fim de uma ausência nova não pode ter passado, então a passada entra direto no armazém,
       // com B sem nada esperando para subir (uma rodada em curso regravaria o documento).
       await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'B sem nada esperando para subir', 15_000);
       const documento = await lerDoArmazem(b, 'documento');
       const passada = { pessoa: ferias.bruno, inicio: somarDias(ferias.hoje, -10), fim: somarDias(ferias.hoje, -8), tipo: 'indisponivel', removida: false, t: 1, por: 'e2e' };
-      await gravarNoArmazem(b, 'documento', { ...documento, ausencias: { ...documento.ausencias, 'passada-e2e': passada } });
+      // A de uma pessoa que o documento não conhece entra junto: a tela dela é a do passo seguinte.
+      const fantasma = { pessoa: 'fantasma-e2e', inicio: ferias.hoje, fim: ferias.hoje, tipo: 'ferias', removida: false, t: 1, por: 'e2e' };
+      await gravarNoArmazem(b, 'documento', { ...documento, ausencias: { ...documento.ausencias, 'passada-e2e': passada, 'fantasma-e2e': fantasma } });
       await b.reload();
       await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
       const resumo = b.locator('details.recolher > summary', { hasText: 'Passadas (1)' });
@@ -459,17 +533,48 @@ async function principal() {
       await linhaPassada.waitFor();
       assert.match(await linhaPassada.innerText(), /Indisponível/);
       await capturar(b, '12l-ausencias-passadas');
+
+      // A passada da própria pessoa abre só para leitura: salvar sempre erraria ("O fim já passou"), e não há mais o que cancelar.
+      await linhaPassada.locator('a').click();
+      await b.getByRole('heading', { level: 1, name: 'Indisponível de Bruno' }).waitFor();
+      await b.getByText('Esta ausência já terminou').waitFor();
+      assert.equal(await b.getByRole('button', { name: 'Salvar ausência' }).count(), 0, 'a passada não abre para edição');
+      assert.equal(await b.getByRole('button', { name: 'Cancelar ausência' }).count(), 0, 'a passada não oferece cancelar');
+      await capturar(b, '12l2-ausencia-passada-leitura');
+    });
+
+    await passo('ausências, aparelho B: a de quem a escala não conhece abre "não encontrada", não "Pessoa desconhecida"', async () => {
+      await b.goto(`${base}#/ausencias/fantasma-e2e`);
+      await b.getByRole('heading', { level: 1, name: 'Ausência não encontrada' }).waitFor();
+      assert.equal(await b.getByText('Pessoa desconhecida').count(), 0, 'a tela não escreve o nome de quem não existe');
+      assert.equal(await b.getByRole('button', { name: 'Cancelar ausência' }).count(), 0, 'e não oferece nada a fazer com ela');
+      await capturar(b, '12l3-ausencia-de-ninguem');
     });
 
     await passo('um id herdado de Object.prototype na URL abre "não encontrada", não uma tela quebrada', async () => {
-      for (const [rota, titulo] of [
+      for (const [rota, titulo, frase] of [
         ['pessoas/constructor', 'Pessoa não encontrada'], ['pessoas/__proto__', 'Pessoa não encontrada'],
-        ['ausencias/constructor', 'Ausência não encontrada'], ['ausencias/__proto__', 'Ausência não encontrada'],
+        ['ausencias/constructor', 'Ausência não encontrada', 'Esta ausência não foi encontrada'],
+        ['ausencias/__proto__', 'Ausência não encontrada', 'Esta ausência não foi encontrada'],
       ]) {
         await a.goto(`${base}#/${rota}`);
         await a.getByRole('heading', { level: 1, name: titulo }).waitFor();
+        // Um id que nunca existiu não "foi cancelado": só uma lápide diz isso.
+        if (frase) {
+          await a.getByText(frase).waitFor();
+          assert.equal(await a.getByText('foi cancelada').count(), 0, `${rota}: nunca existiu, então não foi cancelada`);
+        }
       }
       await capturar(a, '12m-ausencia-nao-encontrada');
+    });
+
+    await passo('um endereço mal codificado abre "Página não encontrada", sem exceção', async () => {
+      const antes = problemas.length;
+      for (const rota of ['pessoas/%E0%A4%A', 'ausencias/%E0%A4%A']) {
+        await a.goto(`${base}#/${rota}`);
+        await a.getByText('Esta página não existe no app').waitFor({ timeout: 5000 });
+      }
+      assert.deepEqual(problemas.slice(antes).filter((texto) => texto.includes('exceção')), [], 'decodeURIComponent não pode lançar com o endereço');
     });
 
     await passo('edições simultâneas nos dois aparelhos convergem', async () => {
@@ -521,12 +626,14 @@ async function principal() {
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP', async () => {
-      // Esperados: os erros de rede do modo sem rede, e o 404 da primeira
-      // leitura do arquivo da escala, que ainda não existe quando se liga ao
-      // GitHub (o app trata como "escala nova"). O resto é defeito.
+      // Esperados: a falha de gravação que o passo das ausências provoca de propósito, os
+      // erros de rede do modo sem rede, e o 404 da primeira leitura do arquivo da escala,
+      // que ainda não existe quando se liga ao GitHub (o app trata como "escala nova"). O
+      // resto é defeito.
       const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
         || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
-        || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto);
+        || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto)
+        || /e2e: sem espaço no armazém/.test(texto);
       const reais = problemas.filter((texto) => !esperado(texto));
       assert.deepEqual(reais, []);
     });
