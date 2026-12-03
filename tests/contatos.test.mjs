@@ -49,3 +49,28 @@ test('contatos: formata para leitura, com o DDD separado no Brasil', () => {
   assert.equal(formatarTelefone(''), '');
   assert.equal(formatarTelefone(null), '');
 });
+
+// Casos sugeridos na revisão da entrega do modelo local (2026-12-03): cada um
+// mata um mutante que os casos acima deixavam vivo.
+test('contatos: limites do formato internacional e do "00"', () => {
+  assert.equal(numeroParaWhatsApp('00123456789'), null, '00 + 9 dígitos');
+  assert.equal(numeroParaWhatsApp('001234567890123456'), null, '00 + 16 dígitos');
+  assert.equal(numeroParaWhatsApp('  +1 415 555 2671 '), '14155552671');
+  assert.equal(numeroParaWhatsApp('+123456789'), null, '+ e 9 dígitos');
+  assert.equal(numeroParaWhatsApp('00 1 415 555 2671'), '14155552671');
+  assert.equal(numeroParaWhatsApp('351 21 3333 4444', '351'), '3512133334444');
+  assert.equal(linkDoWhatsApp('1234567890123456'), null, '16 dígitos');
+});
+
+test('contatos: marcas invisíveis da agenda do Android não escondem o "+"', () => {
+  assert.equal(numeroParaWhatsApp('\u202A+1 415 555 2671\u202C'), '14155552671');
+  assert.equal(numeroParaWhatsApp('\u202A+55 11 99999-8888\u202C'), '5511999998888');
+});
+
+test('contatos: tipos inesperados não quebram nada', () => {
+  assert.equal(formatarTelefone(5511999998888), '');
+  assert.equal(formatarTelefone({}), '');
+  assert.equal(linkDoWhatsApp(5511999998888), null, 'número não é texto');
+  assert.equal(numeroParaWhatsApp('11999998888', null), '5511999998888', 'código de país inválido vale o padrão');
+  assert.match(linkDoWhatsApp('5511999998888', 'oi \uD800'), /^https:\/\/wa\.me\/5511999998888\?text=oi%20/, 'caractere partido não lança');
+});
