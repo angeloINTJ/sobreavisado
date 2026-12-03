@@ -1,0 +1,140 @@
+/**
+ * Testes de app/js/dominio/escala.js: o formato do documento e a porta de
+ * entrada dele. Todo documento que chega de fora (o GitHub, um convite) passa
+ * por normalizarDocumento, que descarta o que não conhece e o que está fora
+ * do formato, e recusa um formato mais novo que o do app, que ele não saberia
+ * regravar sem perder campos.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  AJUSTES_PADRAO, ErroDeFormato, FORMATO, ajustesDe, documentoVazio, maiorCarimbo, nomeDe, normalizarDocumento,
+  ordemDoRodizio, pessoasAtivas, validarPessoa,
+} from '../app/js/dominio/escala.js';
+
+const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+function valido() {
+  return {
+    formato: 1,
+    pessoas: {
+      ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
+      bruno: { nome: 'Bruno', telefone: '', foto: null, ordem: 0, removida: false, t: 2, por: 'cel-a' },
+      velho: { nome: 'Velho', telefone: '', foto: null, ordem: 2, removida: true, t: 9, por: 'cel-b' },
+    },
+    dias: {
+      '2026-12-01': { p: 'ana', t: 4, por: 'cel-a' },
+      '2026-12-02': { p: null, t: 5, por: 'cel-b' },
+    },
+    ajustes: { horaPassagem: '07:30', primeiroDia: 0, t: 6, por: 'cel-a' },
+    modelo: { semana: [null, 'ana', 'bruno', 'ana', 'bruno', 'ana', null], girar: true, ancora: '2026-12-07', t: 7, por: 'cel-b' },
+  };
+}
+
+test('escala: o documento vazio tem o formato atual e nada dentro', () => {
+  assert.deepEqual(documentoVazio(), { formato: FORMATO, pessoas: {}, dias: {}, ajustes: null, modelo: null });
+  assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
+});
+
+test('escala: um documento válido atravessa a normalização igual', () => {
+  assert.deepEqual(normalizarDocumento(valido()), valido());
+});
+
+test('escala: o que não é documento vira documento vazio', () => {
+  for (const bruto of [null, undefined, 42, 'texto', [], { formato: 1 }]) {
+    assert.deepEqual(normalizarDocumento(bruto), documentoVazio(), JSON.stringify(bruto));
+  }
+});
+
+test('escala: formato mais novo que o do app é recusado, não reescrito', () => {
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: FORMATO + 1 }), ErroDeFormato);
+});
+
+test('escala: campos desconhecidos saem, em todos os níveis', () => {
+  const bruto = valido();
+  bruto.extra = 1;
+  bruto.pessoas.ana.senha = 'x';
+  bruto.dias['2026-12-01'].obs = 'y';
+  bruto.ajustes.tema = 'escuro';
+  bruto.modelo.cor = 'azul';
+  assert.deepEqual(normalizarDocumento(bruto), valido());
+});
+
+test('escala: dias com chave inválida ou pessoa malformada saem', () => {
+  const bruto = valido();
+  bruto.dias['2026-02-30'] = { p: 'ana', t: 1, por: 'x' };
+  bruto.dias['ontem'] = { p: 'ana', t: 1, por: 'x' };
+  bruto.dias['2026-12-03'] = { p: 42, t: 1, por: 'x' };
+  bruto.dias['2026-12-04'] = 'ana';
+  assert.deepEqual(Object.keys(normalizarDocumento(bruto).dias), ['2026-12-01', '2026-12-02']);
+});
+
+test('escala: pessoas com id inválido saem; campos ruins ganham o padrão', () => {
+  const bruto = valido();
+  bruto.pessoas['com espaço'] = { nome: 'X', t: 1, por: 'x' };
+  bruto.pessoas.ana = {
+    nome: '  Ana Maria da Silva Pereira Santos de Oliveira  ', telefone: '+55 (11) 9', foto: 'http://exemplo.com/a.jpg',
+    ordem: 'primeira', removida: 'sim', t: -5, por: 7,
+  };
+  const pessoa = normalizarDocumento(bruto).pessoas.ana;
+  assert.deepEqual(pessoa, {
+    nome: 'Ana Maria da Silva Pereira Santos de Oli', telefone: '55119', foto: null, ordem: 0, removida: false, t: 0, por: '',
+  });
+  assert.equal(pessoa.nome.length <= 40, true);
+  assert.equal(normalizarDocumento(bruto).pessoas['com espaço'], undefined);
+});
+
+test('escala: foto só em data: de imagem e dentro do limite', () => {
+  const bruto = valido();
+  bruto.pessoas.ana.foto = `data:image/jpeg;base64,${'A'.repeat(300_000)}`;
+  assert.equal(normalizarDocumento(bruto).pessoas.ana.foto, null);
+  bruto.pessoas.ana.foto = 'data:text/html;base64,PHNjcmlwdD4=';
+  assert.equal(normalizarDocumento(bruto).pessoas.ana.foto, null);
+  bruto.pessoas.ana.foto = 'data:image/webp;base64,UklGRg==';
+  assert.equal(normalizarDocumento(bruto).pessoas.ana.foto, 'data:image/webp;base64,UklGRg==');
+});
+
+test('escala: ajustes e modelo inválidos viram null', () => {
+  const bruto = valido();
+  bruto.ajustes.horaPassagem = '25:00';
+  bruto.modelo.semana = ['ana'];
+  const doc = normalizarDocumento(bruto);
+  assert.equal(doc.ajustes, null);
+  assert.equal(doc.modelo, null);
+});
+
+test('escala: ajustesDe completa com o padrão', () => {
+  assert.deepEqual(ajustesDe(documentoVazio()), AJUSTES_PADRAO);
+  assert.deepEqual(ajustesDe(valido()), { horaPassagem: '07:30', primeiroDia: 0 });
+});
+
+test('escala: pessoas ativas em ordem de rodízio, sem as removidas', () => {
+  assert.deepEqual(pessoasAtivas(valido()).map((p) => p.id), ['bruno', 'ana']);
+  assert.deepEqual(ordemDoRodizio(valido()), ['bruno', 'ana']);
+  assert.equal(pessoasAtivas(valido())[1].nome, 'Ana');
+});
+
+test('escala: empate de ordem desempata pelo nome', () => {
+  const doc = valido();
+  doc.pessoas.ana.ordem = 0;
+  assert.deepEqual(ordemDoRodizio(doc), ['ana', 'bruno']);
+});
+
+test('escala: nomeDe diz o nome, inclusive de quem saiu', () => {
+  assert.equal(nomeDe(valido(), 'ana'), 'Ana');
+  assert.equal(nomeDe(valido(), 'velho'), 'Velho');
+  assert.equal(nomeDe(valido(), 'fantasma'), 'Pessoa desconhecida');
+  assert.equal(nomeDe(valido(), null), 'Ninguém');
+});
+
+test('escala: maiorCarimbo olha pessoas, dias, ajustes e modelo', () => {
+  assert.equal(maiorCarimbo(valido()), 9);
+  assert.equal(maiorCarimbo(documentoVazio()), 0);
+});
+
+test('escala: validarPessoa cobra o nome e o tamanho dele', () => {
+  assert.deepEqual(validarPessoa({ nome: 'Ana' }), {});
+  assert.match(validarPessoa({ nome: '   ' }).nome, /nome/);
+  assert.match(validarPessoa({ nome: 'A'.repeat(41) }).nome, /40/);
+});

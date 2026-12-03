@@ -1,0 +1,139 @@
+/**
+ * convite.js — o link que leva a escala a outro aparelho.
+ *
+ * O convite é um link do próprio app com tudo o que outro aparelho precisa
+ * para ler e editar a escala, no fragmento (depois do #):
+ *
+ *   https://dono.github.io/sobreavisado/#convite=<base64url de {v, dono, repo, caminho, token, chave, app}>
+ *
+ * O navegador nunca manda o fragmento ao servidor, então o GitHub Pages que
+ * serve o app não fica sabendo do token nem da chave. Mesmo assim, O CONVITE
+ * É UMA SENHA: quem tem o link lê e edita a escala. Ele vai pelo WhatsApp do
+ * grupo, e "Trocar a chave" (em Ajustes) é como se revoga.
+ *
+ * O QUE A LEITURA RECUSA
+ * ----------------------
+ * Tudo o que não passa nas mesmas regras que validam o formulário de conexão,
+ * e o que viria de uma versão mais nova do app. Campos a mais são ignorados,
+ * nunca repassados: um convite forjado não pode, por exemplo, apontar a
+ * sincronia para outro servidor (e a política de segurança da página também
+ * não deixaria).
+ */
+import { deBase64Url, paraBase64Url } from './base64.js';
+
+/** A versão do formato do convite. */
+export const VERSAO_DO_CONVITE = 1;
+
+/** O pacote do app Android do widget (android/AndroidManifest.xml). */
+export const PACOTE_ANDROID = 'br.com.angelo.sobreavisado';
+
+const DONO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const REPO = /^[A-Za-z0-9._-]{1,100}$/;
+const CAMINHO = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/;
+const CHAVE = /^[A-Za-z0-9_-]{43}$/;
+
+const INCOMPLETO = 'O convite está incompleto. Peça o link de novo a quem o enviou.';
+const NAO_EH_CONVITE = 'Este texto não é um convite do Sobreavisado. Cole o link inteiro que chegou pelo WhatsApp.';
+
+/** Diz se um caminho de arquivo é relativo e não sobe de pasta. */
+function caminhoValido(caminho) {
+  return typeof caminho === 'string' && CAMINHO.test(caminho) && !caminho.split('/').some((parte) => parte === '.' || parte === '..');
+}
+
+/** Diz se o endereço do app é HTTPS (ou localhost, para desenvolver) e termina em barra. */
+function appValido(app) {
+  if (typeof app !== 'string' || !app.endsWith('/')) return false;
+  try {
+    const url = new URL(app);
+    const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+    return (url.protocol === 'https:' || local) && !url.hash && !url.search && !url.username;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Confere os campos da conexão com o GitHub (o formulário de Ajustes).
+ * @param {{dono?: string, repo?: string, caminho?: string, token?: string}} dados
+ * @returns {Record<string, string>} campo -> o que fazer; vazio quando está tudo certo
+ */
+export function validarConexao({ dono, repo, caminho, token }) {
+  const erros = {};
+  if (!DONO.test(dono ?? '')) erros.dono = 'Informe o dono do repositório, como aparece no endereço do GitHub.';
+  if (!REPO.test(repo ?? '') || repo === '.' || repo === '..') erros.repo = 'Informe o nome do repositório, sem espaços.';
+  if (!caminhoValido(caminho)) erros.caminho = 'Informe o caminho do arquivo dentro do repositório, como escala.json.';
+  if (!TOKEN.test(token ?? '')) erros.token = 'Cole o token do GitHub inteiro; um token refinado começa com github_pat_.';
+  return erros;
+}
+
+/** Os campos do convite, na ordem em que vão no link, já conferidos. */
+function camposConferidos(dados) {
+  const { dono, repo, caminho, token, chave, app } = dados ?? {};
+  const completo = Object.keys(validarConexao({ dono, repo, caminho, token })).length === 0
+    && typeof chave === 'string' && CHAVE.test(chave) && deBase64Url(chave).length === 32
+    && appValido(app);
+  return completo ? { dono, repo, caminho, token, chave, app } : null;
+}
+
+/**
+ * O código do convite (o que vai depois de "#convite=").
+ * @param {{dono: string, repo: string, caminho: string, token: string, chave: string, app: string}} dados
+ *   `chave` em base64 de URL (32 bytes)
+ * @returns {string}
+ * @throws {Error} se algum campo não formaria um convite válido
+ */
+export function criarConvite(dados) {
+  const campos = camposConferidos(dados);
+  if (!campos) throw new Error('Não foi possível criar o convite: confira a conexão com o GitHub em Ajustes.');
+  return paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: VERSAO_DO_CONVITE, ...campos })));
+}
+
+/**
+ * O link do convite, para mandar pelo WhatsApp.
+ * @param {object} dados os mesmos de criarConvite
+ * @returns {string}
+ */
+export function linkDoConvite(dados) {
+  return `${dados.app}#convite=${criarConvite(dados)}`;
+}
+
+/**
+ * O link que entrega o convite ao app Android do widget. O Chrome no Android
+ * abre um link intent:// com o app do pacote indicado.
+ * @param {object} dados os mesmos de criarConvite
+ * @returns {string}
+ */
+export function linkParaWidget(dados) {
+  return `intent://convite/${criarConvite(dados)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`;
+}
+
+/**
+ * Lê um convite: o link inteiro, só o fragmento ou só o código. Espaços e
+ * quebras de linha no meio (um app de mensagem que quebrou o link) são
+ * ignorados.
+ * @param {unknown} texto
+ * @returns {{dono: string, repo: string, caminho: string, token: string, chave: string, app: string}}
+ * @throws {Error} com uma frase que diz o que fazer
+ */
+export function lerConvite(texto) {
+  if (typeof texto !== 'string') throw new Error(NAO_EH_CONVITE);
+  const limpo = texto.replace(/\s+/g, '');
+  const marca = limpo.indexOf('#convite=');
+  const codigo = marca >= 0 ? limpo.slice(marca + '#convite='.length) : limpo;
+  if (!codigo || !/^[A-Za-z0-9_-]+$/.test(codigo)) throw new Error(NAO_EH_CONVITE);
+
+  let dados;
+  try {
+    dados = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(deBase64Url(codigo)));
+  } catch {
+    throw new Error(NAO_EH_CONVITE);
+  }
+  if (typeof dados !== 'object' || dados === null || !Number.isSafeInteger(dados.v)) throw new Error(NAO_EH_CONVITE);
+  if (dados.v > VERSAO_DO_CONVITE) {
+    throw new Error('Este convite é de uma versão mais nova do app. Atualize o app e abra o link de novo.');
+  }
+  const campos = camposConferidos(dados);
+  if (!campos) throw new Error(INCOMPLETO);
+  return campos;
+}

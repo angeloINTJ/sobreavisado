@@ -1,0 +1,93 @@
+/**
+ * Testes de app/js/dominio/convite.js e app/js/dominio/base64.js: o link
+ * que leva a escala a outro aparelho.
+ *
+ * O convite carrega o repositório, o token e a chave no fragmento do link
+ * (depois do #), que o navegador nunca manda ao servidor. Ele é uma senha:
+ * os testes conferem que um convite incompleto, adulterado ou de uma versão
+ * mais nova do app é recusado com uma frase que diz o que fazer.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { deBase64, deBase64Url, paraBase64, paraBase64Url } from '../app/js/dominio/base64.js';
+import {
+  PACOTE_ANDROID, criarConvite, lerConvite, linkDoConvite, linkParaWidget, validarConexao,
+} from '../app/js/dominio/convite.js';
+
+const CHAVE = 'q83vEjRWeJq83vEjRWeJq83vEjRWeJq83vEjRWeJq80';
+const DADOS = {
+  dono: 'angeloINTJ',
+  repo: 'sobreavisado-dados',
+  caminho: 'escala.json',
+  token: 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ',
+  chave: CHAVE,
+  app: 'https://angelointj.github.io/sobreavisado/',
+};
+
+test('base64: ida e volta de bytes, nas duas variantes', () => {
+  const bytes = new Uint8Array([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+  assert.deepEqual(deBase64(paraBase64(bytes)), bytes);
+  assert.deepEqual(deBase64Url(paraBase64Url(bytes)), bytes);
+  assert.equal(paraBase64Url(new Uint8Array([251, 255])), '-_8', 'sem + / nem =');
+  assert.equal(paraBase64(new Uint8Array([251, 255])), '+/8=');
+});
+
+test('convite: ida e volta pelo link inteiro', () => {
+  const link = linkDoConvite(DADOS);
+  assert.match(link, /^https:\/\/angelointj\.github\.io\/sobreavisado\/#convite=[A-Za-z0-9_-]+$/);
+  assert.deepEqual(lerConvite(link), DADOS);
+});
+
+test('convite: aceita só o código, e tolera espaços e quebras de linha', () => {
+  const codigo = criarConvite(DADOS);
+  assert.deepEqual(lerConvite(codigo), DADOS);
+  assert.deepEqual(lerConvite(`  ${codigo.slice(0, 40)}\n${codigo.slice(40)}  `), DADOS);
+});
+
+test('convite: recusa o que não é convite, dizendo o que fazer', () => {
+  for (const ruim of ['', 'https://exemplo.com/', 'oi', '#convite=', null]) {
+    assert.throws(() => lerConvite(ruim), /convite/i, String(ruim));
+  }
+});
+
+test('convite: recusa um convite adulterado ou incompleto', () => {
+  const semToken = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, token: '' })));
+  assert.throws(() => lerConvite(semToken), /incompleto/);
+  const chaveCurta = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, chave: 'abc' })));
+  assert.throws(() => lerConvite(chaveCurta), /incompleto/);
+  const appHttp = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, app: 'http://exemplo.com/' })));
+  assert.throws(() => lerConvite(appHttp), /incompleto/);
+});
+
+test('convite: o endereço do app aceita localhost para desenvolvimento', () => {
+  const local = { ...DADOS, app: 'http://localhost:8080/' };
+  assert.deepEqual(lerConvite(linkDoConvite(local)), local);
+});
+
+test('convite: versão mais nova pede para atualizar o app', () => {
+  const futuro = paraBase64Url(new TextEncoder().encode(JSON.stringify({ ...DADOS, v: 99 })));
+  assert.throws(() => lerConvite(futuro), /Atualize o app/);
+});
+
+test('convite: campos a mais no convite não passam adiante', () => {
+  const comExtra = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, api: 'https://malicioso.example/' })));
+  assert.deepEqual(lerConvite(comExtra), DADOS);
+});
+
+test('convite: criarConvite recusa dados que não formariam um convite válido', () => {
+  assert.throws(() => criarConvite({ ...DADOS, repo: 'com espaço' }));
+  assert.throws(() => criarConvite({ ...DADOS, caminho: '../fora.json' }));
+});
+
+test('convite: o link para o widget abre o app Android pelo esquema próprio', () => {
+  const link = linkParaWidget(DADOS);
+  assert.equal(link, `intent://convite/${criarConvite(DADOS)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`);
+});
+
+test('convite: validarConexao diz qual campo corrigir', () => {
+  assert.deepEqual(validarConexao(DADOS), {});
+  const erros = validarConexao({ dono: '', repo: 'a b', caminho: '/abs.json', token: 'senha123' });
+  assert.deepEqual(Object.keys(erros).sort(), ['caminho', 'dono', 'repo', 'token']);
+  assert.match(erros.token, /github_pat_/);
+});
