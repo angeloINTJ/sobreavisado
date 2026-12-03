@@ -13,6 +13,11 @@
  * Um ponto no canto do dia diz que alguém está ausente (dominio/ausencias.js).
  * É de tinta-2, sem cor por pessoa (AGENTS.md, desvios registrados); os nomes
  * vão no rótulo do dia e na folha dele.
+ *
+ * O calendário é a escala aceita. A escala nova de um mês é uma proposta até
+ * todos aceitarem (dominio/propostas.js): uma faixa no alto diz quem falta e
+ * leva à proposta, e diz quando o mês ainda não tem escala aceita (os dias
+ * ficam sem ninguém). "Montar a escala do mês" abre o modelo já neste mês.
  */
 import { trocarDias } from '../../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
@@ -24,6 +29,7 @@ import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo }
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { avatar } from '../pessoa.js';
+import { faixaDoMes, mesDePlantao, rotaDoModelo } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
 const FORMATO = /^(\d{4})-(\d{2})$/;
@@ -144,10 +150,13 @@ export function telaMes(ctx, parametro) {
   }
 
   const grade = calendario(ctx, ano, mes);
+  const chave = `${ano}-${String(mes).padStart(2, '0')}`;
   return {
     titulo,
     conteudo: [
       cabeca,
+      // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
+      faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
       ctx.troca && faixa(h('div', { class: 'pilha-curta' },
         h('p', {}, `Toque no dia que vai trocar com ${diaCurto(ctx.troca)}.`),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
@@ -156,7 +165,7 @@ export function telaMes(ctx, parametro) {
       grade.querySelector('[data-ausencia]') && h('p', { class: 'apoio-texto' },
         'O ponto marca um dia com alguém ausente. Toque no dia para ver quem. ', h('a', { href: '#/ausencias' }, 'Ver as ausências')),
       h('div', { class: 'acoes' },
-        botao({ rotulo: 'Preencher com modelo', peso: 'primario', icone: 'modelo', href: '#/modelo' }),
+        botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoModelo(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'trocar', href: '#/passar' }),
       ),
       resumo(ctx, ano, mes),

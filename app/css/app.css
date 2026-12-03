@@ -292,6 +292,8 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
    abriria, sozinho, uma folga a mais. Vazia, a região não ocupa nada; com uma faixa, o vão
    até o botão é o da grade. */
 .faixa-viva > :not(:empty) { margin-bottom: var(--espaco-5); }
+/* A região que rola até ficar à vista (a da proposta) para fora da barra de topo e da navegação, que flutuam por cima. */
+.faixa-viva { scroll-margin: calc(var(--espaco-7) + var(--espaco-7) + var(--espaco-4)) 0 calc(var(--altura-nav) + var(--espaco-4)); }
 
 /* Grupo de opções: rádios desenhados como linhas de 44 px, a linha inteira é o alvo. */
 .opcoes { display: grid; gap: var(--espaco-2); }
@@ -433,20 +435,24 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 }
 .calendario-dia {
   min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1);
-  padding: var(--espaco-1); cursor: pointer; border: 0; border-radius: 0;
+  padding: var(--espaco-1); border: 0; border-radius: 0; text-align: center;
   background: var(--superficie); color: var(--tinta); position: relative;
 }
-.calendario-dia:hover { background: var(--superficie-2); }
+/* Só o dia que se toca tem cursor e hover: na prévia do modelo e no dia que já
+   passou da proposta, o dia é só leitura (um <div>). */
+button.calendario-dia { cursor: pointer; }
+button.calendario-dia:hover { background: var(--superficie-2); }
 .calendario-dia:focus-visible { outline-offset: -2px; }
 .calendario-numero { font: 500 13px/20px var(--font-mono); }
 .calendario-nome {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 400 13px/18px var(--font-texto); color: var(--tinta-2);
 }
-/* Dias dos meses vizinhos: presentes (dá para tocar), mas recuados. */
-.calendario-dia[data-fora] { background: var(--fundo); }
-.calendario-dia[data-fora] :is(.calendario-numero, .calendario-nome) { color: var(--tinta-2); }
-.calendario-dia[data-fora] .avatar { opacity: 0.6; }
+/* Dias dos meses vizinhos (presentes no mês, só o número na proposta) e os
+   que já passaram na proposta: recuados. */
+.calendario-dia:is([data-fora], [data-encerrado]) { background: var(--fundo); }
+.calendario-dia:is([data-fora], [data-encerrado]) :is(.calendario-numero, .calendario-nome) { color: var(--tinta-2); }
+.calendario-dia:is([data-fora], [data-encerrado]) .avatar { opacity: 0.6; }
 /* Hoje: o número em acento, a única cor que chama atenção (regra 1). */
 .calendario-dia[aria-current="date"] .calendario-numero {
   min-width: 24px; border-radius: var(--raio-total); background: var(--acento); color: var(--acento-tinta);
@@ -542,6 +548,35 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 .recolher > summary .ic { color: var(--tinta-2); }
 .recolher[open] > summary .ic { transform: rotate(90deg); }
 .recolher[open] > summary { margin-bottom: var(--espaco-3); }
+
+/* ---------- a proposta do mês ---------- */
+
+/* O dia que muda de pessoa em relação à escala aceita: o par alerta-suave e
+   alerta (ANGULO.md §3.1), porque é uma pendência, que só vale com o aceite de
+   todos. O número de hoje continua no círculo de acento. No hover, a linha
+   de alerta no lugar do fundo: superficie-2 com texto de alerta não é uma
+   combinação da tabela. */
+.calendario-dia[data-muda] { background: var(--alerta-suave); }
+.calendario-dia[data-muda] .calendario-nome,
+.calendario-dia[data-muda]:not([aria-current="date"]) .calendario-numero { color: var(--alerta); }
+button.calendario-dia[data-muda]:hover { background: var(--alerta-suave); }
+button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid var(--alerta); outline-offset: -2px; }
+
+/* Na folha de um dia da proposta, quem não pode ficar com ele aparece
+   desabilitado com o motivo: o campo desabilitado do §4.2 (superficie-2,
+   linha, tinta-2), sem a opacidade do botão, para o motivo continuar legível. */
+.opcao-pessoa-texto { flex: 1; min-width: 0; display: grid; }
+.opcao-pessoa-motivo { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+.opcao-pessoa:disabled { cursor: not-allowed; background: var(--superficie-2); border-color: var(--linha); }
+.opcao-pessoa:disabled .opcao-pessoa-nome { color: var(--tinta-2); }
+.opcao-pessoa:disabled .avatar { opacity: 0.6; }
+
+/* Quem precisa aceitar: uma linha por pessoa, com o selo do aceite e, para
+   quem falta, o pedido pelo WhatsApp embaixo. */
+.linha-aceite { display: grid; gap: var(--espaco-2); justify-items: start; padding-block: var(--espaco-3); }
+.linha-aceite + .linha-aceite { border-top: 1px solid var(--linha); }
+.linha-aceite-topo { justify-self: stretch; display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.linha-aceite-nome { flex: 1; min-width: 0; font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
 
 /* ---------- toque e movimento ---------- */
 

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  agruparDias, diaCurto, diaLongo, emQuantoTempo, fraseDoConflito, iniciais, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
-  quandoSincronizou, tipoDeAusencia, tituloDoMes,
+  agruparDias, diaCurto, diaLongo, emQuantoTempo, fraseDeQuemFalta, fraseDoConflito, iniciais, intervaloDeDias, listarDias, listarNomes,
+  maiuscula, primeiroNome, quandoMuda, quandoSincronizou, tipoDeAusencia, tituloDoMes,
 } from '../app/js/dominio/textos.js';
 
 const AGORA = new Date(2026, 11, 3, 14, 30); // quinta, 3 de dezembro de 2026, 14:30
@@ -92,4 +92,28 @@ test('textos: a frase do conflito concorda em número, no dia e na ausência', (
   assert.equal(fraseDoConflito(1), 'Você tem 1 dia de sobreaviso durante a sua ausência.');
   assert.equal(fraseDoConflito(2), 'Você tem 2 dias de sobreaviso durante as suas ausências.');
   assert.equal(fraseDoConflito(31), 'Você tem 31 dias de sobreaviso durante as suas ausências.');
+});
+
+test('textos: dias numa frase: os seguidos viram intervalo, e de três partes em diante o ponto e vírgula separa', () => {
+  assert.equal(listarDias(['2026-12-04']), 'sex, 4 de dez');
+  assert.equal(listarDias(['2026-12-04', '2026-12-05', '2026-12-06']), 'sex, 4 a dom, 6 de dez');
+  assert.equal(listarDias(['2026-12-04', '2026-12-06']), 'sex, 4 de dez e dom, 6 de dez');
+  assert.equal(listarDias(['2026-12-04', '2026-12-06', '2026-12-08']), 'sex, 4 de dez; dom, 6 de dez e ter, 8 de dez');
+  assert.equal(listarDias(['2026-12-31', '2027-01-01', '2027-01-03']), 'qui, 31 de dez a sex, 1 de jan e dom, 3 de jan');
+  // Como agruparDias: a ordem e os repetidos não mudam a frase.
+  assert.equal(listarDias(['2026-12-06', '2026-12-04', '2026-12-06']), 'sex, 4 de dez e dom, 6 de dez');
+  assert.equal(listarDias([]), '', 'sem dia, sem frase (e sem "undefined")');
+});
+
+test('textos: nomes numa frase, com vírgula e "e"', () => {
+  assert.equal(listarNomes(['Carla']), 'Carla');
+  assert.equal(listarNomes(['Bruno', 'Carla']), 'Bruno e Carla');
+  assert.equal(listarNomes(['Ana', 'Bruno', 'Carla']), 'Ana, Bruno e Carla');
+  assert.equal(listarNomes([]), '');
+});
+
+test('textos: quem falta aceitar a escala do mês concorda em número', () => {
+  assert.equal(fraseDeQuemFalta(['Carla'], 'janeiro'), 'Falta Carla aceitar a escala de janeiro.');
+  assert.equal(fraseDeQuemFalta(['Bruno', 'Carla'], 'janeiro'), 'Falta Bruno e Carla aceitarem a escala de janeiro.');
+  assert.equal(fraseDeQuemFalta(['Ana', 'Bruno', 'Carla'], 'março'), 'Falta Ana, Bruno e Carla aceitarem a escala de março.');
 });

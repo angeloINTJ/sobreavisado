@@ -161,6 +161,50 @@ export function agruparDias(chaves) {
 }
 
 /**
+ * Partes numa frase: "a", "a e b". A partir de três, o ponto e vírgula separa
+ * ("a; b e c"), porque cada dia já tem uma vírgula ("sex, 4 de dez").
+ */
+function juntarComPontoEVirgula(partes) {
+  if (partes.length <= 1) return partes[0] ?? '';
+  return `${partes.slice(0, -1).join('; ')} e ${partes.at(-1)}`;
+}
+
+/**
+ * Os dias numa frase. Os seguidos viram um intervalo ("sex, 4 a dom, 6 de
+ * dez"); o que não é seguido entra à parte: "sex, 4 de dez e dom, 6 de dez",
+ * e de três partes em diante "sex, 4 de dez; dom, 6 de dez e ter, 8 de dez".
+ * A ordem e os repetidos não contam (agruparDias). As mensagens do WhatsApp e
+ * as frases da proposta listam dias por aqui.
+ * @param {string[]} chaves
+ * @returns {string} '' sem dia nenhum
+ */
+export function listarDias(chaves) {
+  return juntarComPontoEVirgula(agruparDias(chaves).map((bloco) => intervaloDeDias(bloco.inicio, bloco.fim)));
+}
+
+/**
+ * Nomes numa frase: "Carla", "Bruno e Carla", "Ana, Bruno e Carla".
+ * @param {string[]} nomes
+ * @returns {string} '' sem nome nenhum
+ */
+export function listarNomes(nomes) {
+  if (nomes.length <= 1) return nomes[0] ?? '';
+  return `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
+}
+
+/**
+ * Quem ainda falta aceitar a escala de um mês, com o verbo no número certo:
+ * "Falta Carla aceitar a escala de janeiro.", "Falta Bruno e Carla aceitarem
+ * a escala de janeiro.".
+ * @param {string[]} nomes um ou mais, como se escrevem na frase
+ * @param {string} doMes o nome do mês no meio da frase: "janeiro"
+ * @returns {string}
+ */
+export function fraseDeQuemFalta(nomes, doMes) {
+  return `Falta ${listarNomes(nomes)} ${nomes.length === 1 ? 'aceitar' : 'aceitarem'} a escala de ${doMes}.`;
+}
+
+/**
  * A frase de quem tem sobreaviso em dia de ausência: "Você tem 2 dias de
  * sobreaviso durante as suas ausências." Com um dia só, tudo vai para o
  * singular: "Você tem 1 dia de sobreaviso durante a sua ausência."

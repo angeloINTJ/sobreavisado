@@ -1,9 +1,9 @@
 /**
  * ausencia.js — a ausência na tela, fora da tela própria dela
- * (telas/ausencias.js): quem usa este aparelho, quem está ausente num dia e o
- * aviso de sobreaviso em dia de ausência. O calendário, a folha do dia, a tela
- * Agora e Pessoas usam as mesmas peças, para dizerem a mesma coisa do mesmo
- * jeito.
+ * (telas/ausencias.js): quem está ausente num dia e o aviso de sobreaviso em
+ * dia de ausência. O calendário, a folha do dia, a tela Agora e Pessoas usam
+ * as mesmas peças, para dizerem a mesma coisa do mesmo jeito. Quem usa este
+ * aparelho fica em ui/pessoa.js, porque a proposta do mês também pergunta.
  *
  * O domínio (dominio/ausencias.js) responde; aqui só se decide como mostrar.
  * Nada daqui grava: a ausência não muda a escala. O aviso de conflito diz o
@@ -17,6 +17,7 @@ import { diaDePlantao } from '../dominio/plantao.js';
 import { agruparDias, fraseDoConflito, intervaloDeDias, maiuscula, tipoDeAusencia } from '../dominio/textos.js';
 import { faixa } from './componentes.js';
 import { h } from './dom.js';
+import { pessoaDoAparelho } from './pessoa.js';
 
 /**
  * O cadastro de uma pessoa pelo id, ou null. O id pode vir de um registro de
@@ -27,17 +28,6 @@ import { h } from './dom.js';
  */
 export function pessoaDe(documento, id) {
   return Object.hasOwn(documento.pessoas, id) ? documento.pessoas[id] : null;
-}
-
-/**
- * A pessoa que usa este aparelho (Ajustes), se ela ainda está no revezamento.
- * Quem saiu do revezamento conta como "ninguém": não marca ausência.
- * @param {{documento: object, aparelho: {eu: string|null}}} estado
- * @returns {{id: string, nome: string, foto: string|null}|null}
- */
-export function pessoaDoAparelho(estado) {
-  const { eu } = estado.aparelho;
-  return pessoasAtivas(estado.documento).find((pessoa) => pessoa.id === eu) ?? null;
 }
 
 /**

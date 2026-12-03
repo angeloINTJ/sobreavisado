@@ -1,0 +1,570 @@
+/**
+ * proposta.js (tela) — a proposta da escala de um mês (#/proposta/AAAA-MM):
+ * o mês proposto com o que muda, quem aceitou e quem falta, o pedido de
+ * aceite pelo WhatsApp, e aceitar, editar um dia, refazer e descartar.
+ *
+ * QUEM FAZ O QUÊ
+ * --------------
+ * A escala nova de um mês só vale quando todos os envolvidos aceitam (quem
+ * tem dia no mês, na escala aceita ou na proposta); quem monta ou edita conta
+ * como tendo aceitado. Toda ação é de quem usa este aparelho (ui/pessoa.js):
+ * sem saber quem é, a tela mostra a proposta e pergunta ali mesmo.
+ *   - Editar um dia e refazer vão por estado.editar: mudam a proposta, não a
+ *     escala aceita, e funcionam sem rede.
+ *   - Aceitar e descartar vão por estado.decidir: o último aceite muda a
+ *     escala aceita, e a decisão só vale com o PUT aceito pelo GitHub.
+ *   - Pedir aceite é um link do WhatsApp (wa.me) que a pessoa toca: um
+ *     window.open depois de um await seria bloqueado. A mensagem leva só o
+ *     endereço da proposta, nunca o convite (dominio/mensagens.js), e só
+ *     existe com a escala ligada ao GitHub: sem ele, ninguém mais a vê.
+ *
+ * OS DIAS QUE A PESSOA VIU
+ * ------------------------
+ * Aceitar leva os dias da pessoa que a tela mostrou (`diasVistos`, os do
+ * desenho, guardados no fecho do botão). Se outra versão da proposta chegou
+ * depois do desenho, nada é gravado: a tela diz "A proposta mudou desde que
+ * você abriu." e se redesenha com os dias novos.
+ *
+ * O MÊS QUE VEM DA BARRA DE ENDEREÇO
+ * ----------------------------------
+ * O mês passa por ehMes antes de virar chave: "2027-13" ou "constructor"
+ * abrem "Proposta não encontrada", não uma tela quebrada.
+ *
+ * O AVISO QUE SOBREVIVE AO REDESENHO
+ * ----------------------------------
+ * A tela não é um formulário: uma sincronia e o relógio a redesenham, e a
+ * decisão recusada pede uma sincronia logo depois (a cópia local não se
+ * atualiza sozinha). Por isso o resultado de uma ação fica guardado no módulo
+ * e volta a cada desenho, até a próxima ação ou até a rota mudar. Ele mora
+ * numa região viva só, junto das ações e no mesmo item da grade que elas
+ * (vazia, não abre folga; o padrão de telas/ausencias.js), e a faixa que
+ * entra nela não leva `role`. A ação em curso (aceitar, descartar) também
+ * fica no módulo, para o botão continuar desabilitado se a tela for
+ * redesenhada no meio.
+ */
+import { linkDoWhatsApp } from '../../dominio/contatos.js';
+import { ehMes } from '../../dominio/datas.js';
+import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { mensagemDoAceiteDoMes } from '../../dominio/mensagens.js';
+import { pessoaDoDia } from '../../dominio/plantao.js';
+import {
+  aceitarProposta, descartarProposta, editarDiaDaProposta, envolvidos, rebasearProposta, salvarProposta, situacaoDaProposta,
+  validarDiaDaProposta,
+} from '../../dominio/propostas.js';
+import { agruparDias, diaCurto, diaLongo, intervaloDeDias, maiuscula, primeiroNome } from '../../dominio/textos.js';
+import { abrirFolha, avisar, botao, cabecalho, confirmar, estadoVazio, faixa, secao, selo } from '../componentes.js';
+import { h } from '../dom.js';
+import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
+import {
+  calendarioDaProposta, diasDe, fazerValerNoAparelho, frasesDasSubstituicoes, frasesDosConflitos, legendaDoCalendario, nomeDoMes,
+  partesDoMes, rotaDaProposta, rotaDoModelo, tituloDaChave,
+} from '../proposta.js';
+import { linhaDeSincronia } from '../sincronia.js';
+import { enderecoDoApp } from './conexao.js';
+import { rotaDoMes } from './mes.js';
+
+const ID_DA_REGIAO = 'proposta-avisos';
+const FALHA_AO_GUARDAR = 'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira a proposta.';
+/** Os motivos de uma decisão recusada que são falha de conexão ou de acesso, e não a escala que mudou. */
+const FALHAS = new Set(['sem-rede', 'conflito', 'token', 'permissao', 'limite', 'nao-encontrado', 'inesperado', 'ErroDeCifra', 'ErroDeFormato']);
+
+/** O resultado da última ação, que volta a cada desenho da mesma rota: {rota, tom, blocos}. */
+let aviso = null;
+/** A ação no ar, para o botão dela continuar "carregando" num redesenho: {rota, acao}. */
+let emCurso = null;
+
+// O aviso é da visita: sair da rota (ou ir para outro mês) o encerra.
+window.addEventListener('hashchange', () => { aviso = null; });
+
+/**
+ * O que dizer quando uma decisão é recusada (estado.decidir e o domínio): o
+ * que houve e o que fazer.
+ * @param {string|null} motivo null quando a falha foi neste aparelho (guardar)
+ * @param {string} mes
+ * @returns {string}
+ */
+function fraseDoMotivo(motivo, mes) {
+  const doMes = nomeDoMes(mes);
+  const frases = {
+    'sem-rede': 'Não deu para confirmar sem conexão. Tente de novo com rede.',
+    conflito: 'Outro aparelho gravou a escala ao mesmo tempo, e não deu para confirmar. Tente de novo.',
+    token: 'O GitHub recusou o token da escala: ele venceu ou foi revogado. Troque o token em Ajustes e tente de novo.',
+    permissao: 'O token da escala não tem permissão para gravar. Troque o token em Ajustes e tente de novo.',
+    limite: 'O GitHub pediu uma pausa nos pedidos. Tente de novo em alguns minutos.',
+    'nao-encontrado': 'O GitHub não achou o repositório da escala. Confira a sincronia em Ajustes.',
+    inesperado: 'O GitHub respondeu com um erro. Tente de novo em alguns minutos.',
+    ErroDeCifra: 'A escala do GitHub não abre com a chave deste aparelho. Peça um convite novo a quem cuida da escala.',
+    ErroDeFormato: 'A escala foi gravada por uma versão mais nova do app. Atualize o app e tente de novo.',
+    'mes-invalido': 'Este endereço não é de um mês. Abra a proposta pelo calendário.',
+    'sem-proposta': `${maiuscula(doMes)} não tem proposta esperando aceite.`,
+    efetiva: `A escala de ${doMes} já vale: todos aceitaram.`,
+    descartada: `A proposta de ${doMes} foi descartada. Para mudar ${doMes}, monte outra proposta.`,
+    'nao-envolvida': `Você não tem dia em ${doMes}, nem na escala aceita nem na proposta: não precisa aceitar.`,
+    mudou: 'A proposta mudou desde que você abriu. Confira os seus dias de novo.',
+  };
+  if (motivo === null) return FALHA_NA_DECISAO;
+  return Object.hasOwn(frases, motivo) ? frases[motivo] : 'Não deu para gravar a decisão. Sincronize e tente de novo.';
+}
+
+/** A faixa de um aviso: parágrafos e listas, no tom dele. Sem `role`: ela entra numa região viva. */
+function faixaDoAviso({ tom, blocos }) {
+  return faixa(blocos.map((bloco) => (Array.isArray(bloco)
+    ? h('ul', { class: 'lista-simples' }, bloco.map((item) => h('li', { class: 'linha-bloco' }, item)))
+    : h('p', {}, bloco))), tom);
+}
+
+/**
+ * Mostra o resultado de uma ação na região viva (o leitor de tela o anuncia)
+ * e o guarda para os próximos desenhos desta rota. A região fica junto do
+ * aceite, e a ação pode ter sido tocada longe dela (refazer, no alto; o dia,
+ * no calendário): ela rola até ficar à vista.
+ * @param {string} mes
+ * @param {'neutro'|'alerta'|'perigo'} tom
+ * @param {Array<string|string[]>} blocos parágrafos, ou listas de itens
+ * @returns {boolean} false quando a tela à vista não tem a região (a proposta já não espera aceite)
+ */
+function anunciar(mes, tom, blocos) {
+  aviso = { rota: rotaDaProposta(mes), tom, blocos };
+  const regiao = document.getElementById(ID_DA_REGIAO);
+  regiao?.replaceChildren(faixaDoAviso(aviso));
+  regiao?.scrollIntoView({ block: 'nearest' });
+  return Boolean(regiao);
+}
+
+/** Tira o aviso da tela e da memória: uma ação nova começa. */
+function limparAviso() {
+  aviso = null;
+  document.getElementById(ID_DA_REGIAO)?.replaceChildren();
+}
+
+/** Diz se a tela à vista é a proposta deste mês (a pessoa pode ter saído durante uma decisão). */
+function naTela(mes) {
+  return location.hash === rotaDaProposta(mes);
+}
+
+/** Desabilita o botão da ação no ar e troca o rótulo pelo que está em curso (ANGULO.md §4.1). */
+function marcarEmCurso(id, rotulo) {
+  const alvo = document.getElementById(id);
+  if (!alvo) return;
+  alvo.disabled = true;
+  alvo.lastChild.textContent = rotulo;
+}
+
+/**
+ * Uma decisão recusada: a tela redesenhada (os botões voltam, e com 'mudou'
+ * os dias são os novos), a frase do motivo na região viva, e uma sincronia
+ * para a cópia local alcançar o que a decisão leu. Fora da tela, ou numa tela
+ * sem a região (a proposta já não espera aceite), a frase vai no aviso
+ * passageiro.
+ */
+function recusar(ctx, mes, motivo) {
+  const frase = fraseDoMotivo(motivo, mes);
+  const tom = motivo === null || FALHAS.has(motivo) ? 'perigo' : 'alerta';
+  let mostrada = false;
+  if (naTela(mes)) {
+    ctx.navegar(rotaDaProposta(mes));
+    mostrada = anunciar(mes, tom, [frase]);
+  }
+  if (!mostrada) avisar(frase);
+  ctx.estado.sincronizarAgora();
+}
+
+/**
+ * Aceita a proposta por quem usa o aparelho, com os dias dela que a tela
+ * mostrou. Se o aceite completa a proposta, a escala do mês passa a valer na
+ * mesma rodada (estado.decidir).
+ */
+async function aceitar(ctx, mes, diasVistos) {
+  const { estado } = ctx;
+  const eu = pessoaDoAparelho(estado);
+  if (!eu || emCurso) return;
+  const doMes = nomeDoMes(mes);
+  limparAviso();
+  emCurso = { rota: rotaDaProposta(mes), acao: 'aceitar' };
+  marcarEmCurso('proposta-aceitar', 'Aceitando…');
+  let resultado;
+  try {
+    resultado = await estado.decidir((documento, carimbo, agora) => aceitarProposta(documento, mes, eu.id, agora, carimbo, diasVistos));
+  } catch (erro) {
+    console.error(erro);
+    resultado = { feito: false, motivo: null };
+  } finally {
+    emCurso = null;
+  }
+  if (!resultado.feito) {
+    recusar(ctx, mes, resultado.motivo);
+    return;
+  }
+  const valeu = situacaoDaProposta(estado.documento, mes, new Date()).estado === 'efetiva';
+  avisar(valeu ? `A escala de ${doMes} passou a valer.` : `Você aceitou a escala de ${doMes}.`);
+}
+
+/** Descarta a proposta, depois de confirmar. A escala aceita do mês não muda. */
+async function descartar(ctx, mes) {
+  const { estado } = ctx;
+  const doMes = nomeDoMes(mes);
+  if (emCurso) return;
+  const confirmado = await confirmar({
+    titulo: `Descartar a proposta de ${doMes}?`,
+    texto: `Ninguém mais precisa aceitá-la, e a escala aceita de ${doMes} continua como está. Para mudar ${doMes}, monte outra proposta.`,
+    rotulo: 'Descartar a proposta',
+    destrutivo: true,
+  });
+  if (!confirmado || emCurso) return;
+  limparAviso();
+  emCurso = { rota: rotaDaProposta(mes), acao: 'descartar' };
+  marcarEmCurso('proposta-descartar', 'Descartando…');
+  let resultado;
+  try {
+    resultado = await estado.decidir((documento, carimbo) => descartarProposta(documento, mes, carimbo));
+  } catch (erro) {
+    console.error(erro);
+    resultado = { feito: false, motivo: null };
+  } finally {
+    emCurso = null;
+  }
+  if (!resultado.feito) {
+    recusar(ctx, mes, resultado.motivo);
+    return;
+  }
+  avisar(`Proposta de ${doMes} descartada.`);
+}
+
+/**
+ * Muda um dia da proposta (editarDiaDaProposta, por estado.editar): só esse
+ * dia, sobre a versão mais nova. Quem edita conta como tendo aceitado.
+ */
+async function editarDia(ctx, mes, dia, pessoa) {
+  const { estado } = ctx;
+  const eu = pessoaDoAparelho(estado);
+  if (!eu) return;
+  limparAviso();
+  const agora = new Date();
+  // Conferir antes evita gravar (e subir) um documento igual quando a edição é recusada.
+  const previa = editarDiaDaProposta(estado.documento, mes, dia, pessoa, eu.id, agora, { t: 0, por: '' });
+  if (previa.motivo) {
+    anunciar(mes, 'alerta', [previa.motivo]);
+    return;
+  }
+  let motivo = null;
+  try {
+    await estado.editar((documento, carimbo) => {
+      const resultado = editarDiaDaProposta(documento, mes, dia, pessoa, eu.id, agora, carimbo);
+      motivo = resultado.motivo;
+      return resultado.documento;
+    });
+  } catch (erro) {
+    console.error(erro);
+    anunciar(mes, 'perigo', [FALHA_AO_GUARDAR]);
+    return;
+  }
+  if (motivo) {
+    anunciar(mes, 'alerta', [motivo]);
+    return;
+  }
+  const doDia = maiuscula(diaCurto(dia));
+  avisar(pessoa === null ? `${doDia} fica sem ninguém na proposta.` : `${doDia} fica com ${primeiroNome(nomeDe(estado.documento, pessoa))} na proposta.`);
+  await fazerValerNoAparelho(ctx, mes);
+}
+
+/** "Sex, 4 de dez fica com Bruno, como na escala aceita (a proposta tinha Carla)." */
+function fraseDoChoque(documento, { dia, proposta, escala }) {
+  const nome = (id) => primeiroNome(nomeDe(documento, id));
+  const ficou = escala === null ? 'fica sem ninguém' : `fica com ${nome(escala)}`;
+  const tinha = proposta === null ? 'a proposta não tinha ninguém' : `a proposta tinha ${nome(proposta)}`;
+  return `${maiuscula(diaCurto(dia))} ${ficou}, como na escala aceita (${tinha}).`;
+}
+
+/**
+ * Refaz a proposta contra a escala aceita de agora: rebasearProposta e
+ * salvarProposta com o que ela devolve, numa edição só, para o gravado ser o
+ * que se calculou. Mostra os choques (dias mudados na escala e na proposta,
+ * que ficam com a escala) e quem saiu de um dia que não podia ter.
+ */
+async function refazer(ctx, mes) {
+  const { estado } = ctx;
+  const eu = pessoaDoAparelho(estado);
+  if (!eu) return;
+  limparAviso();
+  const agora = new Date();
+  let refeita = null;
+  try {
+    await estado.editar((documento, carimbo) => {
+      refeita = rebasearProposta(documento, mes, agora);
+      return refeita ? salvarProposta(documento, mes, refeita.dias, eu.id, agora, carimbo) : documento;
+    });
+  } catch (erro) {
+    console.error(erro);
+    anunciar(mes, 'perigo', [FALHA_AO_GUARDAR]);
+    return;
+  }
+  if (!refeita) {
+    anunciar(mes, 'alerta', [fraseDoMotivo('sem-proposta', mes)]);
+    return;
+  }
+  if (await fazerValerNoAparelho(ctx, mes)) return;
+  const documento = estado.documento;
+  const blocos = ['Proposta refeita com a escala aceita de agora.'];
+  if (refeita.choques.length) {
+    blocos.push('Estes dias mudaram na escala aceita e na proposta, e ficaram como na escala aceita:',
+      refeita.choques.map((choque) => fraseDoChoque(documento, choque)));
+  }
+  const substituicoes = frasesDasSubstituicoes(documento, refeita.substituicoes);
+  if (substituicoes.length) blocos.push('Quem não podia ficar com o dia saiu dele:', substituicoes);
+  if (naTela(mes)) anunciar(mes, refeita.choques.length ? 'alerta' : 'neutro', blocos);
+}
+
+/** Uma opção da folha do dia: a pessoa, e o motivo quando ela não pode ficar com o dia. */
+function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
+  return h('li', {},
+    h('button', { class: 'opcao-pessoa', type: 'button', 'aria-pressed': escolhida ? 'true' : 'false', disabled: Boolean(motivo), onclick: aoEscolher },
+      avatar(pessoa, 40),
+      h('span', { class: 'opcao-pessoa-texto' },
+        h('span', { class: 'opcao-pessoa-nome' }, rotulo),
+        motivo && h('span', { class: 'opcao-pessoa-motivo' }, motivo)),
+      escolhida && h('span', { class: 'opcao-pessoa-marca' }, 'Neste dia')));
+}
+
+/**
+ * A folha de um dia da proposta: quem está nele, na proposta e na escala
+ * aceita, e quem pode ficar com ele. Quem está ausente ou fora do
+ * revezamento aparece desabilitado, com o motivo (validarDiaDaProposta).
+ * Escolher grava na hora e fecha a folha, como a folha do dia do mês.
+ */
+function abrirDiaDaProposta(ctx, mes, dia) {
+  const { estado } = ctx;
+  abrirFolha({
+    titulo: maiuscula(diaLongo(dia)),
+    conteudo: (fechar) => {
+      const documento = estado.documento;
+      const proposta = Object.hasOwn(documento.propostas, mes) ? documento.propostas[mes] : null;
+      const atual = proposta?.dias[dia] ?? null;
+      const aceita = pessoaDoDia(documento, dia);
+      const nome = (id) => (id === null ? 'ninguém' : nomeDe(documento, id));
+      const escolher = (pessoa) => {
+        fechar();
+        if (pessoa !== atual) editarDia(ctx, mes, dia, pessoa);
+      };
+      return h('div', { class: 'pilha' },
+        h('p', { class: 'corpo-texto' }, `Na proposta: ${nome(atual)}. Na escala aceita: ${nome(aceita)}.`),
+        h('section', { class: 'secao' },
+          h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular na proposta'),
+          h('ul', { class: 'lista-pessoas' },
+            pessoasAtivas(documento).map((pessoa) => opcaoDoDia({
+              pessoa, rotulo: pessoa.nome, motivo: validarDiaDaProposta(documento, dia, pessoa.id),
+              escolhida: pessoa.id === atual, aoEscolher: () => escolher(pessoa.id),
+            })),
+            opcaoDoDia({ pessoa: null, rotulo: 'Ninguém', motivo: null, escolhida: atual === null, aoEscolher: () => escolher(null) }))));
+    },
+  });
+}
+
+/**
+ * Uma linha de "Quem precisa aceitar": a pessoa, o selo do aceite e, para
+ * quem falta (e não é quem usa o aparelho), o pedido de aceite pelo WhatsApp.
+ */
+function linhaDoAceite(ctx, mes, id, { aceitou, podePedir }) {
+  const documento = ctx.estado.documento;
+  const pessoa = documento.pessoas[id];
+  const primeiro = primeiroNome(pessoa.nome);
+  let acao = null;
+  if (!aceitou && podePedir) {
+    const mensagem = mensagemDoAceiteDoMes(documento, mes, id, enderecoDoApp());
+    const link = mensagem ? linkDoWhatsApp(pessoa.telefone, mensagem) : null;
+    acao = link
+      ? botao({ rotulo: `Pedir aceite a ${primeiro}`, icone: 'mensagem', href: link, alvo: '_blank' })
+      : h('p', { class: 'apoio-texto' }, `${primeiro} não tem WhatsApp cadastrado. `,
+        h('a', { href: `#/pessoas/${encodeURIComponent(id)}` }, `Cadastrar o WhatsApp de ${primeiro}`));
+  }
+  return h('li', { class: 'linha-aceite' },
+    h('div', { class: 'linha-aceite-topo' },
+      avatar(pessoa, 32),
+      h('span', { class: 'linha-aceite-nome' }, pessoa.nome),
+      aceitou ? selo('Aceitou', 'positivo') : selo('Falta aceitar', 'alerta')),
+    acao);
+}
+
+/** As faixas do alto: a proposta que precisa ser refeita, e a que já está pronta para valer. */
+function faixasDoEstado(ctx, mes, situacao, eu, primario) {
+  const { estado } = ctx;
+  const documento = estado.documento;
+  const doMes = nomeDoMes(mes);
+  const faixas = [];
+  if (situacao.desatualizada || situacao.conflitos.length) {
+    const paragrafos = [];
+    if (situacao.desatualizada) {
+      paragrafos.push(h('p', {}, `A escala de ${doMes} mudou depois desta proposta. Refaça a proposta para levar a mudança a ela: até lá, ela não vale e os dias não se editam.`));
+    }
+    if (situacao.conflitos.length) {
+      const ausente = situacao.conflitos.some((conflito) => conflito.motivo === 'ausente');
+      const fora = situacao.conflitos.some((conflito) => conflito.motivo !== 'ausente');
+      const remedio = [
+        ausente && 'o dia de quem está ausente passa ao próximo disponível da ordem',
+        fora && 'o de quem saiu do revezamento fica sem ninguém',
+      ].filter(Boolean).join(', e ');
+      paragrafos.push(
+        h('p', {}, 'Estes dias estão com quem não pode ficar com eles:'),
+        h('ul', { class: 'lista-simples' }, frasesDosConflitos(documento, situacao.conflitos).map((frase) => h('li', { class: 'linha-bloco' }, frase))),
+        h('p', {}, `Toque no dia para escolher outra pessoa, ou refaça a proposta: ${remedio}.`),
+      );
+    }
+    faixas.push(faixa(h('div', { class: 'pilha-curta' }, paragrafos,
+      eu && botao({ rotulo: 'Refazer a proposta', peso: primario ? 'primario' : 'secundario', icone: 'sincronizar', aoClicar: () => refazer(ctx, mes) })), 'alerta'));
+  }
+  if (situacao.pronta) {
+    faixas.push(faixa(h('div', { class: 'pilha-curta' },
+      h('p', {}, `Todos aceitaram a escala de ${doMes}.`),
+      estado.ligada
+        ? [h('p', {}, 'Ela passa a valer na próxima sincronia.'),
+          botao({ rotulo: 'Sincronizar agora', icone: 'sincronizar', aoClicar: () => estado.sincronizarAgora() })]
+        : eu && botao({ rotulo: `Fazer a escala de ${doMes} valer`, peso: 'primario', icone: 'feito', aoClicar: () => fazerValerNoAparelho(ctx, mes) })),
+    'positivo'));
+  }
+  return faixas;
+}
+
+/** A proposta que espera aceite: o que muda, os dias de quem usa o aparelho, quem aceitou e as ações. */
+function propostaPendente(ctx, mes, situacao) {
+  const { estado } = ctx;
+  const documento = estado.documento;
+  const proposta = documento.propostas[mes];
+  const doMes = nomeDoMes(mes);
+  const rota = rotaDaProposta(mes);
+  const titulo = `Proposta de ${tituloDaChave(mes).toLocaleLowerCase('pt-BR')}`;
+  const eu = pessoaDoAparelho(estado);
+  const euFalta = Boolean(eu) && situacao.faltam.includes(eu.id);
+  const editavel = Boolean(eu) && !situacao.desatualizada;
+
+  const calendario = calendarioDaProposta(ctx, {
+    mes, dias: proposta.dias, rotulo: titulo, aoTocar: editavel ? (dia) => abrirDiaDaProposta(ctx, mes, dia) : null,
+  });
+
+  let dosDias = null;
+  if (eu) {
+    const primeiro = primeiroNome(eu.nome);
+    // Os dias que a tela mostra como de quem usa o aparelho: os mesmos que o aceite leva (diasVistos).
+    const meus = diasDe(proposta.dias, eu.id);
+    const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DA_REGIAO },
+      aviso?.rota === rota && faixaDoAviso(aviso));
+    let acao;
+    if (euFalta) {
+      const emAceite = emCurso?.rota === rota && emCurso.acao === 'aceitar';
+      acao = botao({
+        rotulo: emAceite ? 'Aceitando…' : `Aceitar a escala de ${doMes}`, peso: 'primario', icone: 'feito', desabilitado: emAceite,
+        aoClicar: () => aceitar(ctx, mes, meus),
+      });
+      acao.id = 'proposta-aceitar';
+    } else if (situacao.aceitaram.includes(eu.id)) {
+      acao = h('p', { class: 'apoio-texto' }, 'Você já aceitou esta proposta. Se um dia seu mudar nela, o app pede o seu aceite de novo.');
+    } else {
+      acao = h('p', { class: 'apoio-texto' }, fraseDoMotivo('nao-envolvida', mes));
+    }
+    dosDias = secao(`Dias de ${primeiro} na proposta`,
+      meus.length
+        ? h('ul', { class: 'lista-simples', id: 'proposta-meus-dias' }, agruparDias(meus).map((bloco) => h('li', { class: 'linha-bloco' },
+          h('span', {}, maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))),
+          h('span', { class: 'apoio-texto' }, bloco.dias === 1 ? '1 dia' : `${bloco.dias} dias`))))
+        : h('p', { class: 'apoio-texto', id: 'proposta-meus-dias' }, `${primeiro} não tem dia nesta proposta.`),
+      // A região e a ação são UM item da grade: vazia, a região não abre uma folga a mais.
+      h('div', {}, regiao, acao));
+  }
+
+  const podePedir = Boolean(eu) && estado.ligada;
+  const daLista = envolvidos(documento, mes);
+  const faltamOutros = Boolean(eu) && situacao.faltam.some((id) => id !== eu.id);
+  const aceites = secao('Quem precisa aceitar',
+    daLista.length
+      ? h('ul', { class: 'lista-simples' }, daLista.map((id) => linhaDoAceite(ctx, mes, id, {
+        aceitou: situacao.aceitaram.includes(id), podePedir: podePedir && id !== eu.id,
+      })))
+      : h('p', { class: 'apoio-texto' }, `Ninguém tem dia em ${doMes}, nem na escala aceita nem na proposta.`),
+    faltamOutros && !estado.ligada && h('p', { class: 'apoio-texto' },
+      'Para os colegas aceitarem do celular deles, ligue a escala ao GitHub. ', h('a', { href: '#/conectar' }, 'Ligar ao GitHub')));
+
+  const emDescarte = emCurso?.rota === rota && emCurso.acao === 'descartar';
+  const descartarBotao = eu && botao({
+    rotulo: emDescarte ? 'Descartando…' : 'Descartar a proposta', peso: 'destrutivo', icone: 'excluir', desabilitado: emDescarte,
+    aoClicar: () => descartar(ctx, mes),
+  });
+  if (descartarBotao) descartarBotao.id = 'proposta-descartar';
+
+  return {
+    titulo,
+    // Enquanto o seletor está à vista, uma sincronia não o redesenha no meio da escolha.
+    formulario: !eu,
+    conteudo: [
+      cabecalho({
+        titulo,
+        voltar: { href: rotaDoMes(...partesDoMes(mes)), rotulo: 'Mês' },
+        apoio: `Só vale quando todos com dia em ${doMes} aceitarem. Até lá, vale a escala aceita.`,
+      }),
+      faixasDoEstado(ctx, mes, situacao, eu, !euFalta),
+      !eu && seletorDeQuemUsa(ctx, {
+        id: 'proposta-eu',
+        explicacao: 'Para aceitar, editar ou pedir o aceite, diga quem usa este aparelho.',
+        foco: () => document.getElementById('proposta-aceitar'),
+      }),
+      calendario,
+      legendaDoCalendario(ctx, mes, calendario, { tocavel: editavel }),
+      dosDias,
+      aceites,
+      descartarBotao && h('div', { class: 'zona-final' }, descartarBotao),
+      linhaDeSincronia(ctx),
+    ],
+  };
+}
+
+/**
+ * A proposta da escala de um mês.
+ * @param {object} ctx
+ * @param {string} mes "AAAA-MM", da barra de endereço
+ * @returns {{titulo: string, conteudo: Node[], formulario?: boolean}}
+ */
+export function telaProposta(ctx, mes) {
+  if (!ehMes(mes)) {
+    const titulo = 'Proposta não encontrada';
+    return {
+      titulo,
+      conteudo: [cabecalho({ titulo, voltar: { href: '#/mes', rotulo: 'Mês' } }),
+        estadoVazio('Esta proposta não foi encontrada. Confira o endereço, ou abra o mês no calendário.',
+          botao({ rotulo: 'Ver o mês', href: '#/mes' }))],
+    };
+  }
+  const { estado, agora } = ctx;
+  const documento = estado.documento;
+  const titulo = `Proposta de ${tituloDaChave(mes).toLocaleLowerCase('pt-BR')}`;
+  const doMes = nomeDoMes(mes);
+  const voltar = { href: rotaDoMes(...partesDoMes(mes)), rotulo: 'Mês' };
+
+  if (pessoasAtivas(documento).length === 0) {
+    return {
+      titulo,
+      conteudo: [cabecalho({ titulo, voltar }), estado.ligada
+        ? estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
+          botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))
+        : estadoVazio('Este aparelho ainda não está na escala. Abra o convite e depois a proposta de novo.',
+          botao({ rotulo: 'Entrar com um convite', peso: 'primario', icone: 'entrar', href: '#/entrar' }))],
+    };
+  }
+
+  const situacao = situacaoDaProposta(documento, mes, agora);
+  if (situacao.estado === 'pendente') return propostaPendente(ctx, mes, situacao);
+
+  const montar = (peso) => botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoModelo(mes) });
+  let vazio;
+  if (situacao.estado === 'efetiva') {
+    vazio = estadoVazio(`A escala de ${doMes} já vale: todos aceitaram a proposta.`,
+      botao({ rotulo: `Ver a escala de ${doMes}`, peso: 'primario', icone: 'mes', href: voltar.href }));
+  } else if (situacao.estado === 'descartada') {
+    vazio = estadoVazio(`A proposta de ${doMes} foi descartada. Para mudar ${doMes}, monte outra proposta.`, montar('primario'));
+  } else if (estado.ligada) {
+    vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta neste aparelho. Se você recebeu um link, a proposta aparece quando quem a montou sincronizar: peça para essa pessoa abrir o app.`,
+      h('div', { class: 'acoes' },
+        botao({ rotulo: 'Sincronizar agora', peso: 'primario', icone: 'sincronizar', aoClicar: () => estado.sincronizarAgora() }),
+        montar('secundario')));
+  } else {
+    vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês com a semana modelo.`, montar('primario'));
+  }
+  return { titulo, conteudo: [cabecalho({ titulo, voltar }), vazio, linhaDeSincronia(ctx)] };
+}

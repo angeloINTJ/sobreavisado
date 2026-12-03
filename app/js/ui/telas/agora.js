@@ -8,6 +8,11 @@
  *   4. quando são os meus próximos dias (se o aparelho sabe quem eu sou), e um
  *      aviso se algum deles cai numa ausência minha.
  *
+ * Logo abaixo de quem está com o celular, uma faixa por mês diz o que falta
+ * para a escala valer: o mês de agora sem escala aceita (os dias ficam sem
+ * ninguém) e cada proposta que espera aceite ("Falta Bruno e Carla aceitarem
+ * a escala de janeiro."), com o caminho para ela (ui/proposta.js).
+ *
  * O título da tela é o nome de quem está de sobreaviso, no estilo display:
  * é a única coisa que se lê de longe. A ação primária é mandar mensagem para
  * essa pessoa.
@@ -24,6 +29,7 @@ import { botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { avatar } from '../pessoa.js';
+import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
 /** A pessoa do documento com o id junto, ou null. */
@@ -161,6 +167,7 @@ export function telaAgora(ctx) {
     titulo: pessoa ? `${pessoa.nome} está de sobreaviso` : 'Sobreavisado',
     conteudo: [
       cartaoDeAgora(ctx),
+      faixasDasPropostas(ctx),
       secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
       avisoDeConflito(ctx),
       meusDias(ctx),

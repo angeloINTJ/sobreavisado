@@ -53,6 +53,8 @@ Desvio registrado não é defeito; desvio calado é.
 - **O nome de quem está de sobreaviso é o display da tela Agora**: é o único texto que se lê de longe, e o guia permite um display por tela.
 - **O dia de hoje no calendário** é o número sobre um círculo de `acento`: é o destaque da tela de mês, e o par `acento`/`acento-tinta` é o da tabela de combinações.
 - **Sem cor por pessoa.** O guia permite cor de dado em gráfico, e um calendário com uma cor por pessoa caberia nessa exceção; preferimos a foto, que identifica melhor e não abre a paleta. Uma cor por pessoa, se vier, entra aqui como desvio, com contraste medido.
+- **O dia que muda de pessoa na proposta do mês** usa o par `alerta-suave`/`alerta` no fundo e no texto da célula do calendário, e não só em selo e faixa, onde o guia o cita: é uma pendência (só vale com o aceite de todos), e o par é o da tabela de combinações. O dia vazio que a proposta preenche não leva o destaque, que senão pintaria o mês inteiro.
+- **A opção desabilitada da folha da proposta** (quem está ausente ou fora do revezamento) usa o desabilitado do campo (§4.2: `superficie-2`, `linha`, `tinta-2`), e não a opacidade de 0,45 do botão: o motivo escrito embaixo do nome precisa continuar legível.
 
 ### O que é verificado por máquina
 
