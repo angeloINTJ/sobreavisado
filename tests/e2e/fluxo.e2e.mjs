@@ -1,0 +1,359 @@
+#!/usr/bin/env node
+/**
+ * fluxo.e2e.mjs — o caminho do revezamento de ponta a ponta, num Chromium
+ * real, com dois "aparelhos" e o GitHub falso (tests/apoio/github_falso.mjs).
+ *
+ * O QUE CONFERE
+ * -------------
+ * O que os testes de unidade não alcançam: o app de verdade, com IndexedDB,
+ * WebCrypto, service worker e a política de segurança de conteúdo ligados.
+ *
+ *   1. primeira abertura vazia; cadastro de três pessoas, uma com foto que
+ *      chega com EXIF e é guardada sem ele;
+ *   2. o modelo de semana preenche o mês; a tela Agora mostra quem o domínio
+ *      diz que está de sobreaviso, com o link do WhatsApp;
+ *   3. a folha do dia troca a pessoa; "Trocar com outro dia" troca dois dias;
+ *   4. ligar ao GitHub: no arquivo só há cifra;
+ *   5. o convite leva a escala ao aparelho B; edições simultâneas dos dois
+ *      convergem; uma edição sem rede sobe quando a rede volta;
+ *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
+ *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
+ *
+ * Grava capturas de tela dos dois temas em tests/e2e/saida/ (fora do git),
+ * para a revisão visual do checklist do ANGULO.md §8.
+ *
+ * USO
+ * ---
+ *   NODE_PATH=<um node_modules com o playwright> npm run e2e
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { criarServidor } from '../../tools/servir.mjs';
+import { criarGitHubFalso } from '../apoio/github_falso.mjs';
+import { decifrar } from '../../app/js/dados/cripto.js';
+import { deBase64Url } from '../../app/js/dominio/base64.js';
+import { linkDoConvite } from '../../app/js/dominio/convite.js';
+import { ajustesDe } from '../../app/js/dominio/escala.js';
+import { plantaoAgora } from '../../app/js/dominio/plantao.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const SAIDA = join(AQUI, 'saida');
+const UA_ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const SEGREDO_DO_EXIF = 'GPS-LOCAL-SECRETO';
+
+/** As páginas abertas, para a captura de tela de quando um passo falha. */
+const PAGINAS = new Map();
+
+/**
+ * Um passo nomeado: o log diz onde o fluxo parou quando algo falha, e cada
+ * aparelho deixa uma captura da tela daquele momento em tests/e2e/saida/.
+ */
+async function passo(nome, trabalho) {
+  process.stdout.write(`- ${nome} ... `);
+  try {
+    await trabalho();
+  } catch (erro) {
+    for (const [aparelho, pagina] of PAGINAS) {
+      await pagina.screenshot({ path: join(SAIDA, `falha-${aparelho}.png`), fullPage: true }).catch(() => {});
+      writeFileSync(join(SAIDA, `falha-${aparelho}.txt`), `${pagina.url()}\n\n${await pagina.locator('body').innerText().catch(() => '')}`);
+    }
+    throw erro;
+  }
+  console.log('feito');
+}
+
+/** Um JPEG de verdade (gerado pelo Chromium) com um bloco EXIF plantado logo depois do SOI. */
+async function jpegComExif(pagina) {
+  const base64 = await pagina.evaluate(() => {
+    const tela = document.createElement('canvas');
+    tela.width = 300;
+    tela.height = 400;
+    const pincel = tela.getContext('2d');
+    pincel.fillStyle = 'gray';
+    pincel.fillRect(0, 0, 300, 400);
+    return tela.toDataURL('image/jpeg', 0.9).split(',')[1];
+  });
+  const jpeg = Buffer.from(base64, 'base64');
+  const carga = Buffer.concat([Buffer.from('Exif\0\0'), Buffer.from(SEGREDO_DO_EXIF)]);
+  const tamanho = Buffer.alloc(2);
+  tamanho.writeUInt16BE(carga.length + 2);
+  return Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1]), tamanho, carga, jpeg.subarray(2)]);
+}
+
+/** Lê uma chave do IndexedDB do app, na página. */
+function lerDoArmazem(pagina, chave) {
+  return pagina.evaluate((nome) => new Promise((resolver, rejeitar) => {
+    const pedido = indexedDB.open('sobreavisado', 1);
+    pedido.onerror = () => rejeitar(pedido.error);
+    pedido.onsuccess = () => {
+      const leitura = pedido.result.transaction('chaves').objectStore('chaves').get(nome);
+      leitura.onsuccess = () => resolver(leitura.result);
+      leitura.onerror = () => rejeitar(leitura.error);
+    };
+  }), chave);
+}
+
+/** Espera uma condição sobre a página, conferindo de novo até dar certo. */
+async function esperarAte(condicao, descricao, limite = 10_000) {
+  const fim = Date.now() + limite;
+  for (;;) {
+    if (await condicao()) return;
+    if (Date.now() > fim) throw new Error(`não aconteceu: ${descricao}`);
+    await new Promise((resolver) => { setTimeout(resolver, 100); });
+  }
+}
+
+/** Abre um aparelho: contexto próprio, apontado para o GitHub falso, vigiado. */
+async function abrirAparelho(navegador, base, problemas, { nome, android = false, tema = 'light' } = {}) {
+  const contexto = await navegador.newContext({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    colorScheme: tema, userAgent: android ? UA_ANDROID : undefined, serviceWorkers: 'allow',
+  });
+  await contexto.addInitScript(() => localStorage.setItem('sobreavisado:api', 'falsa'));
+  const pagina = await contexto.newPage();
+  PAGINAS.set(nome, pagina);
+  pagina.on('pageerror', (erro) => problemas.push(`[${nome}] exceção: ${erro.message}`));
+  pagina.on('console', (mensagem) => {
+    if (mensagem.type() === 'error') problemas.push(`[${nome}] console: ${mensagem.text()} (${mensagem.location()?.url ?? ''})`);
+  });
+  await pagina.goto(base);
+  return { contexto, pagina };
+}
+
+async function principal() {
+  rmSync(SAIDA, { recursive: true, force: true });
+  mkdirSync(SAIDA, { recursive: true });
+
+  const github = criarGitHubFalso();
+  const servidor = criarServidor({ apiFalsa: github.fetch });
+  await new Promise((resolver) => { servidor.listen(0, resolver); });
+  const base = `http://localhost:${servidor.address().port}/`;
+  const problemas = [];
+  const navegador = await chromium.launch();
+
+  try {
+    const { contexto: contextoA, pagina: a } = await abrirAparelho(navegador, base, problemas, { nome: 'A', android: true });
+    const capturar = async (pagina, nome) => {
+      for (const tema of ['claro', 'escuro']) {
+        await pagina.evaluate((valor) => { document.documentElement.dataset.theme = valor; }, tema);
+        await pagina.screenshot({ path: join(SAIDA, `${nome}-${tema}.png`), fullPage: true });
+      }
+      await pagina.evaluate(() => { document.documentElement.dataset.theme = 'claro'; });
+    };
+
+    await passo('primeira abertura: estado vazio que diz o que fazer', async () => {
+      await a.getByText('Ninguém no revezamento ainda').waitFor();
+      await capturar(a, '01-vazio');
+    });
+
+    await passo('cadastrar três pessoas; a foto chega com EXIF e é guardada sem ele', async () => {
+      const foto = await jpegComExif(a);
+      writeFileSync(join(SAIDA, 'foto-com-exif.jpg'), foto);
+      assert.ok(foto.includes(SEGREDO_DO_EXIF), 'o teste planta o EXIF');
+      const cadastrar = async (nome, telefone, comFoto = false) => {
+        await a.goto(`${base}#/pessoas/nova`);
+        await a.getByLabel('Nome').fill(nome);
+        if (telefone) await a.getByLabel('WhatsApp').fill(telefone);
+        if (comFoto) {
+          await a.locator('input[type=file]').setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: foto });
+          await a.getByText('Trocar foto').waitFor();
+        }
+        await a.getByRole('button', { name: 'Salvar pessoa' }).click();
+        await a.getByRole('heading', { name: 'Pessoas' }).waitFor();
+      };
+      await cadastrar('Ana Lima', '(11) 99999-0001', true);
+      await cadastrar('Bruno Reis', '+55 21 98888-0002');
+      await cadastrar('Carla Dias', '');
+      const documento = await lerDoArmazem(a, 'documento');
+      const pessoas = Object.values(documento.pessoas);
+      assert.deepEqual(pessoas.map((p) => p.nome).sort(), ['Ana Lima', 'Bruno Reis', 'Carla Dias']);
+      const ana = pessoas.find((p) => p.nome === 'Ana Lima');
+      assert.equal(ana.telefone, '5511999990001');
+      assert.match(ana.foto, /^data:image\/jpeg;base64,/);
+      assert.equal(Buffer.from(ana.foto.split(',')[1], 'base64').includes(SEGREDO_DO_EXIF), false, 'o EXIF não pode chegar à foto guardada');
+      await capturar(a, '02-pessoas');
+    });
+
+    await passo('cadastro recusa um WhatsApp sem DDD, dizendo o que fazer', async () => {
+      await a.goto(`${base}#/pessoas/nova`);
+      await a.getByLabel('Nome').fill('Teste');
+      await a.getByLabel('WhatsApp').fill('9999-0000');
+      await a.getByRole('button', { name: 'Salvar pessoa' }).click();
+      await a.getByText('Informe o número com DDD').waitFor();
+      await capturar(a, '03-pessoa-erro');
+      await a.getByRole('link', { name: 'Cancelar' }).click();
+    });
+
+    await passo('o modelo de semana preenche o mês', async () => {
+      await a.goto(`${base}#/modelo`);
+      await a.getByText(/Mudam \d+ dias/).waitFor();
+      await capturar(a, '04-modelo');
+      await a.getByRole('button', { name: /^Preencher \d+ dias$/ }).click();
+      await a.getByText(/dias preenchidos/).waitFor();
+      await a.locator('.calendario').waitFor();
+      await capturar(a, '05-mes');
+      const documento = await lerDoArmazem(a, 'documento');
+      assert.ok(Object.keys(documento.dias).length >= 28, 'pelo menos o resto do mês e o seguinte');
+      assert.equal(documento.modelo.girar, true);
+    });
+
+    await passo('a tela Agora mostra quem o domínio diz que está de sobreaviso, com o WhatsApp', async () => {
+      await a.goto(base);
+      const documento = await lerDoArmazem(a, 'documento');
+      const agora = new Date(await a.evaluate(() => Date.now()));
+      const esperado = plantaoAgora(documento, agora, { horaPassagem: ajustesDe(documento).horaPassagem });
+      const nome = documento.pessoas[esperado.pessoa].nome;
+      await a.getByRole('heading', { level: 1, name: nome }).waitFor();
+      const telefone = documento.pessoas[esperado.pessoa].telefone;
+      if (telefone) {
+        const href = await a.getByRole('link', { name: 'Mandar mensagem no WhatsApp' }).getAttribute('href');
+        assert.equal(href, `https://wa.me/${telefone}`);
+      }
+      await capturar(a, '06-agora');
+    });
+
+    await passo('a folha do dia troca a pessoa de um dia', async () => {
+      await a.goto(`${base}#/mes`);
+      const alvo = a.locator('.calendario-dia:not([data-fora])').nth(20);
+      const rotulo = await alvo.getAttribute('aria-label');
+      await alvo.click();
+      await a.locator('dialog.folha').waitFor();
+      await capturar(a, '07-folha-do-dia');
+      const outra = rotulo.endsWith('Carla Dias') ? 'Ana Lima' : 'Carla Dias';
+      await a.locator('dialog.folha').getByRole('button', { name: new RegExp(outra) }).click();
+      await esperarAte(async () => (await a.locator('.calendario-dia:not([data-fora])').nth(20).getAttribute('aria-label')).endsWith(outra), 'o dia mudou de pessoa');
+    });
+
+    await passo('"Trocar com outro dia" troca as pessoas de dois dias', async () => {
+      const dias = a.locator('.calendario-dia:not([data-fora])');
+      // Dois dias seguidos de pessoas diferentes (o modelo garante que existem).
+      let primeiro = -1;
+      for (let indice = 0; indice < 27 && primeiro < 0; indice += 1) {
+        const [x, y] = [await dias.nth(indice).getAttribute('aria-label'), await dias.nth(indice + 1).getAttribute('aria-label')];
+        if (x.split(': ')[1] !== y.split(': ')[1]) primeiro = indice;
+      }
+      assert.ok(primeiro >= 0);
+      const [antesA, antesB] = [(await dias.nth(primeiro).getAttribute('aria-label')).split(': ')[1], (await dias.nth(primeiro + 1).getAttribute('aria-label')).split(': ')[1]];
+      await dias.nth(primeiro).click();
+      await a.getByRole('button', { name: 'Trocar com outro dia' }).click();
+      await a.getByText(/Toque no dia que vai trocar/).waitFor();
+      await capturar(a, '08-troca');
+      await a.locator('.calendario-dia:not([data-fora])').nth(primeiro + 1).click();
+      await esperarAte(async () => (await dias.nth(primeiro).getAttribute('aria-label')).endsWith(antesB)
+        && (await dias.nth(primeiro + 1).getAttribute('aria-label')).endsWith(antesA), 'os dois dias trocaram');
+    });
+
+    let conexao;
+    await passo('ligar ao GitHub: no arquivo do repositório só há cifra', async () => {
+      await a.goto(`${base}#/conectar`);
+      await a.getByLabel('Dono do repositório').fill(github.dados.dono);
+      await a.getByLabel('Repositório', { exact: true }).fill(github.dados.repo);
+      await a.getByLabel('Token do GitHub').fill(github.dados.token);
+      await capturar(a, '09-conectar');
+      await a.getByRole('button', { name: 'Ligar ao GitHub' }).click();
+      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
+      await capturar(a, '10-convite');
+      conexao = await lerDoArmazem(a, 'conexao');
+      const bruto = github.arquivos.get('escala.json').conteudo;
+      for (const segredo of ['Ana', 'Bruno', '5511999990001', '2026-']) assert.equal(bruto.includes(segredo), false, `"${segredo}" às claras no GitHub`);
+      const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
+      assert.equal(Object.keys(remoto.pessoas).length, 3);
+    });
+
+    await passo('o aparelho Android oferece o link do widget com o convite', async () => {
+      await a.goto(`${base}#/ajustes`);
+      const href = await a.getByRole('link', { name: 'Configurar o widget' }).getAttribute('href');
+      assert.match(href, /^intent:\/\/convite\/[A-Za-z0-9_-]+#Intent;scheme=sobreavisado;package=br\.com\.angelo\.sobreavisado;end$/);
+      await capturar(a, '11-ajustes');
+    });
+
+    const { contexto: contextoB, pagina: b } = await abrirAparelho(navegador, base, problemas, { nome: 'B', tema: 'dark' });
+    await passo('o convite leva a escala ao aparelho B, e sai da barra de endereço', async () => {
+      await b.goto(linkDoConvite(conexao));
+      await b.getByRole('heading', { name: 'Entrar na escala' }).waitFor();
+      assert.equal(new URL(b.url()).hash, '#/entrar', 'o convite não fica na URL');
+      await capturar(b, '12-entrar');
+      await b.getByRole('button', { name: 'Entrar na escala' }).click();
+      await b.locator('.agora-nome').waitFor();
+      const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+      assert.deepEqual(docB.dias, docA.dias);
+    });
+
+    await passo('edições simultâneas nos dois aparelhos convergem', async () => {
+      const editarDia = async (pagina, indice, pessoa) => {
+        await pagina.goto(`${base}#/mes`);
+        await pagina.locator('.calendario-dia:not([data-fora])').nth(indice).click();
+        await pagina.locator('dialog.folha').getByRole('button', { name: new RegExp(pessoa) }).click();
+      };
+      await Promise.all([editarDia(a, 3, 'Bruno Reis'), editarDia(b, 4, 'Carla Dias')]);
+      // Cada um sincroniza depois da edição; uma segunda rodada traz a do outro.
+      await esperarAte(async () => {
+        await a.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
+        await b.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
+        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+        return JSON.stringify(docA.dias) === JSON.stringify(docB.dias)
+          && Object.values(docA.dias).some((dia) => docA.pessoas[dia.p]?.nome === 'Bruno Reis')
+          && (await lerDoArmazem(a, 'sincronia')).pendente === false && (await lerDoArmazem(b, 'sincronia')).pendente === false;
+      }, 'os dois aparelhos com as duas edições', 20_000);
+    });
+
+    await passo('sem rede, a edição espera; com rede, sobe e chega ao outro aparelho', async () => {
+      await contextoB.setOffline(true);
+      await b.goto(`${base}#/mes`).catch(() => {});
+      await b.locator('.calendario-dia:not([data-fora])').nth(10).click();
+      await b.locator('dialog.folha').getByRole('button', { name: /^Ninguém/ }).click();
+      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === true, 'a edição ficou pendente');
+      await b.goto(`${base}#/`).catch(() => {});
+      await b.getByText(/sem conexão|esperando para subir/i).first().waitFor();
+      await capturar(b, '13-sem-rede');
+      await contextoB.setOffline(false);
+      await b.evaluate(() => window.dispatchEvent(new Event('online')));
+      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'a edição subiu', 15_000);
+      await a.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
+      await esperarAte(async () => {
+        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+        return JSON.stringify(docA.dias) === JSON.stringify(docB.dias);
+      }, 'o aparelho A recebeu a edição feita sem rede');
+    });
+
+    await passo('o app abre sem rede, pelo service worker', async () => {
+      await a.goto(base);
+      await a.evaluate(() => navigator.serviceWorker.ready);
+      await a.reload();
+      await esperarAte(async () => a.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'o service worker controla a página');
+      await contextoA.setOffline(true);
+      await a.reload();
+      await a.locator('.agora-nome').waitFor();
+      await contextoA.setOffline(false);
+    });
+
+    await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP', async () => {
+      // Esperados: os erros de rede do modo sem rede, e o 404 da primeira
+      // leitura do arquivo da escala, que ainda não existe quando se liga ao
+      // GitHub (o app trata como "escala nova"). O resto é defeito.
+      const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
+        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto);
+      const reais = problemas.filter((texto) => !esperado(texto));
+      assert.deepEqual(reais, []);
+    });
+
+    await contextoB.close();
+    await contextoA.close();
+  } finally {
+    await navegador.close();
+    servidor.close();
+  }
+  console.log(`\nCapturas em ${SAIDA}`);
+}
+
+principal().catch((erro) => {
+  console.error(`\nFALHOU: ${erro.stack ?? erro}`);
+  process.exit(1);
+});
+

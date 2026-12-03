@@ -1,0 +1,26 @@
+# Os portões do repositório: os testes de unidade e o verificador do Ângulo.
+# Não instala nada: o projeto não tem dependência, só precisa do Node. O
+# teste do Java do widget roda também, com o JDK que a imagem já traz.
+name: Portões
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  portoes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testes e padrão Ângulo
+        run: npm run portoes
+      - name: Vetores do widget em dia
+        run: |
+          node tools/gen_vetores.mjs
+          git diff --exit-code -- tests/vetores

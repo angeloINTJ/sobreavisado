@@ -1,0 +1,167 @@
+/**
+ * agora.js — a tela de abertura: quem está com o celular do sobreaviso agora.
+ *
+ * O que ela responde, de cima para baixo, na ordem em que se pergunta:
+ *   1. quem está com o celular (a foto grande; tocar nela abre o WhatsApp);
+ *   2. até quando e quem recebe depois;
+ *   3. como fica a semana;
+ *   4. quando são os meus próximos dias (se o aparelho sabe quem eu sou).
+ *
+ * O título da tela é o nome de quem está de sobreaviso, no estilo display:
+ * é a única coisa que se lê de longe. A ação primária é mandar mensagem para
+ * essa pessoa.
+ */
+import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { linkDoWhatsApp } from '../../dominio/contatos.js';
+import { chaveDe, diaDaSemana } from '../../dominio/datas.js';
+import { plantaoAgora, proximosPlantoes, semana } from '../../dominio/plantao.js';
+import {
+  DIAS_CURTOS, diaLongo, emQuantoTempo, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
+} from '../../dominio/textos.js';
+import { botao, estadoVazio, secao } from '../componentes.js';
+import { abrirDia } from '../dia.js';
+import { h } from '../dom.js';
+import { avatar } from '../pessoa.js';
+import { linhaDeSincronia } from '../sincronia.js';
+
+/** A pessoa do documento com o id junto, ou null. */
+function pessoaDe(documento, id) {
+  return id && documento.pessoas[id] ? { id, ...documento.pessoas[id] } : null;
+}
+
+/** O cartão de quem está com o celular agora. */
+function cartaoDeAgora(ctx) {
+  const { estado, agora } = ctx;
+  const documento = estado.documento;
+  const { horaPassagem } = ajustesDe(documento);
+  const plantao = plantaoAgora(documento, agora, { horaPassagem });
+  const pessoa = pessoaDe(documento, plantao.pessoa);
+  const conversa = pessoa?.telefone ? linkDoWhatsApp(pessoa.telefone) : null;
+  const proxima = pessoaDe(documento, plantao.proxima);
+
+  const foto = conversa
+    ? h('a', { class: 'agora-foto', href: conversa, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Mandar mensagem para ${pessoa.nome} no WhatsApp` }, avatar(pessoa, 96))
+    : h('span', { class: 'agora-foto' }, avatar(pessoa, 96));
+
+  let prazo;
+  if (!plantao.fimEm) {
+    prazo = h('p', { class: 'apoio-texto' }, pessoa ? 'Nenhuma troca marcada nos próximos dois meses.' : 'Ninguém escalado nos próximos dois meses.');
+  } else if (pessoa) {
+    prazo = [
+      h('p', { class: 'agora-prazo' }, `Até ${quandoMuda(plantao.fimEm, agora)}`),
+      h('p', { class: 'apoio-texto' }, `O celular muda de mão ${emQuantoTempo(plantao.fimEm, agora)}.`),
+    ];
+  } else {
+    // Ninguém agora: o que importa é quem assume, e quando. (Depois de um bloco
+    // sem ninguém vem sempre alguém: blocos vizinhos têm pessoas diferentes.)
+    prazo = [
+      h('p', { class: 'agora-prazo' }, `${primeiroNome(proxima?.nome ?? 'Alguém')} assume ${quandoMuda(plantao.fimEm, agora)}`),
+      h('p', { class: 'apoio-texto' }, `${maiuscula(emQuantoTempo(plantao.fimEm, agora))}.`),
+    ];
+  }
+
+  let acao;
+  if (conversa) {
+    acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
+  } else if (pessoa) {
+    acao = botao({ rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', href: `#/pessoas/${pessoa.id}`, largo: true });
+  } else {
+    acao = botao({ rotulo: 'Escolher quem fica com o celular', peso: 'primario', icone: 'pessoa', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
+  }
+
+  return h('section', { class: 'cartao agora', 'aria-labelledby': 'agora-nome' },
+    h('p', { class: 'agora-rotulo' }, 'De sobreaviso agora'),
+    h('div', { class: 'agora-pessoa' },
+      foto,
+      h('div', { class: 'agora-texto' },
+        h('h1', { id: 'agora-nome', class: 'agora-nome', tabindex: '-1' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
+        prazo,
+      ),
+    ),
+    acao,
+    pessoa && plantao.ate && h('div', { class: 'agora-depois' },
+      h('span', { class: 'rotulo-texto' }, 'Depois'),
+      avatar(proxima, 32),
+      h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
+    ),
+  );
+}
+
+/** A faixa da semana: sete dias com a foto de quem fica com o celular. */
+export function faixaDaSemana(ctx, chave) {
+  const { estado, agora } = ctx;
+  const documento = estado.documento;
+  const { primeiroDia } = ajustesDe(documento);
+  const hoje = chaveDe(agora);
+  return h('ol', { class: 'semana' },
+    semana(documento, chave, hoje, primeiroDia).map((dia) => {
+      const pessoa = pessoaDe(documento, dia.pessoa);
+      return h('li', {},
+        h('button', {
+          class: 'semana-dia', type: 'button', 'aria-current': dia.hoje ? 'date' : null,
+          'aria-label': `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${pessoa ? pessoa.nome : 'ninguém'}`,
+          onclick: () => abrirDia(ctx, dia.chave),
+        },
+        h('span', { class: 'semana-dia-nome' }, DIAS_CURTOS[diaDaSemana(dia.chave)]),
+        h('span', { class: 'semana-dia-numero' }, String(Number(dia.chave.slice(8)))),
+        avatar(pessoa, 32),
+        h('span', { class: 'semana-dia-pessoa' }, pessoa ? primeiroNome(pessoa.nome) : '—')),
+      );
+    }),
+  );
+}
+
+/** Os próximos dias de quem usa este aparelho. */
+function meusDias(ctx) {
+  const { estado, agora } = ctx;
+  const eu = estado.aparelho.eu;
+  const documento = estado.documento;
+  if (!eu || !documento.pessoas[eu] || documento.pessoas[eu].removida) {
+    return h('p', { class: 'apoio-texto' }, 'Diga em Ajustes quem usa este aparelho para ver aqui os seus próximos dias. ',
+      h('a', { href: '#/ajustes' }, 'Abrir Ajustes'));
+  }
+  const blocos = proximosPlantoes(documento, eu, chaveDe(agora));
+  return secao(`Próximos dias de ${primeiroNome(nomeDe(documento, eu))}`,
+    blocos.length
+      ? h('ul', { class: 'lista-simples' }, blocos.map((bloco) => h('li', { class: 'linha-bloco' },
+        h('span', {}, maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))),
+        h('span', { class: 'apoio-texto' }, bloco.dias === 1 ? '1 dia' : `${bloco.dias} dias`),
+      )))
+      : h('p', { class: 'apoio-texto' }, 'Nenhum dia nos próximos dois meses.'),
+  );
+}
+
+/**
+ * @param {object} ctx
+ * @returns {{titulo: string, conteudo: Node}}
+ */
+export function telaAgora(ctx) {
+  const { estado, agora } = ctx;
+  const documento = estado.documento;
+
+  if (pessoasAtivas(documento).length === 0) {
+    return {
+      titulo: 'Sobreavisado',
+      conteudo: [
+        h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'Escala do sobreaviso')),
+        estadoVazio('Ninguém no revezamento ainda. Cadastre as pessoas que dividem o celular do sobreaviso.',
+          h('div', { class: 'acoes' },
+            botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
+            !estado.ligada && botao({ rotulo: 'Entrar com um convite', icone: 'entrar', href: '#/entrar' }),
+          )),
+        linhaDeSincronia(ctx),
+      ],
+    };
+  }
+
+  const pessoa = pessoaDe(documento, plantaoAgora(documento, agora, { horaPassagem: ajustesDe(documento).horaPassagem }).pessoa);
+  return {
+    titulo: pessoa ? `${pessoa.nome} está de sobreaviso` : 'Sobreavisado',
+    conteudo: [
+      cartaoDeAgora(ctx),
+      secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
+      meusDias(ctx),
+      linhaDeSincronia(ctx),
+    ],
+  };
+}

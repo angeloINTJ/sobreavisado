@@ -18,6 +18,50 @@
  * (widget/) fica fora do cache: é baixado uma vez, por quem quer. */
 
 /* carimbo:inicio */
+const VERSAO = "811fb569f10381ce";
+const ARQUIVOS = [
+  "./",
+  "assets/angulo.css",
+  "assets/fonts/angulo-display-600.woff2",
+  "assets/icones.svg",
+  "css/app.css",
+  "icones/icone-192.png",
+  "icones/icone-512.png",
+  "icones/icone-maskable-512.png",
+  "index.html",
+  "js/app.js",
+  "js/dados/armazem.js",
+  "js/dados/cripto.js",
+  "js/dados/github.js",
+  "js/dados/sincronia.js",
+  "js/dominio/base64.js",
+  "js/dominio/contatos.js",
+  "js/dominio/convite.js",
+  "js/dominio/datas.js",
+  "js/dominio/edicao.js",
+  "js/dominio/escala.js",
+  "js/dominio/mesclagem.js",
+  "js/dominio/modelo.js",
+  "js/dominio/plantao.js",
+  "js/dominio/textos.js",
+  "js/estado.js",
+  "js/ui/atualizacao.js",
+  "js/ui/componentes.js",
+  "js/ui/dia.js",
+  "js/ui/dom.js",
+  "js/ui/pessoa.js",
+  "js/ui/preferencias.js",
+  "js/ui/sincronia.js",
+  "js/ui/telas/agora.js",
+  "js/ui/telas/ajustes.js",
+  "js/ui/telas/conexao.js",
+  "js/ui/telas/mes.js",
+  "js/ui/telas/modelo.js",
+  "js/ui/telas/passar.js",
+  "js/ui/telas/pessoas.js",
+  "manifest.webmanifest",
+  "tema.js",
+];
 /* carimbo:fim */
 
 const CACHE = `sobreavisado-${VERSAO}`;

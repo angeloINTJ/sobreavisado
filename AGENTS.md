@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Manual de quem mexe neste repositório, pessoa ou agente. O `README.md` diz o que o app faz; o `docs/PLANO.md` diz como ele funciona e por quê; este arquivo diz como ele é mantido.
+Manual de quem mexe neste repositório, pessoa ou agente. O `README.md` diz o que o app faz; o `docs/PLANO.md` diz como ele funciona e por quê (formato do documento, mesclagem, sincronia, convite, widget); este arquivo diz como ele é mantido.
 
 ## 1. Portões antes de um push
 
@@ -8,22 +8,73 @@ Manual de quem mexe neste repositório, pessoa ou agente. O `README.md` diz o qu
 node tools/carimbar_sw.mjs   # se qualquer arquivo de app/ mudou
 npm run portoes              # testes + portão do Ângulo; o CI roda o mesmo
 npm run e2e                  # quando a mudança toca tela, dados, sincronia ou service worker
-npm run android:teste        # quando a mudança toca o documento, o plantão ou o android/
+npm run vetores              # quando a mudança toca o documento, o plantão, o convite ou a cifra
+npm run android:teste        # idem, e quando toca android/
 ```
 
-O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto (`NODE_PATH` apontando para um `node_modules` que o tenha).
+O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: rode com `NODE_PATH` apontando para um `node_modules` que o tenha. Ele grava capturas dos dois temas em `tests/e2e/saida/` (fora do git), e uma captura de cada aparelho quando um passo falha: olhe-as antes de dar uma tela por pronta. O CI confere que `tests/vetores/` está em dia com o JavaScript e roda o Java contra eles.
 
 ## 2. Regras da casa
 
-- **Sem dependência em tempo de execução e sem build.** O app é o que está em `app/`.
+- **Sem dependência em tempo de execução e sem build.** O app é o que está em `app/`. O widget usa só o SDK do Android e o JDK.
 - **O domínio é puro.** `app/js/dominio/` não toca em DOM, IndexedDB, rede nem relógio: quem precisa de "agora" recebe um `Date`, e quem grava recebe o carimbo pronto. Regra de negócio nova entra ali, com teste, e a tela só pergunta.
-- **Toda edição devolve um documento novo.** Nenhuma função do domínio altera o documento que recebe, e cada edição carimba só os registros que mudou (a mesclagem depende disso; ver `docs/PLANO.md` §4).
+- **Toda edição devolve um documento novo e carimba só o que mudou.** Um registro carimbado sem ter mudado venceria, na mesclagem, a edição de verdade de outro aparelho (`docs/PLANO.md` §4).
 - **O dia é texto.** Datas da escala são chaves `"AAAA-MM-DD"` e as contas passam por `dominio/datas.js`; um `Date` só aparece para "agora" e para o instante da passagem.
+- **Tudo o que vem de fora passa por `normalizarDocumento`.** Ele descarta campo a campo, e recusa um `formato` mais novo que o do app (`ErroDeFormato`): um app antigo não pode regravar para todos uma escala que não entende.
+- **A sincronia para sem gravar quando não consegue ler.** Chave errada, envelope ilegível ou formato mais novo: nenhuma gravação. `tests/sincronia.test.mjs` prende isso, e cada regra foi conferida por mutação.
+- **Nada da escala às claras fora do aparelho.** O que vai para o GitHub sai de `dados/cripto.js`. A mensagem de commit é fixa (`MENSAGEM_DE_COMMIT`) e não diz nada da escala. O token e a chave nunca vão para log.
+- **O convite é uma senha.** Ele só aparece como link para compartilhar ou copiar, nunca escrito na página, e sai da barra de endereço assim que é lido (`app.js`).
 - **Nada de HTML a partir de texto.** Elementos são criados com `h()` de `ui/dom.js`. `innerHTML` e afins reprovam no portão.
-- **Nada da escala às claras fora do aparelho.** O que vai para o GitHub sai de `dados/cripto.js`. A mensagem de commit não diz nada da escala.
 - **Comentário explica o porquê.** Cada arquivo abre dizendo para que existe e quais decisões carrega. Código e comentários em português, como o vocabulário do domínio.
-- **Indentação de dois espaços**, LF, UTF-8 (`.editorconfig`).
+- **Indentação de dois espaços** no JavaScript, LF, UTF-8 (`.editorconfig`). O Java e o XML do Android usam quatro, o padrão de lá.
 
 ## 3. O padrão de interface: o Ângulo
 
-Tudo o que tem tela segue o `ANGULO.md`, cópia idêntica à do `simut` e do `cipar`. Leia o §2 (as oito regras), o §7 (microcopy) e o §8 (o checklist) antes de desenhar. `app/assets/angulo.css` é cópia byte a byte dos tokens, com sha256 fixado em `tools/check_angulo.mjs`: nunca edite, recopie. Todo o estilo do app fica em `app/css/app.css`, só com `var(--…)`.
+Tudo o que tem tela segue o `ANGULO.md`, cópia idêntica à do `simut` e do `cipar`. Leia o §2 (as oito regras), o §7 (microcopy) e o §8 (o checklist) antes de desenhar.
+
+| Onde | O que é | Quando um token muda |
+| --- | --- | --- |
+| `ANGULO.md` | o guia, byte a byte | recopiar; nunca editar aqui |
+| `app/assets/angulo.css` | cópia byte a byte dos tokens; sha256 fixado em `tools/check_angulo.mjs` | recopiar e atualizar o hash |
+| `app/assets/fonts/` | a face de display (subconjunto) e a licença OFL | recopiar juntas |
+| `app/assets/icones.svg` | sprite do Lucide, gerado por `tools/gen_sprite.mjs` | acrescentar o ícone em `ICONES` e regerar |
+| `app/icones/*.png` | ícones do app, gerados por `tools/gen_icones.mjs` lendo as cores do `angulo.css` | rodar de novo |
+| `android/res/values*/colors.xml` | as cores do widget, só hex que existem no `angulo.css` | copiar os hex novos |
+| `app/css/app.css` | todo o estilo do app: só `var(--…)` | nada |
+
+### Desvios registrados
+
+Desvio registrado não é defeito; desvio calado é.
+
+- **Ajustes não tem botão primário.** Cada grupo de lá tem o seu secundário: nenhuma ação é "a" da tela (o mesmo do `cipar`).
+- **O véu de diálogo** é `--tinta` com opacidade, em `dialog::backdrop`: ausência de conteúdo, não cor de conteúdo (o §12 do guia trata o véu assim). No tema escuro ele clareia o fundo em vez de escurecer; continua cumprindo o papel de recuar o que está atrás.
+- **O aviso passageiro** usa `superficie` com `linha-forte` e a sombra flutuante; o guia cita o toast sem especificá-lo.
+- **Medidas de peças.** Avatares de 24, 32, 40, 64 e 96 px, a célula do calendário (64 a 72 px) e o dia da semana (104 px) são dimensões de componente, como os 40 px do botão no guia, e não distâncias da grade.
+- **O nome de quem está de sobreaviso é o display da tela Agora**: é o único texto que se lê de longe, e o guia permite um display por tela.
+- **O dia de hoje no calendário** é o número sobre um círculo de `acento`: é o destaque da tela de mês, e o par `acento`/`acento-tinta` é o da tabela de combinações.
+- **Sem cor por pessoa.** O guia permite cor de dado em gráfico, e um calendário com uma cor por pessoa caberia nessa exceção; preferimos a foto, que identifica melhor e não abre a paleta. Uma cor por pessoa, se vier, entra aqui como desvio, com contraste medido.
+
+### O que é verificado por máquina
+
+`npm run angulo` (`tools/check_angulo.mjs`) sai com 1 em qualquer achado: cópia dos tokens (sha256), cor literal, gradiente, sombra, raio, distância fora da grade, texto fora da escala em `app/css/app.css`; cores do manifesto, do `theme-color` e do widget Android só de tokens; nenhum emoji no app, no widget, nos testes, nas ferramentas e nos documentos; JavaScript sem cor e sem HTML montado de texto; carimbo do service worker em dia. Cada regra tem um teste por mutação em `tests/angulo.test.mjs`.
+
+O que é seu: o checklist do §8 do guia, nos dois temas.
+
+## 4. Sincronia e dados
+
+- `app/js/estado.js` é a única ponte entre as telas e os dados. Ele guarda ANTES de avisar a tela, e uma edição feita enquanto uma sincronia está no ar não se perde: o resultado da rodada é mesclado com a cópia do momento (`tests/estado.test.mjs`).
+- A raiz da API do GitHub é trocada pelo GitHub falso (`tools/servir.mjs --github`) só em localhost, e só com a preferência `sobreavisado:api` = `falsa`. Em produção ela é ignorada, e a política de segurança da página só permite `self` e `api.github.com`.
+- O GitHub falso (`tests/apoio/github_falso.mjs`) imita o que o app usa da API de conteúdo, inclusive o 409 do `sha` velho; quando o app passar a usar outra rota da API, ensine-a ao falso antes.
+
+## 5. O widget Android
+
+O código fica em `android/`, compilado sem Gradle (`android/compilar.sh`). As regras que valem lá:
+
+- A lógica de "quem está agora" e a leitura do envelope e do convite existem em Java e em JavaScript. O JavaScript é a referência: `tools/gen_vetores.mjs` grava entradas e respostas em `tests/vetores/`, e `android/testar.sh` confere o Java contra elas no JVM. Mudou a regra no JavaScript, gere os vetores; o teste do Java falha até ele acompanhar.
+- A chave de assinatura do APK nunca entra no repositório (veja `android/LEIA-ME.md`). Sem ela não há atualização do app instalado: guarde uma cópia.
+- O widget só lê. Ele nunca grava no GitHub e nunca apaga a última escala boa por causa de uma falha.
+
+## 6. O que vem depois
+
+- O widget ainda não foi visto num celular de verdade (2026-12-03): a máquina de desenvolvimento não tem emulador com aceleração. Trate relato de desenho errado no celular como provável.
+- Pedido de troca entre colegas ("Pede para trocar comigo?") pelo WhatsApp, com o dia e a pessoa já preenchidos, é o próximo passo natural da folha do dia.

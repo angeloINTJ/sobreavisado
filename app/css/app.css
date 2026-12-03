@@ -1,0 +1,516 @@
+/* ==========================================================================
+   app.css — o Sobreavisado: a casca do app, os componentes e as telas.
+
+   Carregado depois de assets/angulo.css, a cópia byte a byte dos tokens do
+   Ângulo, e TODO valor de cor, distância e raio abaixo é um var() de lá. Um
+   hex ou um rgb() neste arquivo é bug (ANGULO.md §8), e também uma distância
+   fora da grade de 4 px: tools/check_angulo.mjs lê este arquivo e reprova.
+
+   Os px que restam são espessura de linha e medidas de peças: o botão de
+   40 px, o alvo de toque de 44 px, os ícones de 20 e 24 px, os avatares (24,
+   32, 40, 64 e 96 px) e a célula do calendário.
+
+   A base, os componentes do §4 e o formulário vêm do cipar; o que é do
+   Sobreavisado começa em "avatar".
+   ========================================================================== */
+
+/* ---------- base ---------- */
+
+html { -webkit-text-size-adjust: 100%; }
+
+:root {
+  /* Medidas de peças do app. Não são distâncias da grade: são alturas de
+     controles, como os 40 px do botão no guia. */
+  --altura-nav: 56px;
+  --largura-conteudo: 720px;
+}
+
+[hidden] { display: none !important; }
+
+h1, h2, h3, p, ul, ol, dl, dd, fieldset, legend { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+
+a { color: var(--acento); text-underline-offset: var(--espaco-1); }
+a:hover { color: var(--acento-forte); }
+
+/* Lido pelo leitor de tela, não desenhado. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: -1px; padding: 0; border: 0;
+}
+
+/* O atalho de teclado para pular a barra de topo. */
+.pular {
+  position: absolute; left: var(--espaco-4); top: var(--espaco-2); z-index: 30;
+  transform: translateY(-200%);
+  padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-controle);
+  background: var(--acento); color: var(--acento-tinta);
+  font: 500 15px/24px var(--font-texto); text-decoration: none;
+}
+.pular:focus { transform: none; color: var(--acento-tinta); }
+
+/* ---------- ícones: um conjunto, um traço (§6) ---------- */
+
+.ic {
+  width: 20px; height: 20px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.ic-24 { width: 24px; height: 24px; }
+
+/* ---------- casca: topo, conteúdo, navegação ---------- */
+
+.casca { min-height: 100dvh; display: flex; flex-direction: column; }
+
+.topo {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--superficie); border-bottom: 1px solid var(--linha);
+}
+.topo-moldura {
+  display: flex; align-items: center; gap: var(--espaco-2);
+  max-width: var(--largura-conteudo); margin: 0 auto; padding: var(--espaco-2) var(--espaco-4);
+}
+
+/* A marca é o nome na display, peso 600, -0,02em (§6). */
+.marca {
+  display: inline-flex; align-items: center; min-height: 40px; margin-right: auto;
+  font: 600 18px/24px var(--font-display); letter-spacing: -0.02em;
+  color: var(--tinta); text-decoration: none;
+}
+.marca:hover { color: var(--tinta); }
+
+/* Botão só de ícone: redondo, com aria-label e title em quem o cria. */
+.botao-icone {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; cursor: pointer;
+  border: 1px solid transparent; border-radius: var(--raio-total);
+  background: transparent; color: var(--tinta-2); text-decoration: none;
+}
+.botao-icone:hover { background: var(--superficie-2); color: var(--tinta); }
+
+.conteudo {
+  flex: 1; width: 100%; max-width: var(--largura-conteudo); margin: 0 auto;
+  display: grid; align-content: start; gap: var(--espaco-5);
+  padding: var(--espaco-5) var(--espaco-4);
+}
+/* No celular, o fim da tela fica acima da navegação e do botão flutuante. */
+.casca-com-nav .conteudo { padding-bottom: calc(var(--espaco-7) + var(--espaco-7) + var(--espaco-7)); }
+
+/* A navegação: cinco destinos, ícone e nome. No celular, colada embaixo. */
+.nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  background: var(--superficie); border-top: 1px solid var(--linha);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.nav ul { display: flex; max-width: var(--largura-conteudo); margin: 0 auto; }
+/* Cada destino ocupa o que o rótulo dele pede e divide a sobra: com larguras
+   iguais, "Demandas" não cabia na sua quinta parte numa tela de 320 px e
+   encostava em "Reuniões" (visto em 2026-12-02). */
+.nav li { flex: 1 1 auto; min-width: 0; }
+.nav a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--espaco-1);
+  min-height: var(--altura-nav); padding: var(--espaco-1);
+  font: 600 13px/16px var(--font-texto); color: var(--tinta-2); text-decoration: none;
+}
+.nav a:hover { color: var(--tinta); }
+.nav a[aria-current="page"] { color: var(--acento); }
+.nav a:focus-visible { outline-offset: -2px; }
+
+
+/* Tela larga: a navegação sobe para dentro do fluxo, sob a barra de topo. */
+@media (min-width: 720px) {
+  .nav { position: sticky; top: 57px; bottom: auto; border-top: 0; border-bottom: 1px solid var(--linha); padding-bottom: 0; }
+  .nav a { flex-direction: row; gap: var(--espaco-2); min-height: 48px; }
+  .casca-com-nav .conteudo { padding-bottom: calc(var(--espaco-7) + var(--espaco-7)); }
+}
+
+/* ---------- cabeçalho de tela ---------- */
+
+.cabeca { display: grid; gap: var(--espaco-2); }
+.cabeca-linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
+.cabeca h1 { font: 600 24px/30px var(--font-display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.cabeca h1:focus { outline: none; }
+.cabeca-apoio { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+.voltar {
+  display: inline-flex; align-items: center; gap: var(--espaco-1); min-height: 40px;
+  font: 600 13px/16px var(--font-texto); color: var(--tinta-2); text-decoration: none;
+}
+.voltar:hover { color: var(--tinta); }
+
+.secao { display: grid; gap: var(--espaco-3); min-width: 0; }
+.secao-titulo { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; }
+.secao-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+
+.apoio-texto { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+.corpo-texto { font: 400 16px/24px var(--font-texto); max-width: 70ch; overflow-wrap: anywhere; white-space: pre-line; }
+.dado-texto { font: 500 13px/20px var(--font-mono); }
+
+/* ---------- botões (§4.1) ---------- */
+
+.botao {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2);
+  min-height: 40px; padding: var(--espaco-3) var(--espaco-4);
+  border: 1px solid transparent; border-radius: var(--raio-controle);
+  font: 500 15px/16px var(--font-texto); text-decoration: none; cursor: pointer;
+}
+.botao-primario { background: var(--acento); color: var(--acento-tinta); }
+.botao-primario:hover { background: var(--acento-forte); color: var(--acento-tinta); }
+.botao-secundario { background: var(--superficie); border-color: var(--linha-forte); color: var(--tinta); }
+.botao-secundario:hover { background: var(--superficie-2); color: var(--tinta); }
+.botao-discreto { background: transparent; color: var(--acento); }
+.botao-discreto:hover { background: var(--superficie-2); color: var(--acento); }
+.botao-destrutivo { background: var(--perigo); color: var(--perigo-tinta); }
+.botao-destrutivo:hover { opacity: 0.9; color: var(--perigo-tinta); }
+.botao:disabled, .botao[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.botao-largo { width: 100%; }
+
+.acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-3); }
+
+/* ---------- selos (§4.3): um estado numa palavra ---------- */
+
+.selo {
+  display: inline-flex; align-items: center; gap: var(--espaco-1);
+  padding: var(--espaco-1) var(--espaco-2); border-radius: var(--raio-total);
+  background: var(--superficie-2); color: var(--tinta-2);
+  font: 600 13px/16px var(--font-texto); white-space: nowrap;
+}
+.selo::before { content: ""; width: 6px; height: 6px; border-radius: var(--raio-total); background: currentColor; }
+.selo-positivo { background: var(--positivo-suave); color: var(--positivo); }
+.selo-alerta { background: var(--alerta-suave); color: var(--alerta); }
+.selo-perigo { background: var(--perigo-suave); color: var(--perigo); }
+.selos { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+
+/* ---------- faixas: uma mensagem por estado ----------
+   Sobre cada fundo suave, a única cor de texto que a tabela de combinações
+   permite é a firme do mesmo estado (§3.1). */
+.faixa {
+  display: flex; gap: var(--espaco-2); align-items: flex-start;
+  padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-controle);
+  font: 400 13px/18px var(--font-texto); background: var(--superficie-2); color: var(--tinta-2);
+}
+.faixa-positivo { background: var(--positivo-suave); color: var(--positivo); }
+.faixa-alerta { background: var(--alerta-suave); color: var(--alerta); }
+.faixa-perigo { background: var(--perigo-suave); color: var(--perigo); }
+.faixa a { color: inherit; font-weight: 600; }
+
+/* O aviso de versão nova: o texto e o botão lado a lado, e o botão desce
+   para a linha de baixo quando não cabe. */
+.atualizacao { flex-wrap: wrap; justify-content: space-between; align-items: center; }
+
+/* ---------- cartões (§4.4): linha, nunca sombra ---------- */
+
+.cartao {
+  display: grid; gap: var(--espaco-3); min-width: 0;
+  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-cartao);
+  padding: var(--espaco-4);
+}
+.cartao-titulo { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; }
+.cartao-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+/* O número do cartão fica na escala de subtítulo: a tela já tem o seu título, e
+   o guia permite um só display ou titulo por tela (§3.2). */
+.cartao-numero { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; }
+a.cartao { color: var(--tinta); text-decoration: none; }
+a.cartao:hover { border-color: var(--linha-forte); color: var(--tinta); }
+@media (min-width: 720px) { .cartao { padding: var(--espaco-5); } }
+
+/* Dentro de um cartão o agrupamento é por linha, não por outro cartão. */
+.cartao .lista-simples > li + li { border-top: 1px solid var(--linha); }
+.cartao .lista-simples > li { padding-block: var(--espaco-3); }
+.cartao .lista-simples > li:first-child { padding-top: 0; }
+.cartao .lista-simples > li:last-child { padding-bottom: 0; }
+
+
+/* ---------- listas de registros ---------- */
+
+.lista { display: grid; gap: var(--espaco-2); }
+.item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--espaco-1) var(--espaco-3);
+  min-height: var(--alvo-toque); padding: var(--espaco-3) var(--espaco-4);
+  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-cartao);
+  color: var(--tinta); text-decoration: none;
+}
+a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
+.item-texto { display: grid; gap: var(--espaco-1); min-width: 0; }
+.item-titulo { font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
+.item-apoio { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); overflow-wrap: anywhere; }
+.item .ic { color: var(--tinta-2); }
+
+/* Linha de registro dentro de um cartão: mesma anatomia, sem contorno próprio. */
+.linha-item { display: grid; gap: var(--espaco-2); min-width: 0; }
+.linha-item-topo { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--espaco-2); }
+.linha-item a.linha-titulo { color: var(--tinta); text-decoration: none; font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
+.linha-item a.linha-titulo:hover { color: var(--acento); }
+
+/* Estado vazio: o mesmo cartão, com uma frase dizendo o que fazer (§4.4). */
+.vazio {
+  display: grid; gap: var(--espaco-3); justify-items: start;
+  padding: var(--espaco-5); border: 1px solid var(--linha); border-radius: var(--raio-cartao);
+  background: var(--superficie); font: 400 16px/24px var(--font-texto); color: var(--tinta-2);
+}
+
+/* Filtros: chips clicáveis. O ativo é a aba ativa, em acento. */
+.chips { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.chip {
+  display: inline-flex; align-items: center; min-height: 40px; padding: var(--espaco-2) var(--espaco-3);
+  border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
+  background: var(--superficie); color: var(--tinta-2); cursor: pointer;
+  font: 600 13px/16px var(--font-texto); text-decoration: none;
+}
+.chip:hover { background: var(--superficie-2); color: var(--tinta); }
+.chip[aria-pressed="true"], .chip[aria-current="true"] { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); }
+
+/* Pares rótulo e valor da tela de detalhe. */
+.ficha { display: grid; gap: var(--espaco-3); }
+.ficha > div { display: grid; gap: var(--espaco-1); }
+.ficha dt { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+.ficha dd { font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; white-space: pre-line; }
+
+/* ---------- formulário (§4.2): rótulo, caixa, ajuda ou erro ---------- */
+
+.formulario { display: grid; gap: var(--espaco-5); min-width: 0; }
+.campo { display: grid; gap: var(--espaco-2); min-width: 0; }
+.campo > label, .campo > legend, .campo-rotulo { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+.campo-opcional { font-weight: 400; }
+
+.campo input:not([type="radio"]):not([type="checkbox"]), .campo textarea, .campo select {
+  width: 100%; min-height: var(--alvo-toque); padding: var(--espaco-3);
+  font: 400 16px/24px var(--font-texto); color: var(--tinta);
+  background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
+}
+.campo textarea { resize: vertical; min-height: 96px; }
+.campo :is(input, textarea, select):focus-visible { border-color: var(--acento); }
+.campo :is(input, textarea, select):disabled { background: var(--superficie-2); border-color: var(--linha); color: var(--tinta-2); }
+.campo[data-erro] :is(input:not([type="radio"]):not([type="checkbox"]), textarea, select) { border-color: var(--perigo); }
+
+.campo-ajuda { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+.campo[data-erro] .campo-ajuda { color: var(--perigo); }
+
+/* Grupo de opções: rádios desenhados como linhas de 44 px, a linha inteira é o alvo. */
+.opcoes { display: grid; gap: var(--espaco-2); }
+.opcoes-lado { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.opcao {
+  display: flex; align-items: center; gap: var(--espaco-3);
+  min-height: var(--alvo-toque); padding: var(--espaco-2) var(--espaco-3); cursor: pointer;
+  background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
+}
+.opcao:hover { background: var(--superficie-2); }
+.opcao:has(input:checked) { border-color: var(--acento); }
+.opcao:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
+.opcao-texto { display: grid; min-width: 0; }
+
+.opcao-nome { font: 400 16px/24px var(--font-texto); color: var(--tinta); }
+.opcao-ajuda { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+.campo[data-erro] .opcao { border-color: var(--perigo); }
+
+/* O rádio e a caixa: um anel que se enche de acento quando escolhido. */
+.opcao input, .caixa input {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none;
+  width: 20px; height: 20px; margin: 0; cursor: pointer;
+  background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio-total);
+}
+.opcao input::after, .caixa input::after { content: ""; position: absolute; inset: var(--espaco-1); border-radius: var(--raio-total); }
+.opcao input:checked, .caixa input:checked { background: var(--acento); border-color: var(--acento); }
+.opcao input:checked::after, .caixa input:checked::after { background: var(--acento-tinta); }
+.opcao input:focus-visible { outline: none; }
+.caixa input { border-radius: var(--raio-controle); }
+.caixa input::after { border-radius: 0; }
+.caixa { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-toque); cursor: pointer; font: 400 16px/24px var(--font-texto); color: var(--tinta); }
+
+
+/* ---------- o que flutua: folha, diálogo, aviso ---------- */
+
+dialog.folha {
+  width: 100%; max-width: var(--largura-conteudo); max-height: 90dvh; margin: auto auto 0; padding: 0;
+  border: 1px solid var(--linha); border-bottom: 0; border-radius: var(--raio-cartao) var(--raio-cartao) 0 0;
+  background: var(--superficie); color: var(--tinta); box-shadow: var(--sombra-flutuante);
+}
+dialog.dialogo {
+  width: calc(100% - var(--espaco-6)); max-width: 480px; padding: 0;
+  border: 1px solid var(--linha); border-radius: var(--raio-cartao);
+  background: var(--superficie); color: var(--tinta); box-shadow: var(--sombra-flutuante);
+}
+/* O véu é a ausência de conteúdo, não uma cor de conteúdo: a tinta do tema,
+   translúcida (ANGULO.md §12 trata o véu da mesma forma). */
+dialog::backdrop { background: var(--tinta); opacity: 0.4; }
+.folha-corpo { display: grid; gap: var(--espaco-5); padding: var(--espaco-5) var(--espaco-4); overflow-y: auto; }
+.folha-cabeca { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
+.folha-cabeca h2 { font: 600 24px/30px var(--font-display); letter-spacing: -0.01em; }
+@media (min-width: 720px) {
+  dialog.folha { margin: auto; border-bottom: 1px solid var(--linha); border-radius: var(--raio-cartao); }
+  .folha-corpo { padding: var(--espaco-5); }
+}
+
+.avisos {
+  position: fixed; z-index: 40; left: var(--espaco-4); right: var(--espaco-4);
+  bottom: calc(var(--altura-nav) + var(--espaco-4) + env(safe-area-inset-bottom));
+  display: grid; gap: var(--espaco-2); justify-items: center; pointer-events: none;
+}
+.aviso {
+  max-width: 480px; padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-controle);
+  background: var(--superficie); color: var(--tinta); border: 1px solid var(--linha-forte);
+  box-shadow: var(--sombra-flutuante); font: 400 13px/18px var(--font-texto);
+}
+
+/* ---------- avatar: a pessoa num círculo (raio-total, §3.4) ---------- */
+
+.avatar {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: var(--raio-total); background: var(--superficie-2); color: var(--tinta-2);
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-24 { width: 24px; height: 24px; font: 600 13px/16px var(--font-texto); }
+.avatar-24.avatar-iniciais { font: 600 13px/16px var(--font-texto); letter-spacing: -0.02em; }
+.avatar-32 { width: 32px; height: 32px; font: 600 13px/16px var(--font-texto); }
+.avatar-40 { width: 40px; height: 40px; font: 600 15px/16px var(--font-texto); }
+.avatar-64 { width: 64px; height: 64px; font: 600 18px/24px var(--font-display); }
+.avatar-96 { width: 96px; height: 96px; font: 600 34px/38px var(--font-display); letter-spacing: -0.02em; }
+/* Ninguém escalado: o lugar vazio, visível sem cor de alerta. */
+.avatar-ninguem { background: transparent; border: 1px dashed var(--linha-forte); }
+
+/* ---------- a tela Agora ---------- */
+
+.agora { gap: var(--espaco-4); }
+.agora-rotulo { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+.agora-pessoa { display: flex; align-items: center; gap: var(--espaco-4); min-width: 0; }
+.agora-foto { flex: none; display: inline-flex; border-radius: var(--raio-total); }
+.agora-texto { display: grid; gap: var(--espaco-1); min-width: 0; }
+/* O nome é o display da tela: o que se lê de longe (§3.2, um por tela). */
+.agora-nome { font: 600 34px/38px var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.agora-nome:focus { outline: none; }
+.agora-prazo { font: 600 16px/24px var(--font-texto); }
+.agora-depois {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3);
+  padding-top: var(--espaco-3); border-top: 1px solid var(--linha);
+}
+.agora-depois-nome { font: 400 16px/24px var(--font-texto); }
+.rotulo-texto { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+
+/* A semana: sete colunas iguais, cada uma um botão que abre o dia. */
+.semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--espaco-1); }
+.semana-dia {
+  width: 100%; min-height: 104px; display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1);
+  padding: var(--espaco-2) var(--espaco-1); cursor: pointer;
+  background: var(--superficie); color: var(--tinta);
+  border: 1px solid var(--linha); border-radius: var(--raio-controle);
+}
+.semana-dia:hover { border-color: var(--linha-forte); }
+.semana-dia[aria-current="date"] { border-color: var(--acento); }
+.semana-dia[aria-current="date"] .semana-dia-nome { color: var(--acento); }
+.semana-dia-nome { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+.semana-dia-numero { font: 500 13px/20px var(--font-mono); }
+.semana-dia-pessoa {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 13px/18px var(--font-texto); color: var(--tinta-2);
+}
+
+.lista-simples { display: grid; }
+.linha-bloco { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--espaco-1) var(--espaco-3); padding-block: var(--espaco-2); font: 400 16px/24px var(--font-texto); }
+.linha-bloco + .linha-bloco { border-top: 1px solid var(--linha); }
+.linha-sincronia { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
+
+/* ---------- o mês ---------- */
+
+.cabeca-titulo { justify-content: space-between; flex-wrap: nowrap; }
+.cabeca-acoes { display: flex; gap: var(--espaco-1); flex: none; }
+
+.calendario {
+  display: grid; gap: 0; overflow: hidden;
+  border: 1px solid var(--linha); border-radius: var(--raio-cartao); background: var(--linha);
+}
+.calendario-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; }
+.calendario-semana + .calendario-semana { margin-top: 1px; }
+.calendario-nomes span {
+  padding: var(--espaco-2) 0; text-align: center; background: var(--superficie-2);
+  font: 600 13px/16px var(--font-texto); color: var(--tinta-2);
+}
+.calendario-dia {
+  min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1);
+  padding: var(--espaco-1); cursor: pointer; border: 0; border-radius: 0;
+  background: var(--superficie); color: var(--tinta);
+}
+.calendario-dia:hover { background: var(--superficie-2); }
+.calendario-dia:focus-visible { outline-offset: -2px; }
+.calendario-numero { font: 500 13px/20px var(--font-mono); }
+.calendario-nome {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 13px/18px var(--font-texto); color: var(--tinta-2);
+}
+/* Dias dos meses vizinhos: presentes (dá para tocar), mas recuados. */
+.calendario-dia[data-fora] { background: var(--fundo); }
+.calendario-dia[data-fora] :is(.calendario-numero, .calendario-nome) { color: var(--tinta-2); }
+.calendario-dia[data-fora] .avatar { opacity: 0.6; }
+/* Hoje: o número em acento, a única cor que chama atenção (regra 1). */
+.calendario-dia[aria-current="date"] .calendario-numero {
+  min-width: 24px; border-radius: var(--raio-total); background: var(--acento); color: var(--acento-tinta);
+}
+/* O dia escolhido para trocar, enquanto se escolhe o outro. */
+.calendario-dia[data-troca] { background: var(--superficie-2); outline: 2px solid var(--acento); outline-offset: -2px; }
+/* Celular estreito: o nome não cabe; a foto e o número bastam, e o rótulo acessível diz o nome. */
+@media (max-width: 479px) { .calendario-nome { display: none; } .calendario-dia { min-height: 64px; } }
+
+.linha-resumo { display: flex; align-items: center; gap: var(--espaco-3); padding-block: var(--espaco-2); }
+.linha-resumo + .linha-resumo { border-top: 1px solid var(--linha); }
+.linha-resumo-nome { flex: 1; min-width: 0; font: 400 16px/24px var(--font-texto); }
+
+/* ---------- a folha do dia ---------- */
+
+.pilha { display: grid; gap: var(--espaco-5); min-width: 0; }
+.pilha-curta { display: grid; gap: var(--espaco-3); justify-items: start; min-width: 0; }
+.lista-pessoas { display: grid; gap: var(--espaco-2); }
+.opcao-pessoa {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: var(--espaco-3);
+  padding: var(--espaco-2) var(--espaco-3); cursor: pointer; text-align: left;
+  background: var(--superficie); color: var(--tinta);
+  border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
+}
+.opcao-pessoa:hover { background: var(--superficie-2); }
+.opcao-pessoa[aria-pressed="true"] { border-color: var(--acento); }
+.opcao-pessoa-nome { flex: 1; min-width: 0; font: 400 16px/24px var(--font-texto); }
+.opcao-pessoa-marca { font: 600 13px/16px var(--font-texto); color: var(--acento); }
+
+/* ---------- pessoas ---------- */
+
+.linha-pessoa {
+  display: flex; align-items: center; gap: var(--espaco-2);
+  padding: var(--espaco-2) var(--espaco-2) var(--espaco-2) var(--espaco-3);
+  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-cartao);
+}
+.linha-pessoa-dados { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--espaco-3); color: var(--tinta); text-decoration: none; border-radius: var(--raio-controle); }
+.linha-pessoa-dados:hover .item-titulo { color: var(--acento); }
+.linha-pessoa-acoes { display: flex; flex: none; }
+.botao-icone:disabled { opacity: 0.45; cursor: not-allowed; }
+.foto-pessoa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-4); }
+.zona-final { padding-top: var(--espaco-5); border-top: 1px solid var(--linha); }
+
+/* ---------- modelo e períodos ---------- */
+
+.grade-semana { display: grid; gap: var(--espaco-3); }
+.grade-periodo { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); }
+@media (min-width: 480px) { .grade-semana { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.previa { display: grid; gap: var(--espaco-3); }
+.previa-semanas { display: grid; gap: var(--espaco-1); }
+.previa-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--espaco-1); }
+.previa-nomes span { text-align: center; font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
+.previa-dia {
+  display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1); padding: var(--espaco-1) 0;
+  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-controle);
+}
+.previa-dia[data-fora] { background: var(--fundo); }
+.previa-dia[data-fora] .avatar { opacity: 0.6; }
+.previa-numero { font: 500 13px/20px var(--font-mono); color: var(--tinta-2); }
+
+.passos { display: grid; gap: var(--espaco-2); list-style: decimal; padding-left: var(--espaco-5); font: 400 16px/24px var(--font-texto); }
+.faixa-texto { display: grid; gap: var(--espaco-2); min-width: 0; }
+.campo textarea { font: 500 13px/20px var(--font-mono); }
+
+/* ---------- toque e movimento ---------- */
+
+@media (pointer: coarse) {
+  .botao, .chip, .voltar, .marca, .linha-pessoa-dados { min-height: var(--alvo-toque); }
+  .botao-icone { width: var(--alvo-toque); height: var(--alvo-toque); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

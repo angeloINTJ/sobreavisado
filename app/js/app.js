@@ -1,0 +1,280 @@
+/**
+ * app.js — a casca do Sobreavisado: partida, rotas, redesenho e os momentos
+ * em que a escala sincroniza.
+ *
+ * COMO O APP DESENHA
+ * ------------------
+ * Não há framework nem estado de tela: a cada troca de rota, e a cada
+ * mudança na escala, a tela atual é montada de novo a partir dos dados. Uma
+ * tela é uma função `(ctx, ...parametros) => {titulo, conteudo, formulario?}`.
+ * Telas marcadas como `formulario` não são redesenhadas por uma sincronia
+ * (apagaria o que está sendo digitado); um aviso diz que a escala mudou.
+ *
+ * A rota mora no fragmento da URL (#/mes/2026-12): o botão de voltar do
+ * aparelho funciona, e nada da navegação precisa de servidor. O convite
+ * também chega no fragmento (#convite=...), é lido na hora e sai da URL.
+ *
+ * QUANDO SINCRONIZA
+ * -----------------
+ * Ao abrir, ao voltar para a frente (passados 30 s da última), quando a rede
+ * volta, a cada 5 minutos com o app aberto, e logo depois de cada edição
+ * (estado.js). O relógio redesenha a tela Agora a cada minuto: o "até" e o
+ * "em quanto tempo" andam sozinhos, e a passagem do celular aparece sem
+ * recarregar.
+ */
+import { ArmazemIndexedDB } from './dados/armazem.js';
+import { API_DO_GITHUB } from './dados/github.js';
+import { lerConvite } from './dominio/convite.js';
+import { Estado } from './estado.js';
+import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
+import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
+import { h, icone, preencher } from './ui/dom.js';
+import { iniciarTema } from './ui/preferencias.js';
+import { telaAgora } from './ui/telas/agora.js';
+import { telaAjustes } from './ui/telas/ajustes.js';
+import { telaConectar, telaConvite, telaEntrar } from './ui/telas/conexao.js';
+import { rotaDoMes, telaMes } from './ui/telas/mes.js';
+import { telaModelo } from './ui/telas/modelo.js';
+import { telaPassar } from './ui/telas/passar.js';
+import { telaPessoa, telaPessoas } from './ui/telas/pessoas.js';
+
+/** Os quatro destinos da navegação. `raiz` é o primeiro segmento da rota. */
+const DESTINOS = [
+  { raiz: '', rotulo: 'Agora', icone: 'agora', href: '#/' },
+  { raiz: 'mes', rotulo: 'Mês', icone: 'mes', href: '#/mes' },
+  { raiz: 'pessoas', rotulo: 'Pessoas', icone: 'pessoas', href: '#/pessoas' },
+  { raiz: 'ajustes', rotulo: 'Ajustes', icone: 'ajustes', href: '#/ajustes' },
+];
+
+/** Telas que pertencem a um destino sem começar com o nome dele. */
+const DESTINO_DE = { modelo: 'mes', passar: 'mes', conectar: 'ajustes', convite: 'ajustes', entrar: '' };
+
+/** As rotas. ":x" captura o segmento. A ordem importa: "pessoas/nova" antes de "pessoas/:id". */
+const ROTAS = [
+  ['', (ctx) => telaAgora(ctx)],
+  ['mes', (ctx) => telaMes(ctx)],
+  ['mes/:mes', (ctx, mes) => telaMes(ctx, mes)],
+  ['modelo', (ctx) => telaModelo(ctx)],
+  ['passar', (ctx) => telaPassar(ctx)],
+  ['pessoas', (ctx) => telaPessoas(ctx)],
+  ['pessoas/nova', (ctx) => telaPessoa(ctx)],
+  ['pessoas/:id', (ctx, id) => telaPessoa(ctx, id)],
+  ['ajustes', (ctx) => telaAjustes(ctx)],
+  ['conectar', (ctx) => telaConectar(ctx)],
+  ['convite', (ctx) => telaConvite(ctx)],
+  ['entrar', (ctx) => telaEntrar(ctx)],
+].map(([padrao, tela]) => ({ segmentos: padrao ? padrao.split('/') : [], tela }));
+
+const INTERVALO_DE_SINCRONIA = 5 * 60_000;
+const VOLTA_MINIMA = 30_000;
+const UM_MINUTO = 60_000;
+
+const raizDoApp = document.getElementById('app');
+
+/**
+ * A raiz da API do GitHub. Em localhost, e só lá, a preferência
+ * `sobreavisado:api` = "falsa" aponta para o GitHub falso de tools/servir.mjs
+ * (o teste de ponta a ponta). Em produção ela é ignorada.
+ */
+function raizDaApi() {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  try {
+    if (local && localStorage.getItem('sobreavisado:api') === 'falsa') return `${location.origin}/api-falsa`;
+  } catch { /* sem localStorage: a API de verdade */ }
+  return API_DO_GITHUB;
+}
+
+/** Os segmentos da rota atual ("#/mes/2026-12" -> ["mes", "2026-12"]). */
+function segmentosDaRota() {
+  const caminho = location.hash.replace(/^#\/?/, '').split('?')[0];
+  return caminho ? caminho.split('/').map(decodeURIComponent) : [];
+}
+
+/** A tela da rota atual e os parâmetros dela, ou null. */
+function resolverRota(segmentos) {
+  for (const rota of ROTAS) {
+    if (rota.segmentos.length !== segmentos.length) continue;
+    const parametros = [];
+    const casa = rota.segmentos.every((parte, indice) => {
+      if (parte.startsWith(':')) { parametros.push(segmentos[indice]); return true; }
+      return parte === segmentos[indice];
+    });
+    if (casa) return { tela: rota.tela, parametros };
+  }
+  return null;
+}
+
+/** A barra de navegação, com o destino atual marcado. */
+function navegacao(segmentos) {
+  const raiz = DESTINO_DE[segmentos[0]] ?? segmentos[0] ?? '';
+  return h('nav', { class: 'nav', 'aria-label': 'Principal' },
+    h('ul', {}, DESTINOS.map((destino) => h('li', {},
+      h('a', { href: destino.href, 'aria-current': destino.raiz === raiz ? 'page' : null },
+        icone(destino.icone, 24), destino.rotulo)))));
+}
+
+/**
+ * O que identifica o elemento em foco, para devolver o foco a ele depois de
+ * um redesenho na mesma tela (o relógio redesenha a cada minuto, e quem
+ * navega pelo teclado não pode perder o lugar).
+ * @returns {{id?: string, rotulo?: string, texto?: string}|null}
+ */
+function marcaDoFoco() {
+  const ativo = document.activeElement;
+  if (!ativo || ativo === document.body || !raizDoApp.contains(ativo)) return null;
+  return { id: ativo.id || undefined, rotulo: ativo.getAttribute('aria-label') || undefined, texto: ativo.textContent?.trim() || undefined, tag: ativo.tagName };
+}
+
+/** Devolve o foco ao elemento equivalente da tela redesenhada. */
+function devolverFoco({ id, rotulo, texto, tag }) {
+  let alvo = id ? document.getElementById(id) : null;
+  alvo ??= rotulo ? raizDoApp.querySelector(`[aria-label="${CSS.escape(rotulo)}"]`) : null;
+  alvo ??= [...raizDoApp.querySelectorAll(tag)].find((elemento) => elemento.textContent?.trim() === texto) ?? null;
+  alvo?.focus({ preventScroll: true });
+}
+
+async function iniciar() {
+  iniciarTema();
+  let estado;
+  try {
+    estado = new Estado({ armazem: await ArmazemIndexedDB.abrir(), api: raizDaApi() });
+    await estado.carregar();
+  } catch (erro) {
+    console.error(erro);
+    preencher(raizDoApp, h('p', { class: 'falha' },
+      'Não foi possível abrir o armazenamento deste navegador. Saia do modo anônimo, ou libere o armazenamento de sites, e abra o app de novo.'));
+    return;
+  }
+
+  /** A versão nova à espera, para o aviso no topo. */
+  let atualizacaoPendente = false;
+  /** A rota desenhada por último: troca de rota leva o foco ao título. */
+  let rotaDesenhada = null;
+  /** A tela em exibição (para saber se é formulário). */
+  let telaAtual = null;
+  /** A escala mudou por sincronia enquanto um formulário estava aberto. */
+  let mudouDuranteFormulario = false;
+
+  const ctx = {
+    estado,
+    agora: new Date(),
+    conviteRecebido: null,
+    troca: null,
+    navegar(rota) {
+      if (location.hash === rota) desenhar();
+      else location.hash = rota;
+    },
+    iniciarTroca(chave) {
+      ctx.troca = chave;
+      ctx.navegar(rotaDoMes(Number(chave.slice(0, 4)), Number(chave.slice(5, 7))));
+      desenhar();
+    },
+    cancelarTroca() {
+      ctx.troca = null;
+      desenhar();
+    },
+  };
+
+  /** Lê um convite do fragmento da URL, se houver, e o tira da URL. */
+  function receberConvite() {
+    if (!location.hash.startsWith('#convite=')) return false;
+    try {
+      ctx.conviteRecebido = { convite: lerConvite(location.hash) };
+    } catch (erro) {
+      ctx.conviteRecebido = { erro: erro.message };
+    }
+    // O convite não fica na barra de endereço nem no histórico.
+    history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
+    return true;
+  }
+
+  function desenhar() {
+    ctx.agora = new Date();
+    const segmentos = segmentosDaRota();
+    const rota = resolverRota(segmentos);
+    const chaveDaRota = location.hash;
+    if (chaveDaRota !== rotaDesenhada) {
+      fecharFlutuantes();
+      if (ctx.troca && segmentos[0] !== 'mes') ctx.troca = null;
+      mudouDuranteFormulario = false;
+    }
+
+    const tela = rota
+      ? rota.tela(ctx, ...rota.parametros)
+      : { titulo: 'Página não encontrada', conteudo: [h('p', { class: 'corpo-texto' }, 'Esta página não existe no app. '), h('a', { href: '#/' }, 'Voltar para Agora')] };
+    telaAtual = tela;
+    document.title = tela.titulo === 'Sobreavisado' ? 'Sobreavisado' : `${tela.titulo} · Sobreavisado`;
+
+    const mesmaRota = chaveDaRota === rotaDesenhada;
+    const rolagem = mesmaRota ? window.scrollY : 0;
+    const foco = mesmaRota ? marcaDoFoco() : null;
+    preencher(raizDoApp, h('div', { class: 'casca casca-com-nav' },
+      h('header', { class: 'topo' }, h('div', { class: 'topo-moldura' },
+        h('a', { class: 'marca', href: '#/' }, 'Sobreavisado'),
+        estado.ligada && h('button', {
+          class: 'botao-icone', type: 'button', 'aria-label': 'Sincronizar agora', title: 'Sincronizar agora',
+          onclick: () => estado.sincronizarAgora(),
+        }, icone('sincronizar')),
+      )),
+      navegacao(segmentos),
+      h('main', { id: 'conteudo', class: 'conteudo' },
+        atualizacaoPendente && faixa(h('div', { class: 'pilha-curta' },
+          h('p', {}, 'Há uma versão nova do app.'),
+          botao({ rotulo: 'Atualizar agora', aoClicar: aplicarAtualizacao })), 'positivo', { role: 'status' }),
+        tela.conteudo),
+    ));
+    window.scrollTo(0, rolagem);
+    if (foco) devolverFoco(foco);
+    if (chaveDaRota !== rotaDesenhada) {
+      raizDoApp.querySelector('h1')?.focus({ preventScroll: true });
+      rotaDesenhada = chaveDaRota;
+    }
+  }
+
+  estado.addEventListener('mudou', ({ detail: motivo }) => {
+    if (motivo === 'sincronizando') return;
+    if (telaAtual?.formulario && ['recebido', 'sincronizado', 'erro'].includes(motivo)) {
+      if (motivo === 'recebido' && !mudouDuranteFormulario) {
+        mudouDuranteFormulario = true;
+        avisar('A escala mudou em outro aparelho. Ao sair desta tela, você vê a versão nova.');
+      }
+      return;
+    }
+    // Um diálogo aberto (a folha de um dia) não é fechado por uma sincronia.
+    if (document.querySelector('dialog[open]') && motivo !== 'edicao') return;
+    desenhar();
+  });
+
+  window.addEventListener('hashchange', () => {
+    receberConvite();
+    desenhar();
+  });
+
+  receberConvite();
+  desenhar();
+
+  iniciarAtualizacao(() => {
+    atualizacaoPendente = true;
+    if (!telaAtual?.formulario) desenhar();
+  });
+
+  // Sincronia: agora, ao voltar para a frente, quando a rede volta, e de tempos em tempos.
+  let ultimaVolta = Date.now();
+  if (estado.ligada) estado.sincronizarAgora();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (Date.now() - ultimaVolta > VOLTA_MINIMA) estado.sincronizarAgora();
+    ultimaVolta = Date.now();
+    if (!telaAtual?.formulario && !document.querySelector('dialog[open]')) desenhar();
+  });
+  window.addEventListener('online', () => estado.sincronizarAgora());
+  setInterval(() => { if (!document.hidden) estado.sincronizarAgora(); }, INTERVALO_DE_SINCRONIA);
+
+  // O relógio: a tela Agora e o mês andam sozinhos (o "até", a passagem, o dia de hoje).
+  setInterval(() => {
+    if (document.hidden || telaAtual?.formulario || document.querySelector('dialog[open]')) return;
+    desenhar();
+  }, UM_MINUTO);
+}
+
+iniciar();

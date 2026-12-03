@@ -1,0 +1,44 @@
+# Publica a pasta app/ no GitHub Pages, para o app poder ser instalado no
+# celular (o navegador exige HTTPS). Publica só o código e o APK do widget: a
+# escala fica cifrada no repositório de dados, que é outro, e privado.
+#
+# Só tem efeito depois que alguém liga o Pages no repositório com a fonte
+# "GitHub Actions" (Settings > Pages). Sem isso, o job de deploy falha sem
+# publicar nada.
+name: Publicar app
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Não publica uma versão que não passa nos portões.
+      - name: Testes e padrão Ângulo
+        run: npm run portoes
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deploy
+        uses: actions/deploy-pages@v4

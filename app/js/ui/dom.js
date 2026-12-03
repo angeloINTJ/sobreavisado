@@ -29,7 +29,7 @@ function acrescentar(pai, filhos) {
  * @param {string} tag
  * @param {Record<string, any>} [props] atributos. Casos especiais:
  *   - `class`: texto;
- *   - `dataset`: objeto, vira data-*;
+ *   - `dataset`: objeto, vira data-* (valores ausentes ou false não viram atributo);
  *   - chaves `on...` com função: viram ouvintes de evento (`onclick`, `oninput`);
  *   - valor `true`: atributo presente e vazio; `false`, null ou undefined: ausente.
  * @param {...unknown} filhos nós, textos ou listas
@@ -39,7 +39,13 @@ export function h(tag, props = {}, ...filhos) {
   const elemento = document.createElement(tag);
   for (const [nome, valor] of Object.entries(props ?? {})) {
     if (valor === null || valor === undefined || valor === false) continue;
-    if (nome === 'dataset') Object.assign(elemento.dataset, valor);
+    if (nome === 'dataset') {
+      // Como nos atributos: undefined, null e false ficam de fora, e true vira
+      // atributo vazio. (Object.assign gravaria o texto "undefined".)
+      for (const [chave, dado] of Object.entries(valor)) {
+        if (dado !== undefined && dado !== null && dado !== false) elemento.dataset[chave] = dado === true ? '' : String(dado);
+      }
+    }
     else if (nome.startsWith('on') && typeof valor === 'function') elemento.addEventListener(nome.slice(2), valor);
     else if (nome === 'value') elemento.value = valor;
     else elemento.setAttribute(nome, valor === true ? '' : String(valor));
