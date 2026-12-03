@@ -79,14 +79,26 @@ export function vence(x, y) {
 const POSTO_DO_PEDIDO = Object.freeze({ pendente: 0, recusado: 1, cancelado: 1, aceito: 2 });
 
 /**
+ * O valor de uma chave própria do mapa, ou undefined. Os mapas daqui são lidos
+ * por chaves que vêm dos dados (id de pessoa, id de pedido, estado), e uma
+ * chave que ninguém gravou, como "constructor", não pode achar o que todo
+ * objeto herda: a função de `mapa.constructor` não é um registro, e o
+ * structuredClone dela lança.
+ */
+function valorProprio(mapa, chave) {
+  return Object.hasOwn(mapa, chave) ? mapa[chave] : undefined;
+}
+
+/**
  * Diz se o pedido `x` vence o pedido `y`: vence o estado de posto maior
  * (pendente < recusado = cancelado < aceito); no mesmo posto, vale `vence`.
+ * Um estado sem posto (desconhecido) fica sem posto, seja qual for o nome.
  * @param {{estado: string, t: number, por: string}} x
  * @param {{estado: string, t: number, por: string}} y
  * @returns {boolean}
  */
 export function venceNoPedido(x, y) {
-  const [postoX, postoY] = [POSTO_DO_PEDIDO[x.estado], POSTO_DO_PEDIDO[y.estado]];
+  const [postoX, postoY] = [valorProprio(POSTO_DO_PEDIDO, x.estado), valorProprio(POSTO_DO_PEDIDO, y.estado)];
   if (postoX !== postoY) return postoX > postoY;
   return vence(x, y);
 }
@@ -102,7 +114,7 @@ function vencedor(x, y, ganha = vence) {
 function mesclarMapa(a, b, ganha = vence) {
   const resultado = {};
   for (const chave of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-    resultado[chave] = vencedor(a[chave], b[chave], ganha);
+    resultado[chave] = vencedor(valorProprio(a, chave), valorProprio(b, chave), ganha);
   }
   return resultado;
 }

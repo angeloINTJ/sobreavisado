@@ -185,6 +185,13 @@ function propostaCom(mapa, mudanca) {
   return registro;
 }
 
+/** Uma lista de três dias com o do meio apagado: um buraco, que `every` pula e `[...lista]` lê como undefined. */
+function comBuraco(primeiro, ultimo) {
+  const lista = [primeiro, '2000-01-01', ultimo];
+  delete lista[1];
+  return lista;
+}
+
 /**
  * Um caso por regra de descarte: [motivo, coleção, chave, registro]. Cada
  * caso é um registro válido de valido() com UM defeito, no registro ou na
@@ -203,6 +210,8 @@ const DESCARTES = [
   ['pedido com o mesmo dia na entrega e no recebe', 'pedidos', 'troca', { ...pedido(), recebe: ['2026-12-01'] }],
   ['pedido com 63 dias somando entrega e recebe', 'pedidos', 'troca', { ...pedido(), entrega: seguidos('2026-12-01', 32), recebe: seguidos('2027-01-02', 31) }],
   ['pedido com estado desconhecido', 'pedidos', 'troca', { ...pedido(), estado: 'aprovado' }],
+  ['pedido com buraco na lista de entrega', 'pedidos', 'troca', { ...pedido(), entrega: comBuraco('2026-12-01', '2026-12-05') }],
+  ['pedido com buraco na lista de recebe', 'pedidos', 'troca', { ...pedido(), recebe: comBuraco('2026-12-03', '2026-12-09') }],
 
   ['proposta com chave que não é mês', 'propostas', 'fevereiro', proposta()],
   ['proposta que não é objeto', 'propostas', '2027-02', null],
@@ -223,6 +232,7 @@ const DESCARTES = [
   ['aceite com dias que não são lista', 'aceites', '2027-02/ana', { ...aceite(), dias: '2027-02-01' }],
   ['aceite com dia inválido', 'aceites', '2027-02/ana', { ...aceite(), dias: ['2027-02-29'] }],
   ['aceite com dia fora do mês da chave', 'aceites', '2027-02/ana', { ...aceite(), dias: ['2027-03-01'] }],
+  ['aceite com buraco na lista de dias', 'aceites', '2027-02/ana', { ...aceite(), dias: comBuraco('2027-02-01', '2027-02-10') }],
 
   ['ausência com id fora do padrão', 'ausencias', 'com espaço', ausencia()],
   ['ausência que não é objeto', 'ausencias', 'ferias-bruno', null],
@@ -335,3 +345,75 @@ test('escala: validarPessoa cobra o nome e o tamanho dele', () => {
   assert.match(validarPessoa({ nome: '   ' }).nome, /nome/);
   assert.match(validarPessoa({ nome: 'A'.repeat(41) }).nome, /40/);
 });
+
+/**
+ * Os nomes que todo objeto já tem, por Object.prototype: nenhum pode ser id.
+ * "__proto__" troca o protótipo do mapa quando entra como chave
+ * (`mapa[id] = registro`); os outros fazem `mapa[id]` devolver a função
+ * herdada quando ninguém gravou a chave.
+ */
+const IDS_HERDADOS = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+/**
+ * O documento válido como texto, com `id` como primeira chave de uma coleção.
+ * Sai de um texto, e não de um literal, porque `{ __proto__: x }` num literal
+ * já trocaria o protótipo na hora de montá-lo: JSON.parse cria a chave
+ * "__proto__" como qualquer outra, e o que a trataria como o protótipo é a
+ * atribuição `mapa[id] = registro` da normalização.
+ */
+function cruComId(colecao, id, registro) {
+  const marca = `"${colecao}":{`;
+  const texto = JSON.stringify(valido());
+  assert.equal(texto.split(marca).length, 2, `${colecao}: a marca aparece uma vez no texto`);
+  return JSON.parse(texto.replace(marca, () => `${marca}${JSON.stringify(id)}:${JSON.stringify(registro)},`));
+}
+
+const COM_ID_HERDADO = [
+  ['pessoas', { nome: 'Intruso', telefone: '', foto: null, ordem: 9, removida: false, t: 1, por: 'cel-a' }],
+  ['pedidos', pedido()],
+  ['ausencias', ausencia()],
+];
+
+for (const id of IDS_HERDADOS) {
+  for (const [colecao, registro] of COM_ID_HERDADO) {
+    test(`escala: o id ${id} sai de ${colecao}, o mapa mantém o protótipo e os outros registros ficam`, () => {
+      const cru = cruComId(colecao, id, registro);
+      assert.equal(Object.hasOwn(cru[colecao], id), true, 'o documento cru traz a chave, como chave comum');
+      const documento = normalizarDocumento(cru);
+      assert.equal(Object.getPrototypeOf(documento[colecao]), Object.prototype);
+      assert.equal(Object.hasOwn(documento[colecao], id), false);
+      assert.deepEqual(documento, valido(), 'o resto do documento fica intacto');
+    });
+  }
+}
+
+/**
+ * Cada lugar onde o id de uma pessoa entra num registro: [onde, como o id
+ * entra, se o registro sobrou no documento normalizado]. Cada caso troca UM
+ * lugar, e o id legítimo "carla" no mesmo lugar dá um registro válido (o
+ * teste confere), então só o nome herdado derruba o registro.
+ */
+const LUGARES_DE_ID = [
+  ['a pessoa de um dia', (b, id) => { b.dias['2026-12-03'] = { p: id, t: 1, por: 'x' }; }, (d) => Object.hasOwn(d.dias, '2026-12-03')],
+  ['quem entrega num pedido', (b, id) => { b.pedidos.troca = { ...pedido(), de: id }; }, (d) => Object.hasOwn(d.pedidos, 'troca')],
+  ['quem recebe num pedido', (b, id) => { b.pedidos.troca = { ...pedido(), para: id }; }, (d) => Object.hasOwn(d.pedidos, 'troca')],
+  ['a pessoa de uma ausência', (b, id) => { b.ausencias['ferias-bruno'] = { ...ausencia(), pessoa: id }; }, (d) => Object.hasOwn(d.ausencias, 'ferias-bruno')],
+  ['o autor de uma proposta', (b, id) => { b.propostas['2027-02'] = { ...proposta(), autor: id }; }, (d) => Object.hasOwn(d.propostas, '2027-02')],
+  ['um dia de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('dias', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
+  ['um dia da base de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('base', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
+  ['a pessoa de um aceite', (b, id) => { b.aceites[`2027-02/${id}`] = aceite(); }, (d, id) => Object.hasOwn(d.aceites, `2027-02/${id}`)],
+  ['uma pessoa do modelo de semana', (b, id) => { b.modelo = { ...b.modelo, semana: [id, 'ana', 'bruno', 'ana', 'bruno', 'ana', null] }; }, (d) => d.modelo !== null],
+];
+
+for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
+  test(`escala: um nome herdado de Object.prototype não vale como id em ${onde}`, () => {
+    const legitimo = valido();
+    aplicar(legitimo, 'carla');
+    assert.equal(sobrou(normalizarDocumento(legitimo), 'carla'), true, 'o id legítimo, no mesmo lugar, dá um registro válido');
+    for (const id of IDS_HERDADOS) {
+      const bruto = valido();
+      aplicar(bruto, id);
+      assert.equal(sobrou(normalizarDocumento(bruto), id), false, id);
+    }
+  });
+}
