@@ -1,7 +1,7 @@
 /**
  * edicao.js — as edições da escala: atribuir e trocar dias, passar dias de
- * uma pessoa para outra, cadastrar, remover e reordenar pessoas, e gravar os
- * ajustes e o modelo.
+ * uma pessoa para outra, ficar com um dia vazio, cadastrar, remover, tirar do
+ * revezamento e reordenar pessoas, e gravar os ajustes e o modelo.
  *
  * TRÊS REGRAS
  * -----------
@@ -11,8 +11,21 @@
  *      que outro aparelho fez ao mesmo tempo.
  *   3. O carimbo vem pronto de quem chama (o relógio não entra no domínio);
  *      proximoCarimbo diz como montá-lo para ele nunca andar para trás.
+ *
+ * O DIA ACABA NA PASSAGEM
+ * -----------------------
+ * ficarComDia e tirarDoRevezamento olham o fim do dia de plantão
+ * (plantao.js, diaEncerrado), e não a virada do calendário: com a passagem às
+ * 08:00, às 03:00 de sexta o dia de quinta ainda está em curso. ficarComDia
+ * pode recusar, e devolve `{documento, motivo}` como as decisões de
+ * pedidos.js: com `motivo` null o documento é o novo; com uma frase da tela,
+ * nada foi gravado e o documento é o mesmo que entrou.
  */
+import { motivoDaAusencia } from './ausencias.js';
 import { ehChave, somarDias } from './datas.js';
+import { ajustesDe, nomeDe, pessoasAtivas } from './escala.js';
+import { diaEncerrado } from './plantao.js';
+import { diaCurto, maiuscula } from './textos.js';
 
 /**
  * O carimbo da próxima gravação: o relógio do aparelho, mas nunca menor que
@@ -180,4 +193,51 @@ export function salvarAjustes(documento, { horaPassagem, primeiroDia }, carimbo)
  */
 export function salvarModelo(documento, { semana, girar, ancora }, carimbo) {
   return { ...documento, modelo: { semana: [...semana], girar, ancora, t: carimbo.t, por: carimbo.por } };
+}
+
+/**
+ * A pessoa fica com um dia vazio (sem registro, ou com o registro de ninguém).
+ * Só em dia que não acabou, para quem está no revezamento e não está ausente
+ * nesse dia. Só esse dia é carimbado.
+ * @param {object} documento
+ * @param {string} pessoa quem fica com o dia: o "eu" do aparelho
+ * @param {string} dia a chave do dia
+ * @param {Date} agora
+ * @param {{t: number, por: string}} carimbo
+ * @returns {{documento: object, motivo: string|null}}
+ */
+export function ficarComDia(documento, pessoa, dia, agora, carimbo) {
+  const recusa = (motivo) => ({ documento, motivo });
+  if (!ehChave(dia)) return recusa('Escolha um dia do calendário.');
+  if (!pessoasAtivas(documento).some((ativa) => ativa.id === pessoa)) return recusa('Escolha quem usa este aparelho.');
+  const doDia = maiuscula(diaCurto(dia));
+  if (diaEncerrado(dia, agora, ajustesDe(documento).horaPassagem)) return recusa(`${doDia} já passou.`);
+  const dono = pessoaDe(documento, dia);
+  if (dono !== null) return recusa(`${doDia} já é de ${nomeDe(documento, dono)}.`);
+  const ausencia = motivoDaAusencia(documento, pessoa, dia);
+  if (ausencia) return recusa(ausencia);
+  return { documento: atribuirDias(documento, [dia], pessoa, carimbo), motivo: null };
+}
+
+/**
+ * Tira uma pessoa do revezamento: esvazia os dias dela que ainda não acabaram
+ * e a marca como removida (removerPessoa). O dia que já acabou fica com o
+ * nome dela, como a história. Quem não existe, ou já saiu e não tem dia a
+ * esvaziar, devolve o próprio documento. O id pode vir da barra de endereço
+ * (#/pessoas/<id>), e "constructor" ou "__proto__" não são pessoas.
+ * @param {object} documento
+ * @param {string} id
+ * @param {Date} agora
+ * @param {{t: number, por: string}} carimbo
+ * @returns {{documento: object}} documento novo, ou o recebido quando nada muda
+ */
+export function tirarDoRevezamento(documento, id, agora, carimbo) {
+  if (!Object.hasOwn(documento.pessoas, id)) return { documento };
+  const { horaPassagem } = ajustesDe(documento);
+  const futuros = Object.entries(documento.dias)
+    .filter(([dia, registro]) => registro.p === id && !diaEncerrado(dia, agora, horaPassagem))
+    .map(([dia]) => dia);
+  const esvaziado = futuros.length ? atribuirDias(documento, futuros, null, carimbo) : documento;
+  // Quem já tinha saído não é carimbado de novo: o cadastro não mudou, e sem dia a esvaziar nada muda.
+  return { documento: documento.pessoas[id].removida ? esvaziado : removerPessoa(esvaziado, id, carimbo) };
 }

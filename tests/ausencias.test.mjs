@@ -21,8 +21,8 @@ import { test } from 'node:test';
 import { somarDias } from '../app/js/dominio/datas.js';
 import { LIMITE_DA_AUSENCIA, normalizarDocumento } from '../app/js/dominio/escala.js';
 import {
-  ausenciasEmOrdem, ausentesNoDia, cancelarAusencia, conflitosComAceita, estaAusente, salvarAusencia, sobreposicoes,
-  validarAusencia,
+  ausenciasEmOrdem, ausentesNoDia, cancelarAusencia, conflitosComAceita, estaAusente, motivoDaAusencia, salvarAusencia,
+  sobreposicoes, validarAusencia,
 } from '../app/js/dominio/ausencias.js';
 
 const C = { t: 500, por: 'eu' };
@@ -432,4 +432,38 @@ test('ausências: o documento que sai de salvar e de cancelar continua válido p
   const cancelado = cancelarAusencia(salvo, 'ferias-bruno', { t: 501, por: 'eu' });
   assert.equal(cancelado.ausencias['ferias-bruno'].removida, true);
   assert.deepEqual(normalizarDocumento(cancelado), cancelado, 'depois de cancelar');
+});
+
+// --- motivoDaAusencia ---
+
+test('ausências: motivoDaAusencia diz quem está ausente, de que tipo e em que dia, com os dois extremos dentro', () => {
+  const doc = base();
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-02'), 'Ana marcou férias em qua, 2 de dez.', 'o primeiro dia');
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-06'), 'Ana marcou férias em dom, 6 de dez.', 'o último dia');
+  assert.equal(motivoDaAusencia(doc, 'bruno', '2026-12-05'), 'Bruno marcou que está indisponível em sáb, 5 de dez.');
+});
+
+test('ausências: motivoDaAusencia é nulo quando a pessoa não está ausente, com a mesma regra de estaAusente', () => {
+  const doc = base();
+  doc.ausencias['ferias-velho'] = ausencia('velho', '2026-12-01', '2026-12-31', 'ferias');
+  const casos = [
+    ['ana', '2026-12-01', 'um dia antes do início'],
+    ['ana', '2026-12-07', 'um dia depois do fim'],
+    ['bruno', '2026-12-04', 'a ausência desse dia é da Ana'],
+    ['carla', '2026-12-08', 'a ausência foi cancelada'],
+    ['velho', '2026-12-10', 'a pessoa saiu do revezamento'],
+    ['constructor', '2026-12-05', 'um id que é nome de propriedade'],
+  ];
+  for (const [pessoa, dia, rotulo] of casos) {
+    assert.equal(motivoDaAusencia(doc, pessoa, dia), null, rotulo);
+    assert.equal(estaAusente(doc, pessoa, dia), false, `${rotulo}: estaAusente concorda`);
+  }
+});
+
+test('ausências: com duas ausências da pessoa no mesmo dia, o motivo conta a de menor id', () => {
+  const doc = comAusencias({
+    z9: ausencia('ana', '2026-12-10', '2026-12-10', 'indisponivel'),
+    a1: ausencia('ana', '2026-12-10', '2026-12-10', 'ferias'),
+  });
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-10'), 'Ana marcou férias em qui, 10 de dez.');
 });
