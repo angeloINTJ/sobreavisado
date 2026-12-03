@@ -3,13 +3,14 @@
  * contra o GitHub falso de tests/apoio/github_falso.mjs.
  *
  * Confere o que o app promete a quem usa: cada falha vira um tipo que a tela
- * sabe explicar (rede, token, permissão, limite, repositório, conflito), e a
- * mensagem de commit não diz nada da escala.
+ * sabe explicar (rede, token, permissão, limite, repositório, conflito), a
+ * mensagem de commit não diz nada da escala, e nenhuma chamada fica esperando
+ * além do limite de tempo, nem quando o `fetch` não obedece ao aborto.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ErroDoGitHub, MENSAGEM_DE_COMMIT, criarClienteGitHub } from '../app/js/dados/github.js';
+import { ErroDoGitHub, MENSAGEM_DE_COMMIT, TEMPO_LIMITE, criarClienteGitHub } from '../app/js/dados/github.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
 function montar(caminho = 'escala.json') {
@@ -98,4 +99,73 @@ test('github: as mensagens dos erros dizem o que fazer, sem pedir desculpas', as
   const { cliente, github } = montar();
   github.falharProxima({ status: 401 });
   await assert.rejects(cliente.ler(), (erro) => /token/.test(erro.message) && !/desculp/i.test(erro.message));
+});
+
+// --- O limite de tempo ---
+
+const CONEXAO = { dono: 'dono-teste', repo: 'dados-teste', caminho: 'escala.json', token: 'github_pat_TESTE0123456789abcdefghij' };
+
+test('github: um pedido sem resposta dentro do limite vira erro de rede, e é abortado', { timeout: 5000 }, async () => {
+  // O fetch nunca responde nem obedece ao aborto, como uma conexão que não cai nem anda.
+  // Controle negativo: sem limite, a promessa nunca termina (e o teste estoura o tempo dele).
+  const sinais = [];
+  const mudo = (url, opcoes) => {
+    sinais.push(opcoes.signal);
+    return new Promise(() => {});
+  };
+  const cliente = criarClienteGitHub(CONEXAO, { fetch: mudo, tempoLimite: 20 });
+  await falhaCom(cliente.ler(), 'rede');
+  await falhaCom(cliente.gravar('x', null), 'rede');
+  await falhaCom(cliente.conferir(), 'rede');
+  assert.equal(sinais.length, 3);
+  assert.ok(sinais.every((sinal) => sinal?.aborted), 'cada pedido estourado é abortado');
+});
+
+test('github: uma resposta que não termina de chegar também estoura o limite', { timeout: 5000 }, async () => {
+  // Os cabeçalhos chegam e o corpo para no meio: o limite vale até a resposta inteira.
+  // Controle negativo: desligar o limite quando os cabeçalhos chegam deixa a leitura do corpo presa.
+  const corpoMudo = async () => new Response(new ReadableStream({ start() {} }), { status: 200 });
+  const cliente = criarClienteGitHub(CONEXAO, { fetch: corpoMudo, tempoLimite: 20 });
+  await falhaCom(cliente.ler(), 'rede');
+  await falhaCom(cliente.gravar('x', null), 'rede');
+});
+
+test('github: sem limite injetado, cada pedido espera até TEMPO_LIMITE', async () => {
+  // O temporizador é observado, e não esperado: são 20 s.
+  // Controle negativo: outro padrão para o limite, ou nenhum.
+  const { cliente } = montar();
+  const esperas = [];
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = (funcao, espera, ...resto) => {
+    esperas.push(espera);
+    return original(funcao, espera, ...resto);
+  };
+  try {
+    await cliente.ler();
+  } finally {
+    globalThis.setTimeout = original;
+  }
+  assert.ok(esperas.includes(TEMPO_LIMITE), `as esperas armadas foram ${esperas.join(', ')}`);
+});
+
+test('github: cada pedido tem o seu limite, e o que terminou não é abortado depois', async () => {
+  // Controle negativo: não desligar o temporizador de um pedido que terminou (ele dispara depois
+  // e aborta à toa), ou contar o limite desde a criação do cliente, e não desde cada pedido.
+  const github = criarGitHubFalso();
+  const sinais = [];
+  const anotado = (url, opcoes) => {
+    sinais.push(opcoes.signal);
+    return github.fetch(url, opcoes);
+  };
+  const LIMITE = 100;
+  const esperar = (ms) => new Promise((resolver) => { setTimeout(resolver, ms); });
+  const cliente = criarClienteGitHub(CONEXAO, { fetch: anotado, tempoLimite: LIMITE });
+  const sha = await cliente.gravar('a', null);
+  await esperar(LIMITE * 1.5);
+  await cliente.gravar('b', sha);
+  await cliente.ler();
+  await cliente.conferir();
+  await esperar(LIMITE * 1.5);
+  assert.deepEqual(sinais.map((sinal) => sinal.aborted), [false, false, false, false], 'nenhum pedido terminado foi abortado');
+  assert.equal(github.arquivos.get('escala.json').conteudo, 'b');
 });

@@ -18,6 +18,13 @@
  * (rede, token, permissao, limite, nao-encontrado, conflito, inesperado) e uma
  * mensagem que diz o que fazer. A mensagem de commit é fixa e não diz nada da
  * escala: o histórico do repositório só mostra QUANDO ela mudou.
+ *
+ * LIMITE DE TEMPO
+ * ---------------
+ * Cada chamada tem até TEMPO_LIMITE para chegar inteira, da ida até o fim do
+ * corpo da resposta. Estourado o limite, o pedido é abortado e a chamada
+ * falha como 'rede': para quem chama, a rede não respondeu. Um PUT abortado
+ * pode ter chegado ao GitHub mesmo assim; a próxima leitura mostra.
  */
 import { base64ParaTexto, textoParaBase64 } from '../dominio/base64.js';
 
@@ -26,6 +33,17 @@ export const MENSAGEM_DE_COMMIT = 'Atualiza a escala';
 
 /** A raiz da API do GitHub. O teste de ponta a ponta usa um GitHub falso (app.js). */
 export const API_DO_GITHUB = 'https://api.github.com';
+
+/**
+ * Quanto esperar por uma chamada ao GitHub antes de desistir, em ms. Sem
+ * limite, uma conexão que não responde nem cai (rede móvel fraca, Wi-Fi que
+ * pede login) prenderia a rodada no ar para sempre, e com ela toda decisão
+ * que espera atrás dela (estado.js). A API responde em menos de um segundo
+ * numa rede boa, e o arquivo da escala tem de dezenas a poucas centenas de KB
+ * (as fotos são de 256 px): 20 s cobrem uma rede lenta sem deixar a pessoa
+ * esperando uma resposta que não vem.
+ */
+export const TEMPO_LIMITE = 20_000;
 
 const MENSAGENS = {
   rede: 'Sem conexão com o GitHub. A escala continua neste aparelho e sobe quando a rede voltar.',
@@ -65,14 +83,18 @@ function tipoDoErro(resposta) {
  * Um cliente para um arquivo de um repositório.
  *
  * @param {{dono: string, repo: string, caminho: string, token: string}} conexao
- * @param {{fetch?: typeof fetch, api?: string}} [opcoes] `fetch` e `api` existem para os testes
+ * @param {{fetch?: typeof fetch, api?: string, tempoLimite?: number}} [opcoes]
+ *   `fetch`, `api` e `tempoLimite` (em ms) existem para os testes
  * @returns {{
  *   ler: () => Promise<{sha: string|null, conteudo: string|null}>,
  *   gravar: (conteudo: string, sha: string|null) => Promise<string>,
  *   conferir: () => Promise<void>,
  * }}
  */
-export function criarClienteGitHub({ dono, repo, caminho, token }, { fetch: buscar = globalThis.fetch, api = API_DO_GITHUB } = {}) {
+export function criarClienteGitHub(
+  { dono, repo, caminho, token },
+  { fetch: buscar = globalThis.fetch, api = API_DO_GITHUB, tempoLimite = TEMPO_LIMITE } = {},
+) {
   const raiz = `${api}/repos/${encodeURIComponent(dono)}/${encodeURIComponent(repo)}`;
   const doArquivo = `${raiz}/contents/${caminho.split('/').map(encodeURIComponent).join('/')}`;
   const cabecalhos = {
@@ -81,41 +103,75 @@ export function criarClienteGitHub({ dono, repo, caminho, token }, { fetch: busc
     'X-GitHub-Api-Version': '2022-11-28',
   };
 
-  /** Faz o pedido; sem resposta (rede), lança o erro de rede. */
-  async function pedir(url, opcoes = {}) {
+  /**
+   * Faz o pedido e passa a resposta a `ler`, tudo dentro do tempo limite.
+   * Sem resposta, ou sem ela inteira dentro do limite, lança o erro de rede.
+   * O limite é um setTimeout com AbortController, e não AbortSignal.timeout,
+   * que navegador antigo não tem. Ele aborta o pedido e falha na hora, sem
+   * esperar o `fetch` obedecer ao aborto.
+   * @template T
+   * @param {string} url
+   * @param {RequestInit} opcoes
+   * @param {(resposta: Response) => Promise<T>} ler
+   * @returns {Promise<T>}
+   */
+  async function pedir(url, opcoes, ler) {
+    const controle = new AbortController();
+    let temporizador;
+    const estouro = new Promise((_, rejeitar) => {
+      temporizador = setTimeout(() => {
+        controle.abort();
+        rejeitar(new ErroDoGitHub('rede'));
+      }, tempoLimite);
+    });
+    const pedido = (async () => {
+      let resposta;
+      try {
+        resposta = await buscar(url, {
+          ...opcoes, headers: { ...cabecalhos, ...opcoes.headers }, cache: 'no-store', signal: controle.signal,
+        });
+      } catch {
+        throw new ErroDoGitHub('rede');
+      }
+      return ler(resposta);
+    })();
+    // Se o limite vence, o que o pedido der depois não tem mais quem espere.
+    pedido.catch(() => {});
     try {
-      return await buscar(url, { ...opcoes, headers: { ...cabecalhos, ...opcoes.headers }, cache: 'no-store' });
-    } catch {
-      throw new ErroDoGitHub('rede');
+      return await Promise.race([pedido, estouro]);
+    } finally {
+      clearTimeout(temporizador);
     }
   }
 
   return {
     /** Lê o arquivo; um arquivo que ainda não existe volta como {sha: null, conteudo: null}. */
     async ler() {
-      const resposta = await pedir(doArquivo);
-      if (resposta.status === 404) return { sha: null, conteudo: null };
-      if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
-      const corpo = await resposta.json();
-      if (corpo.type !== 'file' || corpo.encoding !== 'base64') throw new ErroDoGitHub('inesperado', resposta.status);
-      return { sha: corpo.sha, conteudo: base64ParaTexto(corpo.content) };
+      return pedir(doArquivo, {}, async (resposta) => {
+        if (resposta.status === 404) return { sha: null, conteudo: null };
+        if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
+        const corpo = await resposta.json();
+        if (corpo.type !== 'file' || corpo.encoding !== 'base64') throw new ErroDoGitHub('inesperado', resposta.status);
+        return { sha: corpo.sha, conteudo: base64ParaTexto(corpo.content) };
+      });
     },
 
     /** Grava o arquivo por cima da versão `sha` (null para criar). Devolve o sha novo. */
     async gravar(conteudo, sha) {
       const corpo = { message: MENSAGEM_DE_COMMIT, content: textoParaBase64(conteudo) };
       if (sha) corpo.sha = sha;
-      const resposta = await pedir(doArquivo, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+      const opcoes = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) };
+      return pedir(doArquivo, opcoes, async (resposta) => {
+        if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
+        return (await resposta.json()).content.sha;
       });
-      if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
-      return (await resposta.json()).content.sha;
     },
 
     /** Confere se o repositório existe e o token o alcança. */
     async conferir() {
-      const resposta = await pedir(raiz);
-      if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
+      await pedir(raiz, {}, async (resposta) => {
+        if (!resposta.ok) throw new ErroDoGitHub(tipoDoErro(resposta), resposta.status);
+      });
     },
   };
 }

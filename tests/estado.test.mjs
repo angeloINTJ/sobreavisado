@@ -5,25 +5,31 @@
  * O caso que mais importa é o da edição feita enquanto uma sincronia está no
  * ar: ela não pode sumir quando a rodada termina e troca a cópia local.
  *
- * As decisões (decidir) são gravadas por compare-and-swap: a escala aceita só
- * muda numa rodada que termina num PUT aceito pelo `sha`. Os testes delas
+ * As decisões (decidir) são gravadas por compare-and-swap: a decisão muda a
+ * escala aceita numa rodada que termina num PUT aceito pelo `sha`. Os testes delas
  * provocam o que acontece entre a leitura e o PUT (uma gravação de outro
  * aparelho, a rede que cai, o 409 em toda tentativa) e conferem que nada é
  * guardado nem avisado antes do PUT aceito.
+ *
+ * A fila das mudanças locais tem os seus: decisão sem GitHub e edição ao
+ * mesmo tempo, duas edições, a edição que chega enquanto a rodada guarda o
+ * resultado, e sair ou entrar em outra escala no meio de uma rodada. O
+ * ArmazemLento imita a ordem das transações do IndexedDB e prende uma
+ * gravação no meio, que é onde essas corridas acontecem.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
-import { ErroDeCifra, cifrar, decifrar } from '../app/js/dados/cripto.js';
+import { ErroDeCifra, cifrar, decifrar, gerarChave } from '../app/js/dados/cripto.js';
 import { deBase64Url } from '../app/js/dominio/base64.js';
 import { diasDoMes } from '../app/js/dominio/datas.js';
-import { atribuirDias, salvarPessoa, tirarDoRevezamento } from '../app/js/dominio/edicao.js';
+import { atribuirDias, ficarComDia, salvarPessoa, tirarDoRevezamento } from '../app/js/dominio/edicao.js';
 import { documentoVazio } from '../app/js/dominio/escala.js';
 import { mesmoConteudo } from '../app/js/dominio/mesclagem.js';
 import { aceitarPedido, cancelarPedido } from '../app/js/dominio/pedidos.js';
 import { aceitarProposta, salvarProposta } from '../app/js/dominio/propostas.js';
-import { Estado } from '../app/js/estado.js';
+import { ESPERA_DEPOIS_DE_EDITAR, Estado } from '../app/js/estado.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
 const APP = 'http://localhost:8080/';
@@ -115,6 +121,91 @@ function avisosDe(estado) {
   const avisos = [];
   estado.addEventListener('mudou', ({ detail }) => avisos.push(detail));
   return avisos;
+}
+
+/** A sincronia de um aparelho fora de qualquer escala. */
+const SINCRONIA_VAZIA = { sha: null, pendente: false, ultimaEm: null, erro: null };
+
+/** Confere que o aparelho saiu da escala sem deixar nada dela, na memória e no armazém. */
+function confereQueSaiu(estado, mensagem) {
+  assert.equal(estado.ligada, false, mensagem);
+  assert.deepEqual(estado.documento, documentoVazio(), `${mensagem}: a cópia local fica vazia`);
+  assert.deepEqual(estado.sincronia, SINCRONIA_VAZIA, `${mensagem}: a sincronia fica vazia`);
+  assert.deepEqual([...estado.armazem.valores.keys()], ['aparelho'], `${mensagem}: no armazém fica só o aparelho`);
+}
+
+/** Espera a condição valer, olhando a cada 5 ms por no máximo `limite` ms; diz se ela valeu. */
+async function ate(condicao, limite) {
+  const inicio = performance.now();
+  while (!condicao()) {
+    if (performance.now() - inicio > limite) return false;
+    await new Promise((resolver) => { setTimeout(resolver, 5); });
+  }
+  return true;
+}
+
+/**
+ * Um armazém lento como o IndexedDB: cada pedido é uma transação no mesmo
+ * depósito, e elas terminam na ordem em que começaram. `segurar(chave)`
+ * prende a próxima gravação ou apagamento dessa chave (e tudo o que vem
+ * atrás) até `soltar()`; `presa` resolve quando ela começa a esperar.
+ */
+class ArmazemLento extends ArmazemNaMemoria {
+  constructor() {
+    super();
+    this.ordem = Promise.resolve();
+    this.trava = null;
+  }
+
+  segurar(chave) {
+    let soltar;
+    let chegou;
+    const solta = new Promise((resolver) => { soltar = resolver; });
+    const presa = new Promise((resolver) => { chegou = resolver; });
+    this.trava = { chave, solta, chegou };
+    return { presa, soltar };
+  }
+
+  naOrdem(trabalho) {
+    const vez = this.ordem.then(trabalho);
+    this.ordem = vez.catch(() => {});
+    return vez;
+  }
+
+  ler(chave) {
+    return this.naOrdem(() => super.ler(chave));
+  }
+
+  /** Põe a escrita na ordem, presa se a trava é desta chave. */
+  escrever(chave, escrita) {
+    const trava = this.trava?.chave === chave ? this.trava : null;
+    if (trava) this.trava = null;
+    return this.naOrdem(async () => {
+      if (trava) {
+        trava.chegou();
+        await trava.solta;
+      }
+      escrita();
+    });
+  }
+
+  gravar(chave, valor) {
+    // O IndexedDB copia o valor no pedido, e não quando a transação roda.
+    const copia = structuredClone(valor);
+    return this.escrever(chave, () => { this.valores.set(chave, copia); });
+  }
+
+  apagar(chave) {
+    return this.escrever(chave, () => { this.valores.delete(chave); });
+  }
+}
+
+/** Um aparelho que entra pelo convite da escala de `criador`, com o armazém e o relógio dados. */
+async function entraNaEscala(github, criador, { armazem, relogio: relogioDoAparelho = relogio, fetch, tempoLimite } = {}) {
+  const estado = new Estado({ armazem: armazem ?? new ArmazemNaMemoria(), api: github.dados.api, fetch: fetch ?? github.fetch, relogio: relogioDoAparelho, tempoLimite });
+  await estado.carregar();
+  await estado.entrarComConvite({ ...criador.conexao });
+  return estado;
 }
 
 /**
@@ -501,16 +592,390 @@ test('estado: uma decisão que não diz motivo vale, como a de tirarDoRevezament
   assert.equal(mesmoConteudo(bruno.documento, lá), true);
 });
 
-test('estado: sem GitHub ligado, duas decisões ao mesmo tempo valem as duas', async () => {
-  // A segunda espera a primeira e parte do documento que ela deixou.
-  // Controle negativo: decidir no aparelho sem pôr a decisão no ar perde a primeira.
+test('estado: sem GitHub ligado, três decisões ao mesmo tempo valem as três', async () => {
+  // Cada uma espera a anterior na fila das mudanças locais e parte do documento que ela deixou.
+  // Controle negativo: decidir no aparelho fora da fila; as três partem do mesmo documento, e só a última fica.
   const armazem = new ArmazemNaMemoria();
   await armazem.gravar('documento', aceitarProposta(escalaDeTres(), JAN, 'bruno', AGORA, { t: 3, por: 'x' }).documento);
   const aparelhoDoBruno = await aparelho(criarGitHubFalso(), { armazem, relogio });
 
-  const resultados = await Promise.all([aparelhoDoBruno.decidir(aceitarTroca('bruno')), aparelhoDoBruno.decidir(aceitarJaneiro('carla'))]);
-  assert.deepEqual(resultados, [{ feito: true, motivo: null }, { feito: true, motivo: null }]);
+  const resultados = await Promise.all([
+    aparelhoDoBruno.decidir(aceitarTroca('bruno')),
+    aparelhoDoBruno.decidir(aceitarJaneiro('carla')),
+    aparelhoDoBruno.decidir((documento, carimbo, agora) => ficarComDia(documento, 'bruno', '2026-12-10', agora, carimbo)),
+  ]);
+  assert.deepEqual(resultados, Array(3).fill({ feito: true, motivo: null }));
   assert.deepEqual(daTroca(aparelhoDoBruno.documento), ['bruno', 'ana'], 'a primeira continua');
-  assert.equal(aparelhoDoBruno.documento.propostas[JAN].estado, 'efetiva', 'e a segunda também');
+  assert.equal(aparelhoDoBruno.documento.propostas[JAN].estado, 'efetiva', 'a segunda também');
+  assert.equal(aparelhoDoBruno.documento.dias['2026-12-10'].p, 'bruno', 'e a terceira');
   assert.deepEqual(await armazem.ler('documento'), aparelhoDoBruno.documento);
+});
+
+// --- A fila das mudanças locais: edição, decisão sem GitHub e o resultado da rodada ---
+
+/**
+ * Uma decisão sem GitHub e uma edição ao mesmo tempo. Com o armazém rápido,
+ * as duas saem juntas; com o lento, a edição chega com a gravação da decisão
+ * presa no armazém.
+ */
+async function decidirEEditarSemGitHub(armazem) {
+  await armazem.gravar('documento', escalaDeTres());
+  const bruno = await aparelho(criarGitHubFalso(), { armazem, relogio });
+  const editarCarla = () => bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo));
+  let decisao;
+  let edicao;
+  if (armazem instanceof ArmazemLento) {
+    const { presa, soltar } = armazem.segurar('documento');
+    decisao = bruno.decidir(aceitarTroca('bruno'));
+    await presa;
+    edicao = editarCarla();
+    soltar();
+  } else {
+    [decisao, edicao] = [bruno.decidir(aceitarTroca('bruno')), editarCarla()];
+  }
+  assert.deepEqual(await decisao, { feito: true, motivo: null });
+  await edicao;
+  for (const [onde, documento] of [['na memória', bruno.documento], ['no armazém', await armazem.ler('documento')]]) {
+    assert.equal(documento.pedidos.troca.estado, 'aceito', `a decisão fica ${onde}`);
+    assert.deepEqual(daTroca(documento), ['bruno', 'ana'], `os dias da decisão ficam ${onde}`);
+    assert.equal(documento.pessoas.carla.nome, 'Carla Souza', `e a edição também ${onde}`);
+  }
+}
+
+test('estado: sem GitHub, decidir e editar ao mesmo tempo valem os dois (armazém rápido)', async () => {
+  // A edição espera a decisão na fila das mudanças locais e parte do documento que ela deixou.
+  // Controle negativo: editar fora da fila parte do documento de antes da decisão e, ao terminar
+  // por último, apaga a decisão, que já tinha devolvido feito true.
+  await decidirEEditarSemGitHub(new ArmazemNaMemoria());
+});
+
+test('estado: sem GitHub, decidir e editar ao mesmo tempo valem os dois (armazém lento)', async () => {
+  // Controle negativo: o mesmo do armazém rápido, com a edição chegando durante a gravação da decisão.
+  await decidirEEditarSemGitHub(new ArmazemLento());
+});
+
+test('estado: duas edições ao mesmo tempo valem as duas, com e sem GitHub, com o armazém rápido e o lento', async () => {
+  // Controle negativo: sem a fila, as duas partem do mesmo documento, e a última a terminar apaga a primeira.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  for (const lento of [false, true]) {
+    const armazem = lento ? new ArmazemLento() : new ArmazemNaMemoria();
+    await armazem.gravar('documento', escalaDeTres());
+    const solto = await aparelho(github, { armazem, relogio });
+    const ligado = await entraNaEscala(github, ana, { armazem: lento ? new ArmazemLento() : new ArmazemNaMemoria() });
+    for (const estado of [solto, ligado]) {
+      const caso = `${estado.ligada ? 'com' : 'sem'} GitHub, armazém ${lento ? 'lento' : 'rápido'}`;
+      const trava = lento ? estado.armazem.segurar('documento') : null;
+      const primeira = estado.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo));
+      if (trava) await trava.presa;
+      const segunda = estado.editar((documento, carimbo) => salvarPessoa(documento, 'ana', { nome: 'Ana Lima' }, carimbo));
+      trava?.soltar();
+      await Promise.all([primeira, segunda]);
+      clearTimeout(estado.temporizador);
+      for (const documento of [estado.documento, await estado.armazem.ler('documento')]) {
+        assert.deepEqual([documento.pessoas.carla.nome, documento.pessoas.ana.nome], ['Carla Souza', 'Ana Lima'], caso);
+      }
+    }
+  }
+});
+
+test('estado: uma mudança que falha não trava a fila das seguintes', async () => {
+  // A edição que lança devolve o erro a quem a pediu; a seguinte roda sobre a cópia de antes.
+  // Controle negativo: a vez da próxima ser a promessa da que falhou, e não uma que nunca falha.
+  const armazem = new ArmazemNaMemoria();
+  await armazem.gravar('documento', escalaDeTres());
+  const bruno = await aparelho(criarGitHubFalso(), { armazem, relogio });
+  const [falha, segue] = await Promise.allSettled([
+    bruno.editar((documento, carimbo) => atribuirDias(documento, ['não é um dia'], 'ana', carimbo)),
+    bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo)),
+  ]);
+  assert.equal(falha.status, 'rejected');
+  assert.ok(falha.reason instanceof TypeError, 'o erro volta a quem pediu a edição');
+  assert.equal(segue.status, 'fulfilled', 'a seguinte roda');
+  assert.equal(bruno.documento.pessoas.carla.nome, 'Carla Souza');
+  assert.equal((await armazem.ler('documento')).pessoas.carla.nome, 'Carla Souza');
+});
+
+test('estado: uma edição feita enquanto a rodada guarda o resultado parte do resultado', async () => {
+  // O PUT da decisão já foi aceito, e a gravação final dela está presa no armazém quando a edição chega.
+  // Controle negativo: guardar o resultado fora da fila deixa a edição partir da cópia de antes da
+  // rodada; ao terminar, ela tira a decisão da cópia local até a próxima sincronia.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const lento = new ArmazemLento();
+  const bruno = await entraNaEscala(github, ana, { armazem: lento });
+  const { presa, soltar } = lento.segurar('documento');
+  const decisao = bruno.decidir(aceitarTroca('bruno'));
+  await presa;
+  const edicao = bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo));
+  soltar();
+  assert.deepEqual(await decisao, { feito: true, motivo: null });
+  await edicao;
+  for (const [onde, documento] of [['na memória', bruno.documento], ['no armazém', await lento.ler('documento')]]) {
+    assert.equal(documento.pedidos.troca.estado, 'aceito', `a decisão fica ${onde}`);
+    assert.deepEqual(daTroca(documento), ['bruno', 'ana'], `os dias da decisão ficam ${onde}`);
+    assert.equal(documento.pessoas.carla.nome, 'Carla Souza', `e a edição também ${onde}`);
+  }
+  assert.equal(bruno.sincronia.pendente, true, 'a edição fica pendente');
+
+  await bruno.sincronizarAgora();
+  const lá = await remoto(github, bruno);
+  assert.deepEqual([lá.pedidos.troca.estado, lá.pessoas.carla.nome], ['aceito', 'Carla Souza']);
+  assert.equal(mesmoConteudo(bruno.documento, lá), true);
+});
+
+test('estado: a edição feita durante a rodada sobe logo depois dela, sem esperar a pausa das edições', async () => {
+  // Ela já esperou a rodada inteira: a rodada que a leva sai assim que esta termina.
+  // Controle negativo: sem pedir outra rodada ao guardar a mescla, a edição só sobe quando a
+  // pausa dela (ESPERA_DEPOIS_DE_EDITAR) vence.
+  const github = criarGitHubFalso();
+  const a = await aparelho(github);
+  await a.conectar(conexaoDo(github), APP);
+  await a.editar((documento, carimbo) => salvarPessoa(documento, 'bruno', { nome: 'Bruno' }, carimbo));
+  github.antesDaProximaGravacao(() => {
+    a.editar((documento, carimbo) => salvarPessoa(documento, 'ana', { nome: 'Ana' }, carimbo));
+  });
+  await a.sincronizarAgora();
+  assert.equal(a.sincronia.pendente, true, 'a edição do meio ficou pendente');
+  assert.equal(await ate(() => !a.sincronia.pendente, ESPERA_DEPOIS_DE_EDITAR / 2), true, 'e subiu antes da pausa das edições');
+  assert.equal((await remoto(github, a)).pessoas.ana.nome, 'Ana');
+});
+
+// --- A conexão trocada no meio: nada da escala abandonada fica ---
+
+test('estado: sair no meio da decisão não traz a escala abandonada de volta', async () => {
+  // A pessoa sai entre a leitura e o PUT: a decisão sobe para a escala de antes, e neste aparelho nada dela volta.
+  // Controle negativo: guardar o resultado da rodada sem conferir a conexão traz de volta as
+  // pessoas, o documento e a sincronia, na memória e no armazém.
+  const github = criarGitHubFalso();
+  const [ana, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+  let saida;
+  github.antesDaProximaGravacao(() => { saida = bruno.sair(); });
+  assert.deepEqual(await bruno.decidir(aceitarTroca('bruno')), { feito: true, motivo: null });
+  await saida;
+  confereQueSaiu(bruno, 'depois da decisão');
+  assert.equal((await remoto(github, ana)).pedidos.troca.estado, 'aceito', 'a decisão subiu para a escala de antes');
+});
+
+test('estado: sair durante a gravação final da decisão não deixa nada da escala', async () => {
+  // O PUT foi aceito, e a gravação do resultado está presa no armazém quando a pessoa sai.
+  // Controle negativo: sair fora da fila apaga o armazém enquanto a rodada ainda grava, e a
+  // sincronia da escala abandonada fica guardada depois do apagar.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const lento = new ArmazemLento();
+  const bruno = await entraNaEscala(github, ana, { armazem: lento });
+  const { presa, soltar } = lento.segurar('documento');
+  const decisao = bruno.decidir(aceitarTroca('bruno'));
+  await presa;
+  const saida = bruno.sair();
+  soltar();
+  assert.deepEqual(await decisao, { feito: true, motivo: null });
+  await saida;
+  confereQueSaiu(bruno, 'depois de sair');
+});
+
+test('estado: sair no meio de uma rodada comum não deixa nada da escala, nem o erro da rodada', async () => {
+  // A pessoa sai entre a leitura e o PUT, e a rodada termina aceita ou sem rede. No último caso,
+  // o armazém é lento e ainda está apagando quando o erro da rodada chega.
+  // Controle negativo: a rodada comum guardar o resultado, ou o erro, sem conferir a conexão; ou
+  // guardar o erro fora da fila, que confere a conexão antes de quem sai terminar e grava depois do apagar.
+  for (const [falha, lento] of [[false, false], [true, false], [true, true]]) {
+    const caso = `rodada ${falha ? 'sem rede' : 'aceita'}, armazém ${lento ? 'lento' : 'rápido'}`;
+    const github = criarGitHubFalso();
+    const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+    const armazem = lento ? new ArmazemLento() : new ArmazemNaMemoria();
+    const bruno = await entraNaEscala(github, ana, { armazem });
+    await bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo));
+    let saida;
+    github.antesDaProximaGravacao(() => {
+      // O apagar fica preso até a rodada ter recebido o erro: as promessas resolvem antes do temporizador.
+      const trava = lento ? armazem.segurar('conexao') : null;
+      saida = bruno.sair();
+      if (trava) setTimeout(trava.soltar, 0);
+      if (falha) throw new TypeError('Failed to fetch');
+    });
+    await bruno.sincronizarAgora();
+    await saida;
+    confereQueSaiu(bruno, caso);
+  }
+});
+
+test('estado: uma edição pedida enquanto outra escala entra não mistura as duas escalas', async () => {
+  // A cópia da escala nova está sendo guardada quando a edição chega: ela espera e parte da cópia nova.
+  // Controle negativo: adotar a escala nova fora da fila deixa a edição partir da cópia da escala
+  // de antes e, terminando por último, pô-la no lugar da nova, já com a conexão da nova: a
+  // próxima rodada subiria a escala de antes para o arquivo da nova.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const zeca = await aparelho(github);
+  await zeca.editar((documento, carimbo) => salvarPessoa(documento, 'zeca', { nome: 'Zeca' }, carimbo));
+  await zeca.conectar(conexaoDo(github, 'outra.json'), APP);
+
+  const lento = new ArmazemLento();
+  const bruno = await entraNaEscala(github, ana, { armazem: lento });
+  const { presa, soltar } = lento.segurar('documento');
+  const entrada = bruno.entrarComConvite({ ...zeca.conexao });
+  await presa;
+  const edicao = bruno.editar((documento, carimbo) => salvarPessoa(documento, 'carla', { nome: 'Carla Souza' }, carimbo));
+  soltar();
+  await Promise.all([entrada, edicao]);
+  clearTimeout(bruno.temporizador);
+  assert.equal(bruno.conexao.caminho, 'outra.json');
+  for (const [onde, documento] of [['na memória', bruno.documento], ['no armazém', await lento.ler('documento')]]) {
+    assert.equal(documento.pessoas.zeca?.nome, 'Zeca', `${onde}, a escala nova`);
+    assert.equal(documento.pessoas.ana, undefined, `${onde}, nada da escala de antes`);
+  }
+});
+
+// --- As decisões: paradas, carimbos, efetivação antes da transformação e a fila delas ---
+
+test('estado: decidir nas paradas da sincronia devolve o motivo e não grava nada', async () => {
+  // Chave errada e envelope inválido são ErroDeCifra; formato mais novo é ErroDeFormato. Em
+  // todos, a rodada para antes de a decisão rodar.
+  // Controle negativo: sem traduzir as paradas em motivo, decidir lança em vez de devolver.
+  const paradas = [
+    ['chave errada', 'ErroDeCifra', async () => JSON.stringify(await cifrar(gerarChave(), escalaDeTres()))],
+    ['envelope inválido', 'ErroDeCifra', async () => 'isto não é um envelope'],
+    ['formato mais novo', 'ErroDeFormato', async (chave) => JSON.stringify(await cifrar(chave, { ...escalaDeTres(), formato: 3 }))],
+  ];
+  for (const [nome, motivo, arquivo] of paradas) {
+    const github = criarGitHubFalso();
+    const [, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+    github.gravarDireto(CAMINHO, await arquivo(deBase64Url(bruno.conexao.chave)));
+    const conteudo = github.arquivos.get(CAMINHO).conteudo;
+    const gravacoes = puts(github);
+    const antes = retrato(bruno);
+    const avisos = avisosDe(bruno);
+    let chamadas = 0;
+    const contada = (documento, carimbo, agora) => {
+      chamadas += 1;
+      return aceitarTroca('bruno')(documento, carimbo, agora);
+    };
+    assert.deepEqual(await bruno.decidir(contada), { feito: false, motivo }, nome);
+    assert.equal(chamadas, 0, `${nome}: a decisão nem roda`);
+    assert.deepEqual(retrato(bruno), antes, `${nome}: nada muda neste aparelho`);
+    assert.equal(puts(github), gravacoes, `${nome}: nenhuma gravação`);
+    assert.equal(github.arquivos.get(CAMINHO).conteudo, conteudo, `${nome}: o arquivo fica como estava`);
+    assert.deepEqual(avisos, [], `${nome}: nenhuma tela é avisada`);
+  }
+});
+
+test('estado: o carimbo de uma decisão vence tudo o que a leitura trouxe, mesmo com o relógio atrasado', async () => {
+  // O aceite da Carla chegou ao GitHub de um aparelho com o relógio adiantado (t enorme); o
+  // relógio do Bruno marca o ano 2000. O aceite dele é o último que faltava, e a mesma rodada efetiva.
+  // Controle negativo: tirar o carimbo da cópia local, e não do documento recém-mesclado, na
+  // transformação (o aceite fica abaixo do da Carla) ou na efetivação depois dela (a proposta
+  // efetiva fica abaixo do aceite que a completou).
+  const FUTURO = 5_000_000_000_000;
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const bruno = await entraNaEscala(github, ana, { relogio: () => new Date(2000, 0, 1) });
+  const comCarla = aceitarProposta(await remoto(github, ana), JAN, 'carla', AGORA, { t: FUTURO, por: 'cel-carla' }).documento;
+  github.gravarDireto(CAMINHO, JSON.stringify(await cifrar(deBase64Url(ana.conexao.chave), comCarla)));
+
+  assert.deepEqual(await bruno.decidir(aceitarJaneiro('bruno')), { feito: true, motivo: null });
+  const lá = await remoto(github, bruno);
+  const aceite = lá.aceites[`${JAN}/bruno`];
+  const proposta = lá.propostas[JAN];
+  assert.ok(aceite.t > FUTURO, `o aceite (${aceite.t}) vence o da Carla (${FUTURO})`);
+  assert.equal(proposta.estado, 'efetiva');
+  assert.ok(proposta.t > aceite.t, `a efetivação (${proposta.t}) vem depois do aceite (${aceite.t})`);
+  for (const dia of ['2027-01-04', '2027-01-05']) assert.equal(lá.dias[dia].t, proposta.t, `${dia} leva o carimbo da efetivação`);
+});
+
+test('estado: uma proposta pronta passa a valer antes da decisão, e o pedido de um dia dela é recusado', async () => {
+  // Todos aceitaram janeiro, mas a proposta ainda está pendente no GitHub (nenhuma rodada a
+  // efetivou). O pedido p2 da Ana dá ao Bruno o 04/01, que a proposta já passa para ele.
+  // Controle negativo: sem efetivar ANTES da transformação, o aceite do pedido muda o 04 e o 02,
+  // e a proposta aceita por todos fica presa como desatualizada.
+  let documento = escalaDeTres();
+  documento = aceitarProposta(documento, JAN, 'bruno', AGORA, { t: 10, por: 'b' }).documento;
+  documento = aceitarProposta(documento, JAN, 'carla', AGORA, { t: 11, por: 'c' }).documento;
+  const p2 = { de: 'ana', para: 'bruno', entrega: ['2027-01-04'], recebe: ['2027-01-02'], estado: 'pendente', t: 12, por: 'a' };
+  documento = { ...documento, pedidos: { ...documento.pedidos, p2 } };
+  const github = criarGitHubFalso();
+  const [, bruno] = await escalaLigada(github, documento, 2);
+  assert.equal((await remoto(github, bruno)).propostas[JAN].estado, 'pendente');
+
+  const resultado = await bruno.decidir((atual, carimbo, agora) => aceitarPedido(atual, 'p2', 'bruno', agora, carimbo));
+  assert.equal(resultado.feito, false, 'o 04/01 já não é da Ana');
+  assert.equal(typeof resultado.motivo, 'string');
+
+  await bruno.sincronizarAgora();
+  const lá = await remoto(github, bruno);
+  assert.equal(lá.propostas[JAN].estado, 'efetiva', 'a proposta não fica presa');
+  assert.deepEqual(deJaneiro(lá), ['bruno', 'ana']);
+  assert.equal(lá.dias['2027-01-02'].p, 'bruno', 'o pedido não mexeu no 02');
+  assert.equal(lá.pedidos.p2.estado, 'pendente');
+});
+
+test('estado: três decisões ao mesmo tempo, com GitHub, sobem uma de cada vez', async () => {
+  // Cada uma espera a rodada que está no ar, e confere de novo ao acordar: nenhuma disputa o sha com outra.
+  // Controle negativo: esperar uma vez só (if no lugar de while) põe duas no ar juntas, e uma leva o 409.
+  const github = criarGitHubFalso();
+  const [, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+  const desde = github.pedidos.length;
+  const resultados = await Promise.all([
+    bruno.decidir(aceitarTroca('bruno')),
+    bruno.decidir(aceitarJaneiro('bruno')),
+    bruno.decidir(aceitarJaneiro('carla')),
+  ]);
+  assert.deepEqual(resultados, Array(3).fill({ feito: true, motivo: null }));
+  assert.deepEqual(github.pedidos.slice(desde).map((p) => `${p.metodo} ${p.status}`), ['GET 200', 'PUT 200', 'GET 200', 'PUT 200', 'GET 200', 'PUT 200']);
+  const lá = await remoto(github, bruno);
+  assert.equal(lá.pedidos.troca.estado, 'aceito');
+  assert.equal(lá.propostas[JAN].estado, 'efetiva', 'os dois aceites e a efetivação');
+  assert.equal(mesmoConteudo(bruno.documento, lá), true);
+});
+
+test('estado: uma decisão com defeito não passa o erro para a que espera atrás dela', async () => {
+  // O defeito sobe para quem pediu a primeira; a segunda espera a rodada dela e roda normalmente.
+  // Controle negativo: a espera de quem chega no meio ser a própria rodada, que falha, e não uma que nunca falha.
+  const github = criarGitHubFalso();
+  const [, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+  const [primeira, segunda] = await Promise.allSettled([
+    bruno.decidir(() => { throw new RangeError('defeito'); }),
+    bruno.decidir(aceitarTroca('bruno')),
+  ]);
+  assert.equal(primeira.status, 'rejected');
+  assert.ok(primeira.reason instanceof RangeError, 'o defeito sobe para quem pediu');
+  assert.deepEqual(segunda, { status: 'fulfilled', value: { feito: true, motivo: null } });
+  assert.equal((await remoto(github, bruno)).pedidos.troca.estado, 'aceito');
+});
+
+test('estado: a decisão aceita avisa as telas uma vez, já guardada', async () => {
+  // Controle negativo: guardar a decisão sem avisar deixa a tela mostrando o pedido pendente.
+  const github = criarGitHubFalso();
+  const [, bruno] = await escalaLigada(github, escalaDeTres(), 2);
+  const guardadoAoAvisar = [];
+  bruno.addEventListener('mudou', ({ detail }) => {
+    guardadoAoAvisar.push([detail, bruno.armazem.valores.get('documento')?.pedidos.troca.estado]);
+  });
+  assert.deepEqual(await bruno.decidir(aceitarTroca('bruno')), { feito: true, motivo: null });
+  assert.deepEqual(guardadoAoAvisar, [['edicao', 'aceito']]);
+});
+
+// --- O limite de tempo das chamadas ao GitHub ---
+
+test('estado: com o GitHub mudo, a decisão desiste no limite de tempo com sem-rede, e a seguinte roda', { timeout: 10_000 }, async () => {
+  // O fetch nunca responde nem obedece ao aborto, como uma conexão que não cai nem anda.
+  // Controle negativo: sem limite de tempo, a primeira decisão fica no ar para sempre, e toda
+  // decisão seguinte espera atrás dela.
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  let mudo = false;
+  const fetch = (url, opcoes) => (mudo ? new Promise(() => {}) : github.fetch(url, opcoes));
+  const bruno = await entraNaEscala(github, ana, { fetch, tempoLimite: 50 });
+  const antes = retrato(bruno);
+  const avisos = avisosDe(bruno);
+
+  mudo = true;
+  assert.deepEqual(await bruno.decidir(aceitarTroca('bruno')), { feito: false, motivo: 'sem-rede' });
+  assert.deepEqual(retrato(bruno), antes, 'nada muda neste aparelho');
+  assert.deepEqual(avisos, []);
+
+  mudo = false;
+  assert.deepEqual(await bruno.decidir(aceitarTroca('bruno')), { feito: true, motivo: null }, 'a fila não ficou presa');
+  assert.equal((await remoto(github, bruno)).pedidos.troca.estado, 'aceito');
 });

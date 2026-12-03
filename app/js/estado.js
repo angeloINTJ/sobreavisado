@@ -9,6 +9,17 @@
  *   sincronia  {sha, pendente, ultimaEm, erro}: como foi a última rodada
  *   aparelho   {id, eu}: o id que vai no carimbo e quem usa este aparelho
  *
+ * A FILA DAS MUDANÇAS LOCAIS
+ * --------------------------
+ * Toda mudança no documento, na conexão ou na sincronia passa por uma fila,
+ * uma por vez, na ordem em que chegou: editar, decidir sem GitHub, guardar o
+ * resultado ou o erro de uma rodada, entrar numa escala, trocar o token e
+ * sair. (`carregar` só lê o armazém, ao abrir o app, antes de todas.) Cada
+ * uma lê a cópia local, grava no armazém e só então troca a cópia; sem a
+ * fila, duas que se cruzassem partiriam da mesma cópia, e a que terminasse
+ * por último apagaria a outra. A rede fica fora da fila: uma edição não
+ * espera a sincronia, e uma mudança na fila nunca espera uma rodada.
+ *
  * EDITAR
  * ------
  * Toda edição é uma função do domínio que recebe o documento e o carimbo e
@@ -18,31 +29,41 @@
  *
  * DECIDIR
  * -------
- * A escala aceita (`dias`) só muda numa rodada que termina num PUT aceito
- * pelo `sha`: o 409 do GitHub para um `sha` velho é o compare-and-swap
- * (dados/sincronia.js). Uma decisão (aceitar ou recusar um pedido, aceitar ou
- * descartar uma proposta, ficar com um dia, tirar do revezamento) é um passo
- * dessa rodada. Depois de mesclar, e de novo em cada tentativa, ela efetiva o
- * que já estava pronto, aplica a transformação ao documento recém-lido, com
- * o carimbo tirado dele, e efetiva o que a transformação deixou pronto: o
- * último aceite de uma proposta a faz valer na mesma rodada. Só depois do PUT
- * aceito a decisão é guardada e as telas são avisadas. Recusada pela
- * transformação, sem rede ou com o conflito esgotado, nada muda (nem o
- * documento, nem o armazém, nem as telas), e o motivo diz por quê. Sem GitHub
- * ligado não há com quem disputar: a decisão vale no próprio aparelho.
+ * Uma decisão (aceitar ou recusar um pedido, aceitar ou descartar uma
+ * proposta, ficar com um dia, tirar do revezamento) muda a escala aceita
+ * (`dias`) numa rodada que termina num PUT aceito pelo `sha`: o 409 do GitHub
+ * para um `sha` velho é o compare-and-swap (dados/sincronia.js). Depois de
+ * mesclar, e de novo em cada tentativa, ela efetiva o que já estava pronto,
+ * aplica a transformação ao documento recém-lido, com o carimbo tirado dele,
+ * e efetiva o que a transformação deixou pronto: o último aceite de uma
+ * proposta a faz valer na mesma rodada. Só depois do PUT aceito a decisão é
+ * guardada e as telas são avisadas. Recusada pela transformação, sem rede ou
+ * com o conflito esgotado, nada muda neste aparelho (nem o documento, nem o
+ * armazém, nem as telas), e o motivo diz por quê. Sem GitHub ligado não há
+ * com quem disputar: a decisão vale no próprio aparelho, na fila, como uma
+ * edição.
+ *
+ * Hoje `dias` ainda muda também por `editar`: as telas atribuem, trocam e
+ * passam dias, e o modelo os preenche, por edições comuns, que sobem pela
+ * mesclagem e não pelo compare-and-swap. Só quando elas passarem a pedir e a
+ * decidir, e `editar` recusar mudar `dias`, a decisão será o único caminho.
  *
  * SINCRONIZAR
  * -----------
  * Uma rodada por vez, comum ou de uma decisão; a decisão espera a que estiver
  * no ar. Toda rodada efetiva as propostas prontas depois de mesclar. Uma
  * edição feita enquanto a rodada está no ar não se perde: o resultado da
- * rodada é mesclado com a cópia do momento (a mesclagem é idempotente, então
- * mesclar o que já estava lá não muda nada), e uma nova rodada é agendada
- * para subir a edição.
+ * rodada é mesclado, na fila, com a cópia do momento (a mesclagem é
+ * idempotente, então mesclar o que já estava lá não muda nada), e outra
+ * rodada sai logo depois desta para subir a edição. Se a conexão mudou
+ * enquanto a rodada estava no ar (outro convite, "Sair"), o resultado e o
+ * erro dela são de outra escala, e nada deles é guardado.
  *
  * Erros não derrubam nada: a cópia local continua valendo, o erro de uma
  * rodada comum fica em `sincronia.erro` para a tela explicar, e o de uma
- * decisão volta como o motivo dela.
+ * decisão volta como o motivo dela. Cada chamada ao GitHub tem um limite de
+ * tempo (dados/github.js): a rodada que o estoura termina como sem rede, e a
+ * fila das decisões segue.
  */
 import { ErroDeCifra, cifrar, gerarChave } from './dados/cripto.js';
 import { API_DO_GITHUB, ErroDoGitHub, criarClienteGitHub } from './dados/github.js';
@@ -96,13 +117,15 @@ export class Estado extends EventTarget {
    * @param {string} [opcoes.api] a raiz da API do GitHub (o teste usa uma falsa)
    * @param {typeof fetch} [opcoes.fetch] para os testes
    * @param {() => Date} [opcoes.relogio] para os testes
+   * @param {number} [opcoes.tempoLimite] o limite de cada chamada ao GitHub, em ms (dados/github.js); para os testes
    */
-  constructor({ armazem, api = API_DO_GITHUB, fetch: buscar, relogio = () => new Date() }) {
+  constructor({ armazem, api = API_DO_GITHUB, fetch: buscar, relogio = () => new Date(), tempoLimite }) {
     super();
     this.armazem = armazem;
     this.api = api;
     this.buscar = buscar;
     this.relogio = relogio;
+    this.tempoLimite = tempoLimite;
     this.documento = documentoVazio();
     this.conexao = null;
     this.sincronia = { ...SINCRONIA_INICIAL };
@@ -112,6 +135,8 @@ export class Estado extends EventTarget {
     /** Uma rodada comum foi pedida com outra no ar: ela roda logo depois. */
     this.outraRodada = false;
     this.temporizador = null;
+    /** A fila das mudanças locais (veja o topo): a vez da última que entrou, que nunca falha. */
+    this.fila = Promise.resolve();
   }
 
   /** Lê o que está guardado. Um documento guardado por versão antiga passa pela normalização. */
@@ -177,25 +202,44 @@ export class Estado extends EventTarget {
     return this.conexao !== null;
   }
 
+  /**
+   * Põe uma mudança local na fila (veja o topo): ela começa quando a anterior
+   * terminar, e a fila segue mesmo que ela falhe. Uma mudança nunca espera
+   * uma rodada aqui dentro: a rodada guarda o resultado pela fila, e as duas
+   * se esperariam para sempre.
+   * @template T
+   * @param {() => Promise<T>} mudanca
+   * @returns {Promise<T>} o resultado da mudança
+   */
+  naFila(mudanca) {
+    const vez = this.fila.then(mudanca);
+    this.fila = vez.then(() => {}, () => {});
+    return vez;
+  }
+
+  /** Grava a sincronia da memória; só dentro de uma mudança na fila. */
   async guardarSincronia() {
     const { sha, pendente, ultimaEm, erro } = this.sincronia;
     await this.armazem.gravar('sincronia', { sha, pendente, ultimaEm, erro });
   }
 
   /**
-   * Aplica uma edição do domínio, guarda e agenda a sincronia.
+   * Aplica uma edição do domínio, na fila, guarda e agenda a sincronia.
    * @param {(documento: object, carimbo: {t: number, por: string}) => object} transformar
+   * @returns {Promise<void>}
    */
-  async editar(transformar) {
-    const novo = transformar(this.documento, this.carimbo());
-    await this.armazem.gravar('documento', novo);
-    this.documento = novo;
-    if (this.ligada) {
-      this.sincronia.pendente = true;
-      await this.guardarSincronia();
-      this.agendarSincronia(ESPERA_DEPOIS_DE_EDITAR);
-    }
-    this.avisar('edicao');
+  editar(transformar) {
+    return this.naFila(async () => {
+      const novo = transformar(this.documento, this.carimbo());
+      await this.armazem.gravar('documento', novo);
+      this.documento = novo;
+      if (this.ligada) {
+        this.sincronia.pendente = true;
+        await this.guardarSincronia();
+        this.agendarSincronia(ESPERA_DEPOIS_DE_EDITAR);
+      }
+      this.avisar('edicao');
+    });
   }
 
   /**
@@ -203,37 +247,49 @@ export class Estado extends EventTarget {
    * a rodada no ar e faz uma rodada própria em que, a cada tentativa, a
    * transformação é aplicada ao documento recém-mesclado, entre duas
    * efetivações das propostas prontas. Só guarda e avisa as telas depois do
-   * PUT aceito. Sem GitHub ligado, aplica no aparelho e guarda.
+   * PUT aceito. Sem GitHub ligado, aplica no aparelho e guarda, na fila das
+   * mudanças locais.
    *
-   * Com `feito` false nada mudou, e o motivo é: o da transformação;
-   * 'sem-rede'; 'conflito' (o 409 em toda tentativa); o tipo de outro erro do
+   * Com `feito` false nada mudou NESTE aparelho, e o motivo é: o da
+   * transformação; 'sem-rede' (inclusive quando uma chamada passou do limite
+   * de tempo); 'conflito' (o 409 em toda tentativa); o tipo de outro erro do
    * GitHub ('token', 'permissao', 'limite', 'nao-encontrado', 'inesperado'),
    * como em `sincronia.erro`; ou 'ErroDeCifra' e 'ErroDeFormato', as paradas
-   * da sincronia. Outro erro é defeito, e sobe.
+   * da sincronia, em que nada é gravado nem a transformação roda. Outro erro
+   * é defeito, e sobe.
+   *
+   * 'sem-rede' não garante que o GitHub não tenha a decisão: se o PUT foi
+   * aceito e só a resposta se perdeu, ela já vale lá, e a próxima sincronia
+   * a traz para cá. Decidir de novo responde então o motivo do domínio (o
+   * pedido "já foi aceito", por exemplo).
    * @param {(documento: object, carimbo: {t: number, por: string}, agora: Date) => {documento: object, motivo?: string|null}} transformar
    *   uma decisão do domínio; sem motivo (null ou ausente), a decisão vale
    * @returns {Promise<{feito: boolean, motivo: string|null}>}
    */
   async decidir(transformar) {
     while (this.rodada) await this.rodada;
-    // Daqui até pôr a decisão no ar não há espera: outra decisão que acorde
-    // junto encontra esta no ar e a espera, com ou sem GitHub ligado.
-    return this.noAr(this.ligada ? this.rodarDecisao(transformar) : this.decidirNoAparelho(transformar));
+    // Com GitHub, daqui até pôr a decisão no ar não há espera: outra decisão
+    // que acorde junto encontra esta no ar e a espera. Sem GitHub, a decisão
+    // é uma mudança local, e a fila põe uma depois da outra, e depois das
+    // edições que chegaram antes.
+    return this.ligada ? this.noAr(this.rodarDecisao(transformar)) : this.decidirNoAparelho(transformar);
   }
 
-  /** A decisão numa escala que não está ligada ao GitHub: vale no próprio aparelho. */
-  async decidirNoAparelho(transformar) {
-    let documento;
-    try {
-      documento = this.aplicarDecisao(this.documento, transformar);
-    } catch (erro) {
-      if (erro instanceof Recusa) return { feito: false, motivo: erro.motivo };
-      throw erro;
-    }
-    await this.armazem.gravar('documento', documento);
-    this.documento = documento;
-    this.avisar('edicao');
-    return { feito: true, motivo: null };
+  /** A decisão numa escala que não está ligada ao GitHub: vale no próprio aparelho, na fila das mudanças locais. */
+  decidirNoAparelho(transformar) {
+    return this.naFila(async () => {
+      let documento;
+      try {
+        documento = this.aplicarDecisao(this.documento, transformar);
+      } catch (erro) {
+        if (erro instanceof Recusa) return { feito: false, motivo: erro.motivo };
+        throw erro;
+      }
+      await this.armazem.gravar('documento', documento);
+      this.documento = documento;
+      this.avisar('edicao');
+      return { feito: true, motivo: null };
+    });
   }
 
   /** A rodada de uma decisão: só guarda e avisa depois do PUT aceito. */
@@ -255,10 +311,7 @@ export class Estado extends EventTarget {
     }
     // Se a conexão mudou no meio (outro convite, "Sair"), a decisão ficou na
     // escala de antes, e a cópia local já é de outra: não há o que guardar.
-    if (this.conexao === conexao) {
-      await this.guardarRodada(enviado, resultado);
-      this.avisar('edicao');
-    }
+    if (await this.guardarRodada(conexao, enviado, resultado)) this.avisar('edicao');
     return { feito: true, motivo: null };
   }
 
@@ -280,7 +333,7 @@ export class Estado extends EventTarget {
 
   /** O cliente do GitHub para uma conexão. */
   cliente(conexao = this.conexao) {
-    return criarClienteGitHub(conexao, { api: this.api, ...(this.buscar ? { fetch: this.buscar } : {}) });
+    return criarClienteGitHub(conexao, { api: this.api, tempoLimite: this.tempoLimite, ...(this.buscar ? { fetch: this.buscar } : {}) });
   }
 
   /**
@@ -320,19 +373,30 @@ export class Estado extends EventTarget {
   }
 
   /**
-   * Guarda o resultado de uma rodada. Uma edição feita enquanto ela estava no
-   * ar entra por mesclagem e fica pendente, com outra rodada pedida.
+   * Guarda o resultado de uma rodada, na fila das mudanças locais. Se a
+   * conexão mudou desde que a rodada saiu (outro convite, "Sair"), o
+   * resultado é de outra escala, e nada é guardado; quem troca a conexão
+   * também passa pela fila, então ela não muda do começo ao fim desta
+   * mudança. Uma edição feita enquanto a rodada estava no ar entra por
+   * mesclagem e fica pendente, e outra rodada sai logo depois desta, sem
+   * esperar a pausa das edições: a edição já esperou a rodada inteira.
+   * @param {object} conexao a conexão com que a rodada saiu
    * @param {object} enviado a cópia local que a rodada levou
    * @param {{documento: object, sha: string}} resultado o de sincronizar
+   * @returns {Promise<boolean>} se guardou
    */
-  async guardarRodada(enviado, resultado) {
-    const editouNoMeio = this.documento !== enviado;
-    const documento = editouNoMeio ? mesclar(normalizarDocumento(this.documento), resultado.documento) : resultado.documento;
-    await this.armazem.gravar('documento', documento);
-    this.documento = documento;
-    this.sincronia = { sha: resultado.sha, pendente: editouNoMeio, ultimaEm: this.relogio().toISOString(), erro: null };
-    await this.guardarSincronia();
-    if (editouNoMeio) this.outraRodada = true;
+  guardarRodada(conexao, enviado, resultado) {
+    return this.naFila(async () => {
+      if (this.conexao !== conexao) return false;
+      const editouNoMeio = this.documento !== enviado;
+      const documento = editouNoMeio ? mesclar(normalizarDocumento(this.documento), resultado.documento) : resultado.documento;
+      await this.armazem.gravar('documento', documento);
+      this.documento = documento;
+      this.sincronia = { sha: resultado.sha, pendente: editouNoMeio, ultimaEm: this.relogio().toISOString(), erro: null };
+      await this.guardarSincronia();
+      if (editouNoMeio) this.outraRodada = true;
+      return true;
+    });
   }
 
   /** O trabalho de uma rodada comum, que também efetiva as propostas prontas. */
@@ -347,15 +411,15 @@ export class Estado extends EventTarget {
         chave: deBase64Url(conexao.chave),
         aposMesclar: (mesclado) => this.efetivar(mesclado, this.relogio()),
       });
-      // Se a conexão mudou no meio (outro convite, "Sair"), o resultado é de outra escala.
-      if (this.conexao !== conexao) return;
-      await this.guardarRodada(enviado, resultado);
-      this.avisar(resultado.recebido ? 'recebido' : 'sincronizado');
+      if (await this.guardarRodada(conexao, enviado, resultado)) this.avisar(resultado.recebido ? 'recebido' : 'sincronizado');
     } catch (erro) {
-      if (this.conexao !== conexao) return;
-      this.sincronia = { ...this.sincronia, erro: { tipo: erro?.tipo ?? erro?.name ?? 'inesperado', mensagem: erro?.message ?? String(erro) } };
-      await this.guardarSincronia();
-      this.avisar('erro');
+      await this.naFila(async () => {
+        // O erro de uma escala que este aparelho deixou no meio da rodada não é guardado.
+        if (this.conexao !== conexao) return;
+        this.sincronia = { ...this.sincronia, erro: { tipo: erro?.tipo ?? erro?.name ?? 'inesperado', mensagem: erro?.message ?? String(erro) } };
+        await this.guardarSincronia();
+        this.avisar('erro');
+      });
     }
   }
 
@@ -395,16 +459,18 @@ export class Estado extends EventTarget {
     await this.adotar({ ...convite }, resultado);
   }
 
-  /** Guarda a conexão e o resultado da primeira rodada com ela. */
-  async adotar(conexao, resultado) {
-    clearTimeout(this.temporizador);
-    await this.armazem.gravar('conexao', conexao);
-    await this.armazem.gravar('documento', resultado.documento);
-    this.conexao = conexao;
-    this.documento = resultado.documento;
-    this.sincronia = { sha: resultado.sha, pendente: false, ultimaEm: this.relogio().toISOString(), erro: null };
-    await this.guardarSincronia();
-    this.avisar('conexao');
+  /** Guarda a conexão e o resultado da primeira rodada com ela, na fila das mudanças locais. */
+  adotar(conexao, resultado) {
+    return this.naFila(async () => {
+      clearTimeout(this.temporizador);
+      await this.armazem.gravar('conexao', conexao);
+      await this.armazem.gravar('documento', resultado.documento);
+      this.conexao = conexao;
+      this.documento = resultado.documento;
+      this.sincronia = { sha: resultado.sha, pendente: false, ultimaEm: this.relogio().toISOString(), erro: null };
+      await this.guardarSincronia();
+      this.avisar('conexao');
+    });
   }
 
   /**
@@ -430,21 +496,29 @@ export class Estado extends EventTarget {
   async trocarToken(token) {
     const conexao = { ...this.conexao, token };
     await this.cliente(conexao).conferir();
-    await this.armazem.gravar('conexao', conexao);
-    this.conexao = conexao;
-    this.sincronia = { ...this.sincronia, erro: null };
-    await this.guardarSincronia();
-    this.avisar('conexao');
+    await this.naFila(async () => {
+      await this.armazem.gravar('conexao', conexao);
+      this.conexao = conexao;
+      this.sincronia = { ...this.sincronia, erro: null };
+      await this.guardarSincronia();
+      this.avisar('conexao');
+    });
     await this.sincronizarAgora();
   }
 
-  /** Desliga este aparelho da escala e apaga a cópia local. */
-  async sair() {
-    clearTimeout(this.temporizador);
-    await Promise.all(['conexao', 'documento', 'sincronia'].map((chave) => this.armazem.apagar(chave)));
-    this.conexao = null;
-    this.documento = documentoVazio();
-    this.sincronia = { ...SINCRONIA_INICIAL };
-    this.avisar('conexao');
+  /**
+   * Desliga este aparelho da escala e apaga a cópia local, na fila das
+   * mudanças locais: o resultado de uma rodada que já estava sendo guardado
+   * termina antes, e o de uma que ainda está no ar encontra a conexão trocada.
+   */
+  sair() {
+    return this.naFila(async () => {
+      clearTimeout(this.temporizador);
+      await Promise.all(['conexao', 'documento', 'sincronia'].map((chave) => this.armazem.apagar(chave)));
+      this.conexao = null;
+      this.documento = documentoVazio();
+      this.sincronia = { ...SINCRONIA_INICIAL };
+      this.avisar('conexao');
+    });
   }
 }
