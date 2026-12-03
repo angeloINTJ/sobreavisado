@@ -11,6 +11,10 @@
  * Dia sem registro é dia sem ninguém, e "ninguém" também forma bloco: a
  * pergunta "até quando" vale para ele do mesmo jeito.
  *
+ * Um dia acaba na passagem do dia seguinte (fimDoDia), e não à meia-noite:
+ * diaEncerrado pergunta se esse instante já chegou. Só o app pergunta isso; o
+ * widget não, e por isso não há vetor nem Java para ele.
+ *
  * BLOCO E LIMITE
  * --------------
  * Um bloco é a sequência de dias seguidos com a mesma pessoa. As procuras
@@ -46,6 +50,29 @@ export function pessoaDoDia(documento, chave) {
 export function diaDePlantao(agora, horaPassagem) {
   const hoje = chaveDe(agora);
   return agora < instante(hoje, horaPassagem) ? somarDias(hoje, -1) : hoje;
+}
+
+/**
+ * O instante em que o dia de sobreaviso acaba: a passagem do dia seguinte.
+ * @param {string} dia a chave do dia
+ * @param {string} horaPassagem "HH:MM"
+ * @returns {Date}
+ */
+export function fimDoDia(dia, horaPassagem) {
+  return instante(somarDias(dia, 1), horaPassagem);
+}
+
+/**
+ * Diz se o dia de sobreaviso já acabou. Conta o dia de plantão, e não o do
+ * calendário: com a passagem às 08:00, o dia 3 só se encerra às 08:00 do dia 4,
+ * e às 03:00 do dia 4 quem responde ainda é o escalado do dia 3.
+ * @param {string} dia a chave do dia
+ * @param {Date} agora
+ * @param {string} horaPassagem "HH:MM"
+ * @returns {boolean}
+ */
+export function diaEncerrado(dia, agora, horaPassagem) {
+  return agora >= fimDoDia(dia, horaPassagem);
 }
 
 /**

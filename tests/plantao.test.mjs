@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  contagemDoMes, diaDePlantao, mes, pessoaDoDia, plantaoAgora, proximosPlantoes, semana,
+  contagemDoMes, diaDePlantao, diaEncerrado, fimDoDia, mes, pessoaDoDia, plantaoAgora, proximosPlantoes, semana,
 } from '../app/js/dominio/plantao.js';
 
 const dia = (p) => ({ p, t: 1, por: 'teste' });
@@ -163,4 +163,34 @@ test('plantão: nenhuma função altera o documento recebido', () => {
   contagemDoMes(DOC, 2026, 12);
   proximosPlantoes(DOC, 'ana', '2026-12-01');
   assert.deepEqual(DOC, antes);
+});
+
+test('plantão: fimDoDia é a passagem do dia seguinte, na hora da passagem', () => {
+  assert.equal(fimDoDia('2026-12-03', '08:00').getTime(), new Date(2026, 11, 4, 8, 0).getTime());
+  assert.equal(fimDoDia('2026-12-03', '00:00').getTime(), new Date(2026, 11, 4, 0, 0).getTime());
+  assert.equal(fimDoDia('2027-02-28', '07:30').getTime(), new Date(2027, 2, 1, 7, 30).getTime(), 'atravessa o mês');
+  assert.equal(fimDoDia('2026-12-31', '08:00').getTime(), new Date(2027, 0, 1, 8, 0).getTime(), 'atravessa o ano');
+});
+
+test('plantão: diaEncerrado muda no instante exato da passagem, com a passagem às 08:00', () => {
+  // O dia 03 vai de 03/12 às 08:00 até 04/12 às 08:00.
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 7, 59, 59, 999), '08:00'), false, '1 ms antes do fim');
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 8, 0, 0, 0), '08:00'), true, 'no instante do fim');
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 8, 0, 0, 1), '08:00'), true, '1 ms depois do fim');
+});
+
+test('plantão: diaEncerrado muda no instante exato da passagem, com a passagem às 00:00', () => {
+  // O dia 03 vai de 03/12 às 00:00 até 04/12 às 00:00.
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 3, 23, 59, 59, 999), '00:00'), false, '1 ms antes do fim');
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 0, 0, 0, 0), '00:00'), true, 'no instante do fim');
+});
+
+test('plantão: diaEncerrado conta o dia de plantão, não o dia do calendário', () => {
+  // Às 03:00 de 04/12 o calendário já está no dia 4, mas com a passagem às 08:00 quem responde ainda é o do dia 3.
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 3, 0), '08:00'), false);
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 3, 20, 0), '08:00'), false, 'o dia em curso');
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 2, 12, 0), '08:00'), false, 'um dia que ainda vem');
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 20, 12, 0), '08:00'), true, 'um dia bem passado');
+  // O mesmo instante com outra hora de passagem dá outra resposta: a hora entra na conta.
+  assert.equal(diaEncerrado('2026-12-03', new Date(2026, 11, 4, 3, 0), '00:00'), true);
 });

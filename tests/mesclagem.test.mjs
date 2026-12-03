@@ -232,3 +232,35 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   assert.deepEqual([...estadosVistos].sort(), [...ESTADOS_DO_PEDIDO].sort(), 'o sorteio cobre os quatro estados de pedido');
   assert.ok(conflitosDeEstado > 0, 'o sorteio põe o mesmo pedido em estados diferentes');
 });
+
+/** Nomes que Object.prototype tem e que servem de chave num literal (`__proto__`, num literal, trocaria o protótipo). */
+const NOMES_HERDADOS = ['constructor', 'toString', 'hasOwnProperty', 'valueOf'];
+
+test('mesclagem: uma chave com nome herdado de Object.prototype, só de um lado, não lança e a mescla segue comutativa', () => {
+  // Sem Object.hasOwn, o lado que não tem a chave devolve a função herdada, e o structuredClone dela lança
+  // DataCloneError; no outro sentido a mescla não lança, e a ordem das cópias passaria a mudar o resultado.
+  const ausencia = { pessoa: 'ana', inicio: '2026-12-01', fim: '2026-12-02', tipo: 'ferias', removida: false, t: 5, por: 'a' };
+  for (const nome of NOMES_HERDADOS) {
+    const comChave = doc({
+      pessoas: { [nome]: pessoa('Intruso', 5, 'a') },
+      pedidos: { [nome]: pedido('pendente', 5, 'a') },
+      ausencias: { [nome]: ausencia },
+    });
+    const ida = mesclar(doc(), comChave);
+    const volta = mesclar(comChave, doc());
+    assert.deepEqual(ida, volta, `${nome}: comutativa`);
+    for (const mapa of ['pessoas', 'pedidos', 'ausencias']) {
+      assert.equal(Object.hasOwn(ida[mapa], nome), true, `${nome} em ${mapa}: a chave de um lado só fica`);
+      assert.deepEqual(ida[mapa][nome], comChave[mapa][nome], `${nome} em ${mapa}: com o registro como estava`);
+    }
+  }
+});
+
+test('mesclagem: um estado de pedido com nome herdado de Object.prototype não tem posto, e vale o carimbo', () => {
+  // Sem Object.hasOwn, o posto de "toString" seria a função herdada, e quem decidiria seria a ordem do texto das
+  // funções, não a do carimbo.
+  const velho = pedido('toString', 1, 'a');
+  const novo = pedido('constructor', 9, 'a');
+  assert.equal(venceNoPedido(novo, velho), true);
+  assert.equal(venceNoPedido(velho, novo), false);
+});

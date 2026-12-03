@@ -68,6 +68,7 @@ export const LIMITE_DO_NOME = 40;
 /** Tamanho máximo da foto em data: (texto). Uma foto de 256 px em JPEG fica bem abaixo. */
 export const LIMITE_DA_FOTO = 200_000;
 
+/** O formato de um id de pessoa, de pedido ou de ausência. Quem decide se um texto é um id é `ehId`. */
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const FOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 const MES = /^\d{4}-\d{2}$/;
@@ -81,7 +82,8 @@ const CHAVE_DO_ACEITE = /^([^/]*)\/([^/]*)$/;
  */
 const ESTADOS_DO_PEDIDO = new Set(['pendente', 'aceito', 'recusado', 'cancelado']);
 const ESTADOS_DA_PROPOSTA = new Set(['pendente', 'efetiva', 'descartada']);
-const TIPOS_DE_AUSENCIA = new Set(['ferias', 'indisponivel']);
+/** Os tipos de uma ausência. ausencias.js confere o tipo contra esta lista ao gravar. */
+export const TIPOS_DE_AUSENCIA = new Set(['ferias', 'indisponivel']);
 
 /** O erro de um documento gravado por uma versão mais nova do app. */
 export class ErroDeFormato extends Error {
@@ -136,7 +138,7 @@ function normalizarPessoa(bruto) {
 
 function normalizarDia(bruto) {
   if (!ehObjeto(bruto)) return null;
-  if (bruto.p !== null && !(typeof bruto.p === 'string' && ID.test(bruto.p))) return null;
+  if (bruto.p !== null && !ehId(bruto.p)) return null;
   return { p: bruto.p, ...carimboDe(bruto) };
 }
 
@@ -147,15 +149,22 @@ function normalizarAjustes(bruto) {
 
 function normalizarModelo(bruto) {
   if (!ehObjeto(bruto) || !Array.isArray(bruto.semana) || bruto.semana.length !== 7) return null;
-  if (!bruto.semana.every((id) => id === null || (typeof id === 'string' && ID.test(id)))) return null;
+  if (!bruto.semana.every((id) => id === null || ehId(id))) return null;
   if (typeof bruto.girar !== 'boolean' || !ehChave(bruto.ancora)) return null;
   return { semana: [...bruto.semana], girar: bruto.girar, ancora: bruto.ancora, ...carimboDe(bruto) };
 }
 
-/** Diz se um valor é um id (de pessoa, pedido ou ausência). */
+/**
+ * Diz se um valor é um id (de pessoa, pedido ou ausência): o formato de ID e
+ * um nome que Object.prototype não tem. Os que ele tem (`__proto__`,
+ * `constructor`, `toString`, `hasOwnProperty`...) casam com o formato e são
+ * recusados, porque o id é chave de mapa: `mapa["__proto__"] = registro` troca
+ * o protótipo do mapa em vez de criar a chave, e `mapa["constructor"]`, sem
+ * ninguém ter gravado essa chave, devolve a função que todo objeto herda.
+ */
 function ehId(valor) {
   // O typeof vem antes porque ID.test converte o valor em texto: undefined viraria "undefined", que passa.
-  return typeof valor === 'string' && ID.test(valor);
+  return typeof valor === 'string' && ID.test(valor) && !(valor in Object.prototype);
 }
 
 /** Diz se um valor é a chave de um mês que existe ("AAAA-MM"). */
@@ -177,8 +186,12 @@ function diasDoMes(mes) {
  * registro na mesclagem.
  */
 function listaDeDias(bruto) {
-  if (!Array.isArray(bruto) || !bruto.every((dia) => ehChave(dia))) return null;
-  return [...new Set(bruto)].sort();
+  if (!Array.isArray(bruto)) return null;
+  // Array.from lê o buraco de uma lista esparsa como undefined, e o every o visita; sem ele o every pula o
+  // buraco, a lista passa, e o undefined sai junto com os dias.
+  const dias = Array.from(bruto);
+  if (!dias.every((dia) => ehChave(dia))) return null;
+  return [...new Set(dias)].sort();
 }
 
 /**
@@ -200,7 +213,7 @@ function mapaDoMes(bruto, mes) {
  * `recebe` (numa troca, um e um; ao passar dias, `recebe` fica vazio).
  */
 function normalizarPedido(id, bruto) {
-  if (!ID.test(id) || !ehObjeto(bruto)) return null;
+  if (!ehId(id) || !ehObjeto(bruto)) return null;
   const { de, para, estado } = bruto;
   if (!ehId(de) || !ehId(para) || de === para) return null;
   const entrega = listaDeDias(bruto.entrega);
@@ -233,7 +246,7 @@ function normalizarProposta(mes, bruto) {
  */
 function normalizarAceite(chave, bruto) {
   const partes = CHAVE_DO_ACEITE.exec(chave);
-  if (!partes || !ehMes(partes[1]) || !ID.test(partes[2]) || !ehObjeto(bruto)) return null;
+  if (!partes || !ehMes(partes[1]) || !ehId(partes[2]) || !ehObjeto(bruto)) return null;
   const dias = listaDeDias(bruto.dias);
   if (!dias || !dias.every((dia) => dia.startsWith(`${partes[1]}-`))) return null;
   return { dias, ...carimboDe(bruto) };
@@ -245,7 +258,7 @@ function normalizarAceite(chave, bruto) {
  * trazer de volta de uma cópia velha.
  */
 function normalizarAusencia(id, bruto) {
-  if (!ID.test(id) || !ehObjeto(bruto)) return null;
+  if (!ehId(id) || !ehObjeto(bruto)) return null;
   const { pessoa, inicio, fim, tipo, removida } = bruto;
   if (!ehId(pessoa) || !ehChave(inicio) || !ehChave(fim)) return null;
   // Os dois extremos contam: de um dia a ele mesmo é um dia.
@@ -280,7 +293,7 @@ export function normalizarDocumento(bruto) {
   const documento = documentoVazio();
   if (ehObjeto(bruto.pessoas)) {
     for (const [id, valor] of Object.entries(bruto.pessoas)) {
-      const pessoa = ID.test(id) ? normalizarPessoa(valor) : null;
+      const pessoa = ehId(id) ? normalizarPessoa(valor) : null;
       if (pessoa) documento.pessoas[id] = pessoa;
     }
   }
