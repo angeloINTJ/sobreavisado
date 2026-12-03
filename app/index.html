@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<!-- Tudo o que o app carrega vem da própria origem. A única conexão de fora é a
+     API do GitHub, onde fica a escala cifrada (docs/PLANO.md §5). Fotos são data:
+     (vêm cifradas da escala). Sem script nem estilo inline: o tema antes da
+     primeira pintura é um arquivo (tema.js). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<meta name="referrer" content="no-referrer" />
+<title>Sobreavisado</title>
+<meta name="description" content="Quem está com o celular do sobreaviso agora, a semana e o mês, com a foto de cada um." />
+<!-- O valor é só o da primeira pintura; js/ui/preferencias.js o troca pelo token --fundo do tema em vigor. -->
+<meta name="theme-color" content="#f6f6f4" />
+<script src="tema.js"></script>
+<link rel="icon" href="icones/icone-192.png" type="image/png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icones/icone-192.png" />
+<link rel="stylesheet" href="assets/angulo.css" />
+<link rel="stylesheet" href="css/app.css" />
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<div id="app">
+  <p class="carregando">Abrindo a escala…</p>
+  <noscript><p class="falha">O Sobreavisado precisa de JavaScript para mostrar a escala. Ative o JavaScript e recarregue a página.</p></noscript>
+</div>
+<div id="avisos" class="avisos" aria-live="polite"></div>
+</body>
+</html>

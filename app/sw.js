@@ -1,0 +1,60 @@
+/* sw.js — guarda o Sobreavisado no aparelho, para ele abrir sem rede.
+ *
+ * Quem está de sobreaviso precisa da escala na hora, inclusive num lugar sem
+ * sinal. Por isso a resposta vem SEMPRE da cópia guardada, sem esperar a rede
+ * (uma rede fraca que não responde é pior que rede nenhuma), e a rede só é
+ * consultada na instalação de uma versão nova.
+ *
+ * Uma versão é o conjunto inteiro de arquivos: todos entram juntos num cache
+ * com o nome da versão, ou nenhum entra. Assim um app.js novo nunca encontra
+ * um módulo velho. A versão nova é baixada em segundo plano e assume na
+ * próxima abertura do app, ou antes, pelo botão "Atualizar agora".
+ *
+ * VERSAO e ARQUIVOS são CARIMBADOS por tools/carimbar_sw.mjs, que lê a pasta
+ * app/: não edite o bloco entre as marcas.
+ *
+ * A escala não passa por aqui: ela fica no IndexedDB e sincroniza com a API
+ * do GitHub, que é de outra origem e não é interceptada. O APK do widget
+ * (widget/) fica fora do cache: é baixado uma vez, por quem quer. */
+
+/* carimbo:inicio */
+/* carimbo:fim */
+
+const CACHE = `sobreavisado-${VERSAO}`;
+
+self.addEventListener("install", (evento) => {
+  // cache: "no-cache" faz o navegador revalidar com o servidor em vez de
+  // confiar no cache HTTP: a versão nova não pode ser montada com um arquivo
+  // velho que ainda não expirou.
+  evento.waitUntil(caches.open(CACHE)
+    .then((cache) => cache.addAll(ARQUIVOS.map((url) => new Request(url, { cache: "no-cache" })))));
+});
+
+self.addEventListener("activate", (evento) => {
+  evento.waitUntil(caches.keys()
+    .then((nomes) => Promise.all(nomes
+      .filter((nome) => nome.startsWith("sobreavisado-") && nome !== CACHE)
+      .map((nome) => caches.delete(nome))))
+    .then(() => self.clients.claim()));
+});
+
+// O que a página pede (js/ui/atualizacao.js): que a versão à espera assuma
+// já, ou qual é a versão deste service worker.
+self.addEventListener("message", (evento) => {
+  if (evento.data === "assumir") self.skipWaiting();
+  if (evento.data === "versao") evento.ports[0]?.postMessage(VERSAO);
+});
+
+self.addEventListener("fetch", (evento) => {
+  const pedido = evento.request;
+  if (pedido.method !== "GET" || new URL(pedido.url).origin !== self.location.origin) return;
+
+  evento.respondWith(caches.open(CACHE).then(async (cache) => {
+    // Uma navegação (abrir o app, recarregar) é sempre o index.html.
+    const guardado = pedido.mode === "navigate"
+      ? await cache.match("index.html")
+      : await cache.match(pedido, { ignoreSearch: true });
+    // Fora do cache só fica o que não é do app; aí a rede responde, se houver.
+    return guardado ?? fetch(pedido);
+  }));
+});

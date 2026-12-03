@@ -1,0 +1,20 @@
+{
+  "name": "Sobreavisado",
+  "short_name": "Sobreaviso",
+  "description": "Quem está com o celular do sobreaviso agora, a semana e o mês, com a foto de cada um.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f6f4",
+  "theme_color": "#f6f6f4",
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icones/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Mês", "short_name": "Mês", "url": "./#/mes", "icons": [{ "src": "icones/icone-192.png", "sizes": "192x192" }] }
+  ]
+}
