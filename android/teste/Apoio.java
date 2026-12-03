@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import javax.crypto.Cipher;
@@ -44,6 +45,78 @@ final class Apoio {
             return null;
         }
         return Json.ler(new String(Files.readAllBytes(arquivo), StandardCharsets.UTF_8));
+    }
+
+    /**
+     * O texto JSON de um valor do tipo que Json.ler devolve (Map, List, String, Double, Boolean ou null).
+     * O núcleo só LÊ JSON, e os testes precisam do texto de um documento que vem dos vetores. É um
+     * instrumento: TesteEscala o confere contra um texto escrito à mão, e quem o usa confere que
+     * Json.ler devolve o valor de partida.
+     */
+    static String json(Object valor) {
+        StringBuilder texto = new StringBuilder();
+        escreverJson(valor, texto);
+        return texto.toString();
+    }
+
+    private static void escreverJson(Object valor, StringBuilder texto) {
+        if (valor == null) {
+            texto.append("null");
+        } else if (valor instanceof Map) {
+            texto.append('{');
+            boolean primeiro = true;
+            for (Map.Entry<?, ?> campo : ((Map<?, ?>) valor).entrySet()) {
+                if (!primeiro) {
+                    texto.append(',');
+                }
+                primeiro = false;
+                escreverTexto(String.valueOf(campo.getKey()), texto);
+                texto.append(':');
+                escreverJson(campo.getValue(), texto);
+            }
+            texto.append('}');
+        } else if (valor instanceof List) {
+            texto.append('[');
+            boolean primeiro = true;
+            for (Object item : (List<?>) valor) {
+                if (!primeiro) {
+                    texto.append(',');
+                }
+                primeiro = false;
+                escreverJson(item, texto);
+            }
+            texto.append(']');
+        } else if (valor instanceof String) {
+            escreverTexto((String) valor, texto);
+        } else if (valor instanceof Double) {
+            double numero = (Double) valor;
+            if (Double.isNaN(numero) || Double.isInfinite(numero)) {
+                throw new IllegalArgumentException("o JSON não tem número que não seja finito");
+            }
+            // 1.0 vira 1, como no JSON.stringify; o resto fica como o Java o escreve (1.5).
+            texto.append(numero == Math.rint(numero) && Math.abs(numero) < 1e15 ? String.valueOf((long) numero) : String.valueOf(numero));
+        } else if (valor instanceof Boolean) {
+            texto.append(valor);
+        } else {
+            throw new IllegalArgumentException("o Json.ler não devolve " + valor.getClass().getName());
+        }
+    }
+
+    private static void escreverTexto(String valor, StringBuilder texto) {
+        texto.append('"');
+        for (int i = 0; i < valor.length(); i++) {
+            char c = valor.charAt(i);
+            if (c == '"' || c == '\\') {
+                texto.append('\\').append(c);
+            } else if (c == '\n') {
+                texto.append("\\n");
+            } else if (c < 0x20) {
+                texto.append(String.format("\\u%04x", (int) c));
+            } else {
+                texto.append(c);
+            }
+        }
+        texto.append('"');
     }
 
     /** Cifra com AES-256-GCM (tag de 128 bits no fim) e devolve o envelope { formato, iv, dados }. */

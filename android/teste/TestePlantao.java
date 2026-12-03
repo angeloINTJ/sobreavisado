@@ -1,3 +1,4 @@
+import br.com.angelo.sobreavisado.nucleo.Escala;
 import br.com.angelo.sobreavisado.nucleo.Json;
 import br.com.angelo.sobreavisado.nucleo.Plantao;
 import br.com.angelo.sobreavisado.nucleo.Plantao.Agora;
@@ -14,12 +15,17 @@ import java.util.Map;
  * TestePlantao.java: quem está de sobreaviso agora, até quando, quem vem
  * depois e a semana: o Java dá as mesmas respostas que o JavaScript.
  *
- * Dois blocos de prova. O primeiro são os casos escritos à mão, a escala de
+ * Três blocos de prova. O primeiro são os casos escritos à mão, a escala de
  * referência de tests/plantao.test.mjs reproduzida aqui (as mesmas entradas e
  * as mesmas respostas esperadas). O segundo são os vetores de
  * tests/vetores/plantao.json, as respostas que o próprio plantao.js deu para
  * 14 instantes, com o limite de 62 dias à vista. Os dois juntos: o primeiro
  * prova que escrevi as regras certas; o segundo, que o JavaScript concorda.
+ * O terceiro roda esses mesmos casos sobre `documentoFormato2`, o documento do
+ * formato 2 (leitura 1) com as coleções que o widget não lê, entre elas uma
+ * proposta pendente que mudaria respostas se alguém a lesse como escala (o
+ * gerador confere isso): o widget o lê pela mesma porta de entrada que o
+ * arquivo da escala (Escala.ler) e tem de dar as respostas do formato 1.
  */
 final class TestePlantao {
 
@@ -229,7 +235,10 @@ final class TestePlantao {
         });
     }
 
-    /** Os vetores do JavaScript: documento, instantes e respostas esperadas. */
+    /**
+     * Os vetores do JavaScript: documento, instantes e respostas esperadas; e os mesmos casos sobre o
+     * documento do formato 2, que tem de dar as mesmas respostas.
+     */
     static void executarVetores(Map<String, Object> vetor) {
         Teste.grupo("Plantão: vetores do JavaScript");
         Teste.caso("cada caso de tests/vetores/plantao.json", () -> {
@@ -237,33 +246,71 @@ final class TestePlantao {
             int limite = Json.inteiro(vetor.get("limite")).intValue();
             List<Object> casos = Json.lista(vetor.get("casos"));
             Teste.verdadeiro("há casos nos vetores", casos != null && casos.size() >= 14);
-            for (Object item : casos) {
-                Map<String, Object> caso = Json.objeto(item);
-                Map<String, Object> esperado = Json.objeto(caso.get("esperado"));
-                String agoraTexto = (String) caso.get("agora");
-                String rotulo = agoraTexto + " passagem " + caso.get("horaPassagem") + " semana desde " + caso.get("primeiroDia");
-
-                LocalDateTime agora = LocalDateTime.parse(agoraTexto);
-                Agora obtido = Plantao.plantaoAgora(documento, agora, LocalTime.parse((String) caso.get("horaPassagem")), limite);
-                Teste.igual(rotulo + ": dia", esperado.get("dia"), obtido.dia.toString());
-                Teste.igual(rotulo + ": pessoa", esperado.get("pessoa"), obtido.pessoa);
-                Teste.igual(rotulo + ": desde", esperado.get("desde"), obtido.desde.toString());
-                Teste.igual(rotulo + ": ate", esperado.get("ate"), obtido.ate == null ? null : obtido.ate.toString());
-                Teste.igual(rotulo + ": fimEm", esperado.get("fimEm"), obtido.fimEm == null ? null : HORA_LOCAL.format(obtido.fimEm));
-                Teste.igual(rotulo + ": proxima", esperado.get("proxima"), obtido.proxima);
-
-                List<Object> semanaEsperada = Json.lista(esperado.get("semana"));
-                List<Plantao.Dia> semana = Plantao.semana(documento, agora.toLocalDate(), agora.toLocalDate(),
-                        Json.inteiro(caso.get("primeiroDia")).intValue());
-                Teste.igual(rotulo + ": dias da semana", semanaEsperada.size(), semana.size());
-                for (int i = 0; i < semana.size() && i < semanaEsperada.size(); i++) {
-                    Map<String, Object> dia = Json.objeto(semanaEsperada.get(i));
-                    Teste.igual(rotulo + ": semana[" + i + "].chave", dia.get("chave"), semana.get(i).chave.toString());
-                    Teste.igual(rotulo + ": semana[" + i + "].pessoa", dia.get("pessoa"), semana.get(i).pessoa);
-                    Teste.igual(rotulo + ": semana[" + i + "].hoje", dia.get("hoje"), semana.get(i).hoje);
-                }
-            }
+            conferirCasos("", documento, limite, casos);
         });
+
+        Teste.grupo("Plantão: o documento do formato 2 dá as respostas do documento do formato 1");
+        Teste.caso("documentoFormato2 de tests/vetores/plantao.json, lido pela porta de entrada do widget", () -> {
+            Map<String, Object> documento = Json.objeto(vetor.get("documento"));
+            Map<String, Object> formato2 = Json.objeto(vetor.get("documentoFormato2"));
+            if (formato2 == null) {
+                Teste.falha("documentoFormato2", "ausente em plantao.json; rode: node tools/gen_vetores.mjs");
+                return;
+            }
+            int limite = Json.inteiro(vetor.get("limite")).intValue();
+            List<Object> casos = Json.lista(vetor.get("casos"));
+
+            // O vetor é o que diz ser: formato 2 com leitura 1, as mesmas partes que o widget lê e as coleções novas cheias.
+            Teste.igual("formato", 2.0, formato2.get("formato"));
+            Teste.igual("leitura", 1.0, formato2.get("leitura"));
+            for (String parte : new String[] {"pessoas", "dias", "ajustes", "modelo"}) {
+                Teste.igual(parte + " são as do documento do formato 1", documento.get(parte), formato2.get(parte));
+            }
+            for (String colecao : new String[] {"pedidos", "propostas", "aceites", "ausencias"}) {
+                Map<String, Object> registros = Json.objeto(formato2.get(colecao));
+                Teste.verdadeiro(colecao + " tem registros", registros != null && !registros.isEmpty());
+            }
+            Map<String, Object> propostas = Json.objeto(formato2.get("propostas"));
+            Map<String, Object> dezembro = propostas == null ? null : Json.objeto(propostas.get("2026-12"));
+            Teste.igual("há uma proposta pendente de 2026-12", "pendente", dezembro == null ? null : dezembro.get("estado"));
+
+            // O widget lê o documento pela mesma porta de entrada que o arquivo da escala (Escala.ler, no texto)
+            // e responde o que responde ao documento do formato 1: a proposta pendente não conta.
+            String texto = Apoio.json(formato2);
+            Teste.igual("o texto montado volta ao documento do vetor", formato2, Json.ler(texto));
+            Map<String, Object> lido = Escala.ler(texto);
+            conferirCasos("formato 2: ", lido, limite, casos);
+        });
+    }
+
+    /** Roda cada caso dos vetores sobre o documento e compara com a resposta que o JavaScript deu. */
+    private static void conferirCasos(String quem, Map<String, Object> documento, int limite, List<Object> casos) {
+        for (Object item : casos) {
+            Map<String, Object> caso = Json.objeto(item);
+            Map<String, Object> esperado = Json.objeto(caso.get("esperado"));
+            String agoraTexto = (String) caso.get("agora");
+            String rotulo = quem + agoraTexto + " passagem " + caso.get("horaPassagem") + " semana desde " + caso.get("primeiroDia");
+
+            LocalDateTime agora = LocalDateTime.parse(agoraTexto);
+            Agora obtido = Plantao.plantaoAgora(documento, agora, LocalTime.parse((String) caso.get("horaPassagem")), limite);
+            Teste.igual(rotulo + ": dia", esperado.get("dia"), obtido.dia.toString());
+            Teste.igual(rotulo + ": pessoa", esperado.get("pessoa"), obtido.pessoa);
+            Teste.igual(rotulo + ": desde", esperado.get("desde"), obtido.desde.toString());
+            Teste.igual(rotulo + ": ate", esperado.get("ate"), obtido.ate == null ? null : obtido.ate.toString());
+            Teste.igual(rotulo + ": fimEm", esperado.get("fimEm"), obtido.fimEm == null ? null : HORA_LOCAL.format(obtido.fimEm));
+            Teste.igual(rotulo + ": proxima", esperado.get("proxima"), obtido.proxima);
+
+            List<Object> semanaEsperada = Json.lista(esperado.get("semana"));
+            List<Plantao.Dia> semana = Plantao.semana(documento, agora.toLocalDate(), agora.toLocalDate(),
+                    Json.inteiro(caso.get("primeiroDia")).intValue());
+            Teste.igual(rotulo + ": dias da semana", semanaEsperada.size(), semana.size());
+            for (int i = 0; i < semana.size() && i < semanaEsperada.size(); i++) {
+                Map<String, Object> dia = Json.objeto(semanaEsperada.get(i));
+                Teste.igual(rotulo + ": semana[" + i + "].chave", dia.get("chave"), semana.get(i).chave.toString());
+                Teste.igual(rotulo + ": semana[" + i + "].pessoa", dia.get("pessoa"), semana.get(i).pessoa);
+                Teste.igual(rotulo + ": semana[" + i + "].hoje", dia.get("hoje"), semana.get(i).hoje);
+            }
+        }
     }
 
     private static List<String> chaves(List<Plantao.Dia> dias) {

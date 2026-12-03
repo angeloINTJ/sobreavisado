@@ -15,10 +15,11 @@ import java.io.IOException;
  * O widget nunca apaga a última escala boa por causa de uma falha. Aqui isso
  * é estrutura, não cuidado: Armazem.guardarEscala é chamado UMA vez, na última
  * linha do caminho feliz, depois de baixar, decifrar e conferir. Todo outro
- * caminho (rede, 401, 403, 404, chave trocada, arquivo estranho, formato mais
- * novo, falta de espaço) só chama Armazem.guardarFalha, que anota o motivo e
- * não toca na escala guardada. Os testes provam isso com um armazém em
- * memória que já começa com uma escala boa.
+ * caminho (rede, 401, 403, 404, chave trocada, arquivo estranho, escala que
+ * exige uma leitura mais nova que a do widget, falta de espaço) só chama
+ * Armazem.guardarFalha, que anota o motivo e não toca na escala guardada. Os
+ * testes provam isso com um armazém em memória que já começa com uma escala
+ * boa.
  *
  * Quem guarda de verdade (arquivo e preferências privados do app) é o
  * Armazenamento, no lado Android; os textos curtos do widget e os longos da
@@ -104,7 +105,7 @@ public final class Sincronia {
         try {
             GitHub.Arquivo arquivo = github.ler(convite);
             escala = Cripto.abrirTexto(arquivo.conteudo, Cripto.chaveDe(convite.chave));
-            Escala.ler(escala); // confere: JSON, objeto, formato <= 1. O que passa daqui é guardável.
+            Escala.ler(escala); // confere: JSON, objeto, leitura exigida <= Escala.LEITURA (1). O que passa daqui é guardável.
         } catch (GitHub.ErroDoGitHub e) {
             return falhou(armazem, doGitHub(e.tipo), agoraMs);
         } catch (Cripto.ErroDeCifra e) {

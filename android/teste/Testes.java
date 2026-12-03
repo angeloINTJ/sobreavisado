@@ -13,12 +13,14 @@ import java.util.Map;
  * Roda no JVM, sem Android. Os vetores são os arquivos que o JavaScript gera
  * (node tools/gen_vetores.mjs) em tests/vetores/. O que acontece quando um
  * deles falta:
- * - cripto.json e convite.json: FALHA. Sem eles não há prova de que o Java
- *   abre o que o JavaScript cifra e lê o que o JavaScript convida, e um teste
- *   que não pôde olhar não pode passar.
+ * - cripto.json, convite.json e leitura.json: FALHA. Sem eles não há prova de
+ *   que o Java abre o que o JavaScript cifra, lê o que o JavaScript convida e
+ *   lê (ou recusa) o que o JavaScript diz que o widget lê (ou recusa), e um
+ *   teste que não pôde olhar não pode passar.
  * - plantao.json: o grupo é PULADO, com a mensagem "vetores de plantão
  *   ausentes", e os demais testes de plantão (escritos à mão) rodam do mesmo
- *   jeito. O pulo aparece no resumo.
+ *   jeito. O pulo aparece no resumo. Se o arquivo existe, mas é de antes do
+ *   documentoFormato2, a falha manda gerar de novo.
  * Sai com código 1 se houver qualquer falha.
  */
 public final class Testes {
@@ -44,6 +46,10 @@ public final class Testes {
         }
 
         TesteEscala.executar();
+        Map<String, Object> leitura = obrigatorio(vetores, "leitura.json", "Escala: vetores de leitura do JavaScript");
+        if (leitura != null) {
+            TesteEscala.executarVetores(leitura);
+        }
         TestePlantao.executar();
         executarVetoresDePlantao(vetores);
         TesteTextos.executar();

@@ -16,11 +16,19 @@ import java.util.regex.Pattern;
  * semana). Não há normalização completa como a do PWA: as leituras abaixo
  * tratam o que estiver fora do formato como ausente, e nunca lançam exceção.
  *
- * UM FORMATO MAIS NOVO É RECUSADO
- * -------------------------------
- * Como no PWA: um `formato` maior que o deste app significa que há campos que
- * ele não conhece. O widget não mostraria errado; ele para, não grava a cópia
- * e diz "Atualize o app do widget." (ErroDeEscala com formatoNovo).
+ * SÓ SE RECUSA O QUE EXIGE UMA LEITURA MAIS NOVA
+ * ----------------------------------------------
+ * O documento diz, no campo `leitura`, a menor versão de leitor capaz de ler
+ * as pessoas, os dias e os ajustes (leituraExigida do PWA, a referência). O
+ * widget é a LEITURA 1 e só lê essas três partes: um formato novo que
+ * acrescente outras coleções (pedidos, propostas...) não o impede de ler,
+ * desde que o documento traga `leitura: 1`. Se a leitura exigida é maior que a
+ * do widget, ele não mostraria certo: para, não grava a cópia e diz "Atualize
+ * o app do widget." (ErroDeEscala com formatoNovo).
+ *
+ * Sem `leitura` vale a regra de antes, a do PWA: o `formato` faz as vezes
+ * dela, e um `formato` maior que 1 sem o campo significa coisas que o widget
+ * não conhece, então continua recusado.
  *
  * ESCOLHAS QUE O PWA NÃO FAZ
  * --------------------------
@@ -31,8 +39,11 @@ import java.util.regex.Pattern;
  */
 public final class Escala {
 
-    /** A versão do formato que este app lê. */
-    public static final int FORMATO = 1;
+    /**
+     * A versão de leitor deste app: a maior `leitura` exigida que o widget atende. Um documento
+     * que exige mais que isso é recusado (veja leituraExigida).
+     */
+    public static final int LEITURA = 1;
 
     /** Hora da passagem e primeiro dia da semana quando o documento não os traz (AJUSTES_PADRAO do PWA). */
     public static final String HORA_PADRAO = "08:00";
@@ -95,7 +106,7 @@ public final class Escala {
      * Lê o texto de uma escala já decifrada.
      *
      * @return o documento (objeto JSON)
-     * @throws ErroDeEscala se não for JSON, se não for um objeto ou se for de um formato mais novo
+     * @throws ErroDeEscala se não for JSON, se não for um objeto ou se exigir uma leitura mais nova que a do widget
      */
     public static Map<String, Object> ler(String texto) throws ErroDeEscala {
         Map<String, Object> documento;
@@ -107,13 +118,35 @@ public final class Escala {
         if (documento == null) {
             throw ilegivel();
         }
-        // Sem `formato`, ou com um valor que não é inteiro, vale o formato atual (como o PWA).
-        Long formato = Json.inteiro(documento.get("formato"));
-        if (formato != null && formato > FORMATO) {
+        // A leitura exigida é a `leitura` do documento; sem ela, o `formato`; sem os dois, 1.
+        if (leituraExigida(documento) > LEITURA) {
             throw new ErroDeEscala(
                     "A escala foi gravada por uma versão mais nova do app. Atualize o app do widget.", true);
         }
         return documento;
+    }
+
+    /**
+     * A menor versão de leitor capaz de ler as pessoas, os dias e os ajustes do documento
+     * (leituraExigida do PWA, a referência): o campo `leitura`, se for um inteiro seguro; sem ele,
+     * o `formato`, se for um inteiro seguro; sem nenhum dos dois, 1. Texto ("1") e número quebrado
+     * (1.5) não contam. O 1 do fim é o de um documento anterior aos dois campos, e não muda quando
+     * o formato subir. Nunca lança exceção.
+     *
+     * @param documento o documento lido (Json.objeto); null vale 1
+     */
+    public static long leituraExigida(Map<String, Object> documento) {
+        if (documento != null) {
+            Long leitura = Json.inteiro(documento.get("leitura"));
+            if (leitura != null) {
+                return leitura;
+            }
+            Long formato = Json.inteiro(documento.get("formato"));
+            if (formato != null) {
+                return formato;
+            }
+        }
+        return 1;
     }
 
     /** A hora "HH:MM" como LocalTime, ou null se não for uma hora de 00:00 a 23:59 (ehHora do PWA). */
