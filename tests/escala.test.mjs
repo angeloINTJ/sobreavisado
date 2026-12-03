@@ -475,3 +475,12 @@ for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
     }
   });
 }
+
+test('escala: modelo com buraco na semana sai na normalização', () => {
+  // JSON não produz buraco, mas structuredClone o preserva. O buraco não é id
+  // nem null, e não pode virar um `undefined` no modelo gravado.
+  const semana = ['ana', 'bruno', 'ana', 'bruno', 'ana', null, null];
+  delete semana[1];
+  const bruto = { ...valido(), modelo: { semana, girar: false, ancora: '2026-11-30', t: 1, por: 'cel-a' } };
+  assert.equal(normalizarDocumento(bruto).modelo, null);
+});

@@ -226,6 +226,33 @@ test('ausências: ausenciasEmOrdem sem ausências devolve duas listas vazias', (
   assert.deepEqual(ausenciasEmOrdem(comAusencias({}), HOJE), { proximas: [], passadas: [] });
 });
 
+test('ausências: sobreposicoes ignora quem saiu do revezamento, como a folha do dia', () => {
+  const doc = comAusencias({ ...base().ausencias, 'ferias-velho': ausencia('velho', '2026-12-10', '2026-12-12', 'ferias') });
+  const dados = { pessoa: 'ana', inicio: '2026-12-10', fim: '2026-12-12', tipo: 'ferias' };
+  assert.deepEqual(sobreposicoes(doc, dados), [], 'a ausência do Velho não reduz a cobertura');
+  assert.deepEqual(ausentesNoDia(doc, '2026-12-11'), [], 'e a folha do dia também não o mostra');
+});
+
+test('ausências: ausenciasEmOrdem deixa de fora quem saiu do revezamento', () => {
+  const doc = comAusencias({
+    'f-velho': ausencia('velho', '2026-12-10', '2026-12-12', 'ferias'),
+    'p-velho': ausencia('velho', '2026-11-10', '2026-11-12', 'ferias'),
+    'e-hoje': ausencia('ana', '2026-12-03', '2026-12-03', 'ferias'),
+  });
+  const { proximas, passadas } = ausenciasEmOrdem(doc, HOJE);
+  assert.deepEqual(proximas.map((a) => a.id), ['e-hoje']);
+  assert.deepEqual(passadas, []);
+});
+
+test('ausências: passadas com o mesmo fim saem pelo início mais recente e depois pelo id', () => {
+  const doc = comAusencias({
+    'b-longa': ausencia('ana', '2026-11-01', '2026-11-20', 'ferias'),
+    'c-curta': ausencia('bruno', '2026-11-15', '2026-11-20', 'ferias'),
+    'a-curta': ausencia('carla', '2026-11-15', '2026-11-20', 'indisponivel'),
+  });
+  assert.deepEqual(ausenciasEmOrdem(doc, HOJE).passadas.map((a) => a.id), ['a-curta', 'c-curta', 'b-longa']);
+});
+
 test('ausências: a ausência removida não entra em ausenciasEmOrdem', () => {
   const { proximas, passadas } = ausenciasEmOrdem(base(), '2026-12-09');
   assert.deepEqual(proximas, [], 'nada termina de 09/12 em diante');
@@ -252,7 +279,7 @@ test('ausências: validarAusencia aceita 62 dias e recusa 63, contando os dois e
   const com = (dias) => ({ ...DADOS, fim: somarDias(DADOS.inicio, dias - 1) });
   assert.deepEqual(validarAusencia(base(), com(62), AGORA), {}, '62 dias');
   assert.deepEqual(validarAusencia(base(), com(63), AGORA), {
-    fim: 'Uma ausência vai até 62 dias. Para ficar mais tempo fora, tire a pessoa do revezamento.',
+    fim: 'Uma ausência vai até 62 dias. Para um período maior, marque duas ausências seguidas.',
   }, '63 dias');
 });
 
@@ -264,6 +291,14 @@ test('ausências: validarAusencia recusa um fim antes do início e diz de onde e
 
 test('ausências: validarAusencia recusa um fim já encerrado e diz de onde escolher', () => {
   assert.deepEqual(validarAusencia(base(), { ...DADOS, inicio: '2026-11-30', fim: '2026-12-02' }, AGORA), {
+    fim: 'O fim já passou. Escolha um fim a partir de qui, 3 de dez.',
+  });
+});
+
+test('ausências: antes da passagem, a frase do fim encerrado usa o dia de plantão, e não o do calendário', () => {
+  // Sexta às 07:00, com a passagem às 08:00: o plantão em curso ainda é o de quinta.
+  const madrugada = new Date(2026, 11, 4, 7, 0);
+  assert.deepEqual(validarAusencia(base(), { ...DADOS, inicio: '2026-11-30', fim: '2026-12-02' }, madrugada), {
     fim: 'O fim já passou. Escolha um fim a partir de qui, 3 de dez.',
   });
 });
@@ -362,6 +397,13 @@ test('ausências: cancelarAusencia grava a lápide e guarda os dados', () => {
   assert.deepEqual(novo.ausencias['indisp-bruno'], base().ausencias['indisp-bruno'], 'as outras seguem como estavam');
   assert.deepEqual(semAusencias(novo), semAusencias(base()), 'o resto do documento não muda');
   assert.deepEqual(ausentesNoDia(novo, '2026-12-04'), [], 'a ausência cancelada deixa de contar');
+});
+
+test('ausências: cancelarAusencia guarda o tipo indisponível na lápide', () => {
+  const novo = cancelarAusencia(base(), 'indisp-bruno', C);
+  assert.deepEqual(novo.ausencias['indisp-bruno'], {
+    pessoa: 'bruno', inicio: '2026-12-05', fim: '2026-12-05', tipo: 'indisponivel', removida: true, t: 500, por: 'eu',
+  });
 });
 
 test('ausências: cancelarAusencia de uma ausência que não existe devolve o mesmo documento', () => {

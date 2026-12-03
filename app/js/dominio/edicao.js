@@ -113,7 +113,8 @@ function proximaOrdem(documento, id) {
  * @returns {object} documento novo
  */
 export function salvarPessoa(documento, id, dados, carimbo) {
-  const anterior = documento.pessoas[id];
+  // Object.hasOwn: um id vindo da URL, como "constructor", não acha o que todo objeto herda.
+  const anterior = Object.hasOwn(documento.pessoas, id) ? documento.pessoas[id] : undefined;
   const pessoa = {
     nome: dados.nome ?? anterior?.nome ?? '',
     telefone: dados.telefone ?? anterior?.telefone ?? '',
@@ -137,7 +138,7 @@ export function salvarPessoa(documento, id, dados, carimbo) {
  * @returns {object} documento novo
  */
 export function removerPessoa(documento, id, carimbo) {
-  const anterior = documento.pessoas[id];
+  const anterior = Object.hasOwn(documento.pessoas, id) ? documento.pessoas[id] : undefined;
   if (!anterior) return { ...documento };
   const pessoa = { ...anterior, telefone: '', foto: null, removida: true, t: carimbo.t, por: carimbo.por };
   return { ...documento, pessoas: { ...documento.pessoas, [id]: pessoa } };

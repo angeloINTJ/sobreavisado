@@ -93,7 +93,7 @@ export function validarAusencia(documento, dados, agora) {
   } else if (inicioValido && fim < inicio) {
     erros.fim = `O fim vem antes do início. Escolha um fim a partir de ${diaCurto(inicio)}.`;
   } else if (inicioValido && diasEntre(inicio, fim) + 1 > LIMITE_DA_AUSENCIA) {
-    erros.fim = `Uma ausência vai até ${LIMITE_DA_AUSENCIA} dias. Para ficar mais tempo fora, tire a pessoa do revezamento.`;
+    erros.fim = `Uma ausência vai até ${LIMITE_DA_AUSENCIA} dias. Para um período maior, marque duas ausências seguidas.`;
   } else if (diaEncerrado(fim, agora, horaPassagem)) {
     erros.fim = `O fim já passou. Escolha um fim a partir de ${diaCurto(diaDePlantao(agora, horaPassagem))}.`;
   }
@@ -194,16 +194,18 @@ export function conflitosComAceita(documento, pessoa, agora) {
  * As ausências de outras pessoas que se cruzam com os dias de `dados`, para
  * avisar (não bloquear) quando duas pessoas se ausentam juntas. Os dois
  * extremos entram: quem termina no dia em que a outra começa se cruza com ela.
- * Não confere se `dados` é válido (validarAusencia) e não olha se a outra
- * pessoa ainda está no revezamento.
+ * Não confere se `dados` é válido (validarAusencia). Quem saiu do revezamento
+ * fica de fora, como em ausentesNoDia: a ausência dele não reduz a cobertura.
  * @param {object} documento
  * @param {{pessoa: string, inicio: string, fim: string}} dados
  * @param {string} [ignorarId] uma ausência a deixar de fora, a que está sendo editada
  * @returns {Array<{id: string, pessoa: string, inicio: string, fim: string, tipo: string}>} por início e, no empate, por id
  */
 export function sobreposicoes(documento, dados, ignorarId) {
+  const ativas = new Set(pessoasAtivas(documento).map((pessoa) => pessoa.id));
   return vivas(documento)
     .filter((ausencia) => ausencia.id !== ignorarId
+      && ativas.has(ausencia.pessoa)
       && ausencia.pessoa !== dados.pessoa
       && ausencia.inicio <= dados.fim
       && dados.inicio <= ausencia.fim)
@@ -211,7 +213,8 @@ export function sobreposicoes(documento, dados, ignorarId) {
 }
 
 /**
- * Todas as ausências que não foram canceladas, para a lista. `proximas` traz
+ * As ausências que não foram canceladas, de quem está no revezamento, para a
+ * lista (a de quem saiu não interessa a ninguém e ninguém mais a cancelaria). `proximas` traz
  * as que ainda não terminaram (a que está em curso e a que termina hoje
  * entram), por início e, no empate, por id. `passadas` traz as que já
  * terminaram, da que terminou há menos tempo para a que terminou há mais:
@@ -222,7 +225,8 @@ export function sobreposicoes(documento, dados, ignorarId) {
  * @returns {{proximas: object[], passadas: object[]}} cada ausência é {id, pessoa, inicio, fim, tipo}
  */
 export function ausenciasEmOrdem(documento, hoje) {
-  const todas = vivas(documento);
+  const ativas = new Set(pessoasAtivas(documento).map((pessoa) => pessoa.id));
+  const todas = vivas(documento).filter((ausencia) => ativas.has(ausencia.pessoa));
   return {
     proximas: todas.filter((ausencia) => ausencia.fim >= hoje).sort(porInicioEId),
     passadas: todas

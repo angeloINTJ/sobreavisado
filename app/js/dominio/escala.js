@@ -82,7 +82,11 @@ const CHAVE_DO_ACEITE = /^([^/]*)\/([^/]*)$/;
  */
 const ESTADOS_DO_PEDIDO = new Set(['pendente', 'aceito', 'recusado', 'cancelado']);
 const ESTADOS_DA_PROPOSTA = new Set(['pendente', 'efetiva', 'descartada']);
-/** Os tipos de uma ausência. ausencias.js confere o tipo contra esta lista ao gravar. */
+/**
+ * Os tipos de uma ausência. validarAusencia (ausencias.js) confere o tipo
+ * contra esta lista antes de gravar, e a normalização tira a ausência de
+ * tipo desconhecido.
+ */
 export const TIPOS_DE_AUSENCIA = new Set(['ferias', 'indisponivel']);
 
 /** O erro de um documento gravado por uma versão mais nova do app. */
@@ -149,9 +153,11 @@ function normalizarAjustes(bruto) {
 
 function normalizarModelo(bruto) {
   if (!ehObjeto(bruto) || !Array.isArray(bruto.semana) || bruto.semana.length !== 7) return null;
-  if (!bruto.semana.every((id) => id === null || ehId(id))) return null;
+  // Array.from lê o buraco de uma lista esparsa como undefined, e o every o visita (como em listaDeDias).
+  const semana = Array.from(bruto.semana);
+  if (!semana.every((id) => id === null || ehId(id))) return null;
   if (typeof bruto.girar !== 'boolean' || !ehChave(bruto.ancora)) return null;
-  return { semana: [...bruto.semana], girar: bruto.girar, ancora: bruto.ancora, ...carimboDe(bruto) };
+  return { semana, girar: bruto.girar, ancora: bruto.ancora, ...carimboDe(bruto) };
 }
 
 /**

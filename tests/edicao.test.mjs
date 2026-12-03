@@ -124,6 +124,17 @@ test('edição: salvarPessoa numa removida a traz de volta, no fim da ordem', ()
   assert.equal(devolvida.pessoas.ana.ordem, 3, 'depois de bruno (1) e carla (2)');
 });
 
+test('edição: salvarPessoa e removerPessoa não leem o que todo objeto herda', () => {
+  // Um id vindo da URL (#/pessoas/constructor) não pode achar a função herdada
+  // de Object.prototype como se fosse uma pessoa já cadastrada.
+  const nova = salvarPessoa(base(), 'constructor', { nome: 'Nova' }, C);
+  assert.deepEqual(nova.pessoas.constructor, {
+    nome: 'Nova', telefone: '', foto: null, ordem: 3, removida: false, t: 200, por: 'eu',
+  }, 'entra como pessoa nova, no fim da ordem');
+  const removida = removerPessoa(base(), 'toString', C);
+  assert.equal(Object.hasOwn(removida.pessoas, 'toString'), false, 'não inventa uma pessoa removida');
+});
+
 test('edição: reordenarPessoas carimba só quem mudou de posição', () => {
   const novo = semAlterarEntrada((doc) => reordenarPessoas(doc, ['bruno', 'ana', 'carla'], C));
   assert.deepEqual([novo.pessoas.bruno.ordem, novo.pessoas.ana.ordem, novo.pessoas.carla.ordem], [0, 1, 2]);
