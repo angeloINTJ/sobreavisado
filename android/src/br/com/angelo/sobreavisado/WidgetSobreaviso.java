@@ -27,11 +27,15 @@ import android.os.Bundle;
  * o aparelho só para isto) para o menor entre a passagem e a próxima meia-noite. Quando o
  * alarme dispara, o broadcast ACAO_REDESENHAR só redesenha, sem rede, e agenda o seguinte.
  * Um alarme que o sistema atrase (soneca) dispara quando o aparelho acordar, e o desenho
- * recalcula tudo a partir do relógio, então atraso não deixa o widget errado, só velho.
+ * recalcula tudo a partir do relógio. Enquanto o alarme atrasa, porém, o widget fica
+ * velho: logo depois da passagem ele pode mostrar, por alguns minutos (mais, com o
+ * aparelho em soneca), a pessoa anterior com um "Até" que já passou. É o preço do alarme
+ * inexato, que não pede permissão especial; o app e o PWA sempre mostram a hora certa.
  *
  * O alarme não sobrevive a um reinício e o relógio pode mudar sob ele, então o widget
- * também redesenha (e rearma o alarme) no boot, quando a hora ou o fuso mudam, na virada
- * do dia e quando o app é atualizado.
+ * também redesenha (e rearma o alarme) no boot, quando a hora ou o fuso mudam e quando o
+ * app é atualizado. A virada do dia vem do próprio alarme da meia-noite: o DATE_CHANGED
+ * não chega a receptor de manifesto desde o Android 8.
  *
  * ATUALIZAR
  * ---------
@@ -66,8 +70,7 @@ public class WidgetSobreaviso extends AppWidgetProvider {
                 || Intent.ACTION_BOOT_COMPLETED.equals(acao)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(acao)
                 || Intent.ACTION_TIME_CHANGED.equals(acao)
-                || Intent.ACTION_TIMEZONE_CHANGED.equals(acao)
-                || Intent.ACTION_DATE_CHANGED.equals(acao)) {
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(acao)) {
             // Depois de um boot ou de uma atualização do app, o job periódico pode ter sumido: confere.
             Sincronizador.garantirPeriodico(contexto);
             redesenhar(contexto);

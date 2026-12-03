@@ -29,16 +29,26 @@ export const PACOTE_ANDROID = 'br.com.angelo.sobreavisado';
 
 const DONO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^[A-Za-z0-9._-]{1,100}$/;
-const CAMINHO = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+/** Um pedaço do caminho entre barras. O caminho inteiro é conferido pedaço a pedaço (caminhoValido). */
+const SEGMENTO = /^[A-Za-z0-9._-]+$/;
+/** Tamanho máximo do caminho do arquivo e do código do convite (um link de WhatsApp cabe folgado). */
+const MAXIMO_DO_CAMINHO = 255;
+const MAXIMO_DO_CODIGO = 4096;
 const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/;
 const CHAVE = /^[A-Za-z0-9_-]{43}$/;
 
 const INCOMPLETO = 'O convite está incompleto. Peça o link de novo a quem o enviou.';
 const NAO_EH_CONVITE = 'Este texto não é um convite do Sobreavisado. Cole o link inteiro que chegou pelo WhatsApp.';
 
-/** Diz se um caminho de arquivo é relativo e não sobe de pasta. */
+/**
+ * Diz se um caminho de arquivo é relativo, curto e não sobe de pasta. Conferido
+ * pedaço a pedaço, e não com um padrão de grupo repetido: no Java do widget,
+ * esse padrão estoura a pilha com um caminho de milhares de pastas (achado da
+ * revisão de 2026-12-03), e as duas implementações seguem a mesma regra.
+ */
 function caminhoValido(caminho) {
-  return typeof caminho === 'string' && CAMINHO.test(caminho) && !caminho.split('/').some((parte) => parte === '.' || parte === '..');
+  if (typeof caminho !== 'string' || caminho.length === 0 || caminho.length > MAXIMO_DO_CAMINHO) return false;
+  return caminho.split('/').every((parte) => SEGMENTO.test(parte) && parte !== '.' && parte !== '..');
 }
 
 /** Diz se o endereço do app é HTTPS (ou localhost, para desenvolver) e termina em barra. */
@@ -121,7 +131,7 @@ export function lerConvite(texto) {
   const limpo = texto.replace(/\s+/g, '');
   const marca = limpo.indexOf('#convite=');
   const codigo = marca >= 0 ? limpo.slice(marca + '#convite='.length) : limpo;
-  if (!codigo || !/^[A-Za-z0-9_-]+$/.test(codigo)) throw new Error(NAO_EH_CONVITE);
+  if (!codigo || codigo.length > MAXIMO_DO_CODIGO || !/^[A-Za-z0-9_-]+$/.test(codigo)) throw new Error(NAO_EH_CONVITE);
 
   let dados;
   try {

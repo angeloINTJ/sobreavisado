@@ -47,9 +47,16 @@
     <string name="botao_atualizando">Atualizando…</string>
     <string name="ajuda_adicionar">Se o botão não abrir o pedido, segure um espaço vazio da tela inicial, toque em Widgets e escolha Sobreavisado.</string>
     <string name="ajuda_sem_botao">Para adicionar o widget, segure um espaço vazio da tela inicial, toque em Widgets e escolha Sobreavisado.</string>
+    <string name="confirmar_primeiro_titulo">Usar este convite no widget?</string>
+    <string name="confirmar_primeiro_texto">O widget vai mostrar a escala em %1$s/%2$s, e o toque nele abre %3$s. Confirme só se o convite veio do Sobreavisado, em Configurar o widget.</string>
+    <string name="confirmar_primeiro_botao">Usar este convite</string>
+    <string name="confirmar_cancelar">Cancelar</string>
     <string name="troca_titulo">Trocar a escala do widget?</string>
-    <string name="troca_texto">Este convite liga o widget à escala em %1$s/%2$s. A escala que ele mostra hoje sai deste aparelho.</string>
+    <string name="troca_texto">O widget passa a mostrar a escala em %1$s/%2$s, e o toque nele abre %3$s. A escala que ele mostra hoje sai deste aparelho.</string>
     <string name="troca_confirmar">Trocar a escala</string>
     <string name="troca_manter">Manter a atual</string>
+    <string name="atualizar_convite_titulo">Atualizar o convite do widget?</string>
+    <string name="atualizar_convite_texto">A escala continua a mesma (%1$s/%2$s), com token, chave ou endereço novos. O toque no widget abre %3$s.</string>
+    <string name="atualizar_convite_botao">Atualizar o convite</string>
     <string name="ajuda_pedido_recusado">O lançador não aceitou o pedido. Segure um espaço vazio da tela inicial, toque em Widgets e escolha Sobreavisado.</string>
 </resources>

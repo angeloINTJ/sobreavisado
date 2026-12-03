@@ -13,8 +13,10 @@ import java.util.Map;
  * O widget lê três textos JSON: o envelope cifrado, a resposta da API do
  * GitHub e a escala. O org.json do Android não existe no JVM dos testes, e o
  * núcleo (este pacote) tem de compilar sem android.jar. Um leitor de umas
- * duzentas linhas resolve, e os testes o conferem contra o que o JSON.parse
- * do JavaScript aceita e recusa.
+ * duzentas linhas resolve. Os casos de teste (TesteJson) foram escritos pela
+ * gramática do JSON, com a intenção de aceitar e recusar o mesmo que o
+ * JSON.parse do JavaScript; um teste diferencial contra o próprio JSON.parse
+ * ainda não foi feito (2026-12-03).
  *
  * DECISÕES
  * --------

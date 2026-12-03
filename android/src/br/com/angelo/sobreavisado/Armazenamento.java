@@ -54,6 +54,18 @@ final class Armazenamento implements Sincronia.Armazem {
         arquivo = new AtomicFile(new File(aplicacao.getFilesDir(), ARQUIVO_DA_ESCALA));
     }
 
+    /**
+     * A trava do par convite e escala. Quem troca o convite (ConviteActivity) e quem grava a
+     * escala de uma sincronia (Sincronizador) a seguram: uma rodada que começou com o convite
+     * antigo não grava a escala antiga por cima de uma troca (revisão de 2026-12-03).
+     */
+    static final Object TRAVA_DO_CONVITE = new Object();
+
+    /** O código do convite guardado, como chegou, ou null. */
+    String codigoDoConvite() {
+        return preferencias.getString(CONVITE, null);
+    }
+
     /** O convite guardado, ou null se não há nenhum (ou se o guardado deixou de valer). */
     Convite convite() {
         String codigo = preferencias.getString(CONVITE, null);

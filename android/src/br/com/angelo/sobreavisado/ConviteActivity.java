@@ -49,20 +49,24 @@ import br.com.angelo.sobreavisado.nucleo.Textos;
  * O mesmo RemoteViews do widget, aplicado num FrameLayout (Desenho.montar): o que se vê
  * aqui é o que o widget desenha.
  *
+ * CONFIRMAÇÃO
+ * -----------
+ * Esta tela é exportada (o link do Chrome precisa abri-la), então qualquer página ou app pode,
+ * com um toque de quem usa, mandar um convite. Por isso todo convite diferente do guardado só
+ * vale depois de confirmado num diálogo, que diz a escala (dono/repositório) e o endereço que
+ * o toque no widget vai abrir: o primeiro convite, o de outra escala (a antiga é apagada) e o
+ * da mesma escala com token, chave ou endereço novos (depois de "Trocar o token" ou "Trocar a
+ * chave" no PWA). Sem isso, um convite forjado mandaria o toque do widget para uma página de
+ * phishing (revisão de 2026-12-03). O mesmo convite de novo só pede uma sincronia.
+ *
  * A INTENT DO CONVITE
  * -------------------
- * TROCA DE ESCALA
- * ---------------
- * Esta tela é exportada (o link do Chrome precisa abri-la), então qualquer página pode, com
- * um toque de quem usa, mandar um convite. Um convite para OUTRA escala (outro dono,
- * repositório ou arquivo) só vale depois de confirmado num diálogo, e a escala antiga é
- * apagada. Um convite para a mesma escala (token ou chave novos, depois de "Trocar o token"
- * ou "Trocar a chave" no PWA) vale direto.
- *
  * O convite é uma senha e viaja na data da Intent. Esta tela só o lê quando ele chega
- * (onCreate sem estado salvo, ou onNewIntent), nunca ao recriar a tela por rotação ou por
- * memória baixa, para um convite velho não ser reaplicado por cima de um mais novo. O
- * sistema pode registrar a data de uma Intent no log dele; isso está fora do alcance do app.
+ * (onCreate sem estado salvo, ou onNewIntent), nunca ao recriar a tela por memória baixa nem
+ * ao ser reaberta pelos Recentes (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), para um convite velho
+ * não ser reaplicado por cima de um mais novo. Girar a tela não a recria (configChanges no
+ * manifesto), então o diálogo de confirmação não se perde. O app nunca registra o convite;
+ * o sistema pode registrar a data de uma Intent no log dele, o que está fora do alcance do app.
  */
 public class ConviteActivity extends Activity {
 
@@ -158,14 +162,17 @@ public class ConviteActivity extends Activity {
         if (link == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
             return;
         }
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return; // reaberta pelos Recentes: o convite dessa Intent já foi tratado
+        }
         try {
             String codigo = codigoDoLink(link);
             Convite novo = Convite.ler(codigo); // as regras do PWA: se recusar, lança com a frase para o usuário
             Convite atual = armazenamento.convite();
-            if (atual != null && !mesmaEscala(atual, novo)) {
-                perguntarTroca(codigo, novo);
+            if (atual != null && igual(atual, novo)) {
+                aplicar(codigo, false); // o mesmo convite de novo: só uma sincronia
             } else {
-                aplicar(codigo, false);
+                confirmar(codigo, novo, atual);
             }
         } catch (Convite.ErroDeConvite erro) {
             recusa = erro.getMessage();
@@ -177,25 +184,53 @@ public class ConviteActivity extends Activity {
         return a.dono.equals(b.dono) && a.repo.equals(b.repo) && a.caminho.equals(b.caminho);
     }
 
-    /** Pede confirmação antes de o widget passar a mostrar outra escala. */
-    private void perguntarTroca(String codigo, Convite novo) {
+    /** Diz se os dois convites são o mesmo, campo a campo. */
+    private static boolean igual(Convite a, Convite b) {
+        return mesmaEscala(a, b) && a.token.equals(b.token) && a.chave.equals(b.chave) && a.app.equals(b.app);
+    }
+
+    /**
+     * Pede confirmação antes de usar um convite novo. O texto diz a escala e o endereço que o
+     * toque no widget vai abrir, que é o que um convite forjado tentaria trocar.
+     */
+    private void confirmar(String codigo, Convite novo, Convite atual) {
+        String endereco = Uri.parse(novo.app).getHost();
+        boolean outraEscala = atual != null && !mesmaEscala(atual, novo);
+        int titulo;
+        int texto;
+        int botao;
+        if (atual == null) {
+            titulo = R.string.confirmar_primeiro_titulo;
+            texto = R.string.confirmar_primeiro_texto;
+            botao = R.string.confirmar_primeiro_botao;
+        } else if (outraEscala) {
+            titulo = R.string.troca_titulo;
+            texto = R.string.troca_texto;
+            botao = R.string.troca_confirmar;
+        } else {
+            titulo = R.string.atualizar_convite_titulo;
+            texto = R.string.atualizar_convite_texto;
+            botao = R.string.atualizar_convite_botao;
+        }
         new AlertDialog.Builder(this)
-                .setTitle(R.string.troca_titulo)
-                .setMessage(getString(R.string.troca_texto, novo.dono, novo.repo))
-                .setPositiveButton(R.string.troca_confirmar, (dialogo, qual) -> {
-                    aplicar(codigo, true);
+                .setTitle(titulo)
+                .setMessage(getString(texto, novo.dono, novo.repo, endereco))
+                .setPositiveButton(botao, (dialogo, qual) -> {
+                    aplicar(codigo, outraEscala);
                     atualizarTela();
                 })
-                .setNegativeButton(R.string.troca_manter, null)
+                .setNegativeButton(atual == null ? R.string.confirmar_cancelar : R.string.troca_manter, null)
                 .show();
     }
 
     /** Guarda o convite conferido e pede a primeira sincronia com ele. */
     private void aplicar(String codigo, boolean outraEscala) {
-        if (outraEscala) {
-            armazenamento.apagarEscala();
+        synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+            if (outraEscala) {
+                armazenamento.apagarEscala();
+            }
+            armazenamento.guardarConvite(codigo);
         }
-        armazenamento.guardarConvite(codigo);
         recusa = null;
         Sincronizador.garantirPeriodico(this);
         armazenamento.marcarSincronizando(System.currentTimeMillis());

@@ -40,7 +40,16 @@ public final class Convite {
 
     private static final Pattern DONO = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,38}");
     private static final Pattern REPO = Pattern.compile("[A-Za-z0-9._-]{1,100}");
-    private static final Pattern CAMINHO = Pattern.compile("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*");
+    /**
+     * Um pedaço do caminho entre barras. O caminho é conferido pedaço a pedaço, num laço: o
+     * padrão de grupo repetido que havia aqui estourava a pilha com um caminho de milhares de
+     * pastas, e um link forjado fechava o app (revisão de 2026-12-03). O JavaScript segue a
+     * mesma regra (app/js/dominio/convite.js), e os vetores conferem as duas.
+     */
+    private static final Pattern SEGMENTO = Pattern.compile("[A-Za-z0-9._-]+");
+    /** Tamanho máximo do caminho e do código do convite, os mesmos do JavaScript. */
+    private static final int MAXIMO_DO_CAMINHO = 255;
+    private static final int MAXIMO_DO_CODIGO = 4096;
     private static final Pattern TOKEN =
             Pattern.compile("(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})");
     private static final Pattern CHAVE = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -107,7 +116,7 @@ public final class Convite {
         String limpo = semEspacos(texto);
         int marca = limpo.indexOf(MARCA);
         String codigo = marca >= 0 ? limpo.substring(marca + MARCA.length()) : limpo;
-        if (codigo.isEmpty() || !CODIGO.matcher(codigo).matches()) {
+        if (codigo.isEmpty() || codigo.length() > MAXIMO_DO_CODIGO || !CODIGO.matcher(codigo).matches()) {
             throw new ErroDeConvite(NAO_EH_CONVITE);
         }
 
@@ -158,11 +167,11 @@ public final class Convite {
 
     /** Diz se um caminho de arquivo é relativo e não sobe de pasta. */
     private static boolean caminhoValido(String caminho) {
-        if (caminho == null || !CAMINHO.matcher(caminho).matches()) {
+        if (caminho == null || caminho.isEmpty() || caminho.length() > MAXIMO_DO_CAMINHO) {
             return false;
         }
-        for (String parte : caminho.split("/")) {
-            if (parte.equals(".") || parte.equals("..")) {
+        for (String parte : caminho.split("/", -1)) {
+            if (!SEGMENTO.matcher(parte).matches() || parte.equals(".") || parte.equals("..")) {
                 return false;
             }
         }

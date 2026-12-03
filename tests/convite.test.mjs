@@ -91,3 +91,14 @@ test('convite: validarConexao diz qual campo corrigir', () => {
   assert.deepEqual(Object.keys(erros).sort(), ['caminho', 'dono', 'repo', 'token']);
   assert.match(erros.token, /github_pat_/);
 });
+
+test('convite: caminho longo demais ou com milhares de pastas é recusado sem travar', () => {
+  const longo = `${'a/'.repeat(127)}b`;
+  assert.equal(longo.length, 255);
+  assert.deepEqual(lerConvite(linkDoConvite({ ...DADOS, caminho: longo })).caminho, longo, '255 caracteres ainda valem');
+  assert.throws(() => criarConvite({ ...DADOS, caminho: `${longo}c` }), undefined, '256 não');
+  const milhares = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, caminho: `${'a/'.repeat(20_000)}b` })));
+  assert.throws(() => lerConvite(milhares), /convite/);
+  assert.throws(() => lerConvite('A'.repeat(4097)), /convite/, 'código acima de 4096 caracteres');
+  assert.throws(() => criarConvite({ ...DADOS, caminho: 'a//b' }), undefined, 'pasta vazia no meio');
+});

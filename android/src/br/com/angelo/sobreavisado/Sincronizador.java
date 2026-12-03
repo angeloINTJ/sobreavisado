@@ -110,17 +110,46 @@ public class Sincronizador extends JobService {
         return parametros.getJobId() == ID_PERIODICO;
     }
 
+    /**
+     * O armazenamento visto por uma rodada: grava a escala (ou a falha) só se o convite
+     * guardado ainda é o que a rodada usou. Se um convite novo chegou no meio da rodada, o
+     * que ela baixou é da escala antiga e fica de fora; a rodada do convite novo já foi pedida.
+     */
+    private static Sincronia.Armazem soDoMesmoConvite(Armazenamento armazenamento, String codigoUsado) {
+        return new Sincronia.Armazem() {
+            @Override
+            public void guardarEscala(String escalaJson, long agoraMs) throws java.io.IOException {
+                synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+                    if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
+                        armazenamento.guardarEscala(escalaJson, agoraMs);
+                    }
+                }
+            }
+
+            @Override
+            public void guardarFalha(Sincronia.Resultado falha, long agoraMs) {
+                synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+                    if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
+                        armazenamento.guardarFalha(falha, agoraMs);
+                    }
+                }
+            }
+        };
+    }
+
     /** Uma rodada completa, com o redesenho e o aviso à tela no fim. Devolve o resultado, ou null sem convite. */
     private static Resultado sincronizar(Context contexto) {
         Armazenamento armazenamento = new Armazenamento(contexto);
         Resultado resultado = null;
         try {
+            String codigoUsado = armazenamento.codigoDoConvite();
             Convite convite = armazenamento.convite();
             if (convite == null) {
                 armazenamento.marcarSincronizando(0L);
             } else {
                 synchronized (TRAVA) {
-                    resultado = Sincronia.executar(convite, new GitHub(), armazenamento, System.currentTimeMillis());
+                    resultado = Sincronia.executar(convite, new GitHub(), soDoMesmoConvite(armazenamento, codigoUsado),
+                            System.currentTimeMillis());
                 }
             }
         } catch (RuntimeException erro) {

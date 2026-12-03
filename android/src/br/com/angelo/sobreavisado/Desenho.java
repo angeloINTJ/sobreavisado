@@ -145,7 +145,9 @@ final class Desenho {
             long sincronizandoDesde = armazenamento.sincronizandoDesde();
             return new Estado(
                     armazenamento.convite(), escala, armazenamento.ultimaSincronia(), armazenamento.falha(),
-                    sincronizandoDesde > 0 && agoraMs - sincronizandoDesde < PRAZO_DO_ATUALIZANDO_MS,
+                    // Um relógio que voltou (decorrido negativo) não deixa o "Atualizando…" eterno.
+                    sincronizandoDesde > 0 && agoraMs >= sincronizandoDesde
+                            && agoraMs - sincronizandoDesde < PRAZO_DO_ATUALIZANDO_MS,
                     agoraMs, agora, plantao, semana);
         }
 

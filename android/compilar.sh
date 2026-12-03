@@ -67,7 +67,12 @@ done
 
 VERSION_NAME="$(sed -nE 's/^[[:space:]]*"version":[[:space:]]*"([^"]+)".*/\1/p' "${RAIZ}/package.json" | head -n 1)"
 [[ -n "${VERSION_NAME}" ]] || erro "não achei a versão em package.json."
-VERSION_CODE="$(git -C "${RAIZ}" rev-list --count HEAD 2> /dev/null || echo 1)"
+# Sem o histórico do git (cópia em zip, clone raso), não há como saber o versionCode certo:
+# um número menor que o do app instalado gera um APK que não atualiza nada. Melhor parar.
+VERSION_CODE="$(git -C "${RAIZ}" rev-list --count HEAD 2> /dev/null)" \
+  || erro "não foi possível contar os commits do repositório (o versionCode vem daí). Compile de um clone completo do git."
+[[ "$(git -C "${RAIZ}" rev-parse --is-shallow-repository 2> /dev/null)" == "false" ]] \
+  || erro "o clone é raso: a contagem de commits seria menor que a real. Rode git fetch --unshallow."
 
 echo "== Compilando o app do widget ${VERSION_NAME} (versionCode ${VERSION_CODE})"
 echo "   plataforma:  ${PLATAFORMA}"
@@ -158,7 +163,7 @@ rm -f "${APK}"
 
 echo "== Conferindo o APK"
 "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs "${APK}" | grep -E '^(Verifies|Verified using|Number of signers|Signer #1 certificate (DN|SHA-256))' | sed 's/^/   /'
-"${BUILD_TOOLS}/aapt2" dump badging "${APK}" | grep -E '^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity|application-label:)' | sed 's/^/   /'
+"${BUILD_TOOLS}/aapt2" dump badging "${APK}" | grep -E '^(package|sdkVersion|minSdkVersion|targetSdkVersion|uses-permission|launchable-activity|application-label:)' | sed 's/^/   /'
 
 echo
 echo "[ok] APK compilado e assinado: ${APK}"

@@ -21,10 +21,14 @@
     - ConviteActivity: o ícone do app e o alvo do link sobreavisado://convite/<codigo>, que o
       PWA abre por um link intent:// no Chrome.
     - WidgetSobreaviso: o AppWidgetProvider. Recebe também os avisos do sistema que mexem no
-      desenho (boot, hora e fuso mudados, virada do dia, app atualizado) e os dois avisos do
-      próprio app (alarme de redesenho e o toque em Atualizar). É exportado porque o
-      lançador e o sistema precisam alcançá-lo; o que ele aceita de fora é só redesenhar ou
-      pedir uma sincronia, sem parâmetro nenhum.
+      desenho (boot, hora e fuso mudados, app atualizado) e os dois avisos do próprio app
+      (alarme de redesenho e o toque em Atualizar). NÃO é exportado: os avisos do sistema e
+      do AppWidgetService chegam pelo processo do sistema, e o alarme e o toque são
+      PendingIntents do próprio app. Exportado, qualquer app instalado poderia disparar
+      sincronias em série e gastar o limite de pedidos do token (revisão de 2026-12-03). É
+      também a forma do exemplo oficial de widget do Android. A virada do dia não vem do
+      DATE_CHANGED, que não chega a receptor de manifesto desde o Android 8, e sim do alarme
+      da meia-noite.
     - Sincronizador: o JobService da sincronia. Só o sistema (permissão BIND_JOB_SERVICE) o
       aciona.
 
@@ -49,8 +53,11 @@
         android:theme="@style/Tema"
         android:usesCleartextTraffic="false">
 
+        <!-- configChanges: girar a tela não recria a tela, e o diálogo de confirmação do
+             convite não se perde. -->
         <activity
             android:name=".ConviteActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -69,7 +76,7 @@
 
         <receiver
             android:name=".WidgetSobreaviso"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/app_nome">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -77,7 +84,6 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="android.intent.action.DATE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

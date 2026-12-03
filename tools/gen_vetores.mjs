@@ -152,7 +152,10 @@ function vetoresDeConvite() {
   };
   const codificar = (objeto) => paraBase64Url(new TextEncoder().encode(JSON.stringify(objeto)));
   return {
-    validos: [{ codigo: criarConvite(dados), esperado: dados }],
+    validos: [
+      { codigo: criarConvite(dados), esperado: dados },
+      { codigo: criarConvite({ ...dados, caminho: `${'a/'.repeat(127)}b` }), esperado: { ...dados, caminho: `${'a/'.repeat(127)}b` } },
+    ],
     recusados: [
       { motivo: 'não é base64', codigo: 'isto não é um convite' },
       { motivo: 'versão mais nova', codigo: codificar({ ...dados, v: 99 }) },
@@ -160,6 +163,9 @@ function vetoresDeConvite() {
       { motivo: 'chave curta', codigo: codificar({ v: 1, ...dados, chave: 'abc' }) },
       { motivo: 'app sem https', codigo: codificar({ v: 1, ...dados, app: 'http://exemplo.com/' }) },
       { motivo: 'caminho que sobe de pasta', codigo: codificar({ v: 1, ...dados, caminho: '../fora.json' }) },
+      { motivo: 'caminho com 256 caracteres', codigo: codificar({ v: 1, ...dados, caminho: `${'a/'.repeat(127)}bc` }) },
+      { motivo: 'caminho com pasta vazia', codigo: codificar({ v: 1, ...dados, caminho: 'a//b' }) },
+      { motivo: 'caminho com milhares de pastas (estourava a pilha no Java)', codigo: codificar({ v: 1, ...dados, caminho: `${'a/'.repeat(20000)}b` }) },
     ],
   };
 }
