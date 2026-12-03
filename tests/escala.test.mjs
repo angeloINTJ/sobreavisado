@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import { somarDias } from '../app/js/dominio/datas.js';
 import {
   AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, documentoVazio,
-  maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
+  leituraExigida, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
@@ -334,4 +334,62 @@ test('escala: validarPessoa cobra o nome e o tamanho dele', () => {
   assert.deepEqual(validarPessoa({ nome: 'Ana' }), {});
   assert.match(validarPessoa({ nome: '   ' }).nome, /nome/);
   assert.match(validarPessoa({ nome: 'A'.repeat(41) }).nome, /40/);
+});
+
+// leituraExigida: a menor versão de leitor capaz de ler pessoas, dias e ajustes.
+// O widget a confere (recusa só o que exige mais que ele tem); o Java a repete, e
+// tests/vetores/leitura.json, gerado por tools/gen_vetores.mjs, confere os dois.
+
+test('escala: leituraExigida devolve a leitura que o documento declara', () => {
+  assert.equal(leituraExigida({ formato: 2, leitura: 1 }), 1, 'formato 2 que um leitor 1 lê');
+  assert.equal(leituraExigida({ formato: 3, leitura: 1 }), 1, 'formato 3 que um leitor 1 lê');
+  assert.equal(leituraExigida({ formato: 2, leitura: 2 }), 2, 'formato 2 que pede um leitor 2');
+  assert.equal(leituraExigida({ leitura: 4 }), 4, 'sem formato, a leitura vale');
+  assert.equal(leituraExigida({ formato: 1, leitura: 3 }), 3, 'a leitura manda, mesmo maior que o formato');
+});
+
+test('escala: sem leitura, vale o formato (a regra de antes)', () => {
+  assert.equal(leituraExigida({ formato: 1 }), 1);
+  assert.equal(leituraExigida({ formato: 2 }), 2);
+  assert.equal(leituraExigida({ formato: 99, pessoas: {} }), 99);
+});
+
+test('escala: sem leitura nem formato, vale 1', () => {
+  for (const bruto of [{}, { pessoas: {}, dias: {} }, { formato: null, leitura: null }]) {
+    assert.equal(leituraExigida(bruto), 1, JSON.stringify(bruto));
+  }
+});
+
+test('escala: o que não é documento exige a leitura 1, sem lançar exceção', () => {
+  for (const bruto of [null, undefined, 42, 'texto', true, []]) {
+    assert.equal(leituraExigida(bruto), 1, JSON.stringify(bruto));
+  }
+});
+
+test('escala: leitura e formato só contam como inteiros seguros', () => {
+  // Texto e número quebrado na leitura não contam: vale o formato.
+  assert.equal(leituraExigida({ formato: 2, leitura: '1' }), 2, 'o texto "1" não é a leitura 1');
+  assert.equal(leituraExigida({ formato: 2, leitura: 1.5 }), 2, '1.5 não é inteiro');
+  // E também não viram a leitura exigida: vale o formato, que aqui é 1.
+  assert.equal(leituraExigida({ formato: 1, leitura: '2' }), 1, 'o texto "2" não é a leitura 2');
+  assert.equal(leituraExigida({ formato: 1, leitura: 1.5 }), 1, '1.5 não vira a leitura exigida');
+  const naoInteiros = [
+    ['NaN', NaN], ['Infinity', Infinity], ['2^53', 2 ** 53], ['null', null], ['true', true], ['lista', [1]], ['objeto', { n: 1 }],
+  ];
+  for (const [nome, valor] of naoInteiros) {
+    assert.equal(leituraExigida({ formato: 2, leitura: valor }), 2, `leitura ${nome} cai no formato`);
+    assert.equal(leituraExigida({ formato: valor }), 1, `formato ${nome} cai no 1`);
+  }
+  assert.equal(leituraExigida({ formato: '2' }), 1, 'o texto "2" não é o formato 2');
+  assert.equal(leituraExigida({ formato: 2.5 }), 1, '2.5 não é inteiro');
+});
+
+test('escala: leitura e formato abaixo de 1 não contam', () => {
+  // Nenhuma versão é 0 ou negativa. Um documento corrompido com leitura 0 não
+  // pode destravar um formato que o widget não conhece.
+  assert.equal(leituraExigida({ formato: 99, leitura: 0 }), 99, 'leitura 0 não destrava o formato 99');
+  assert.equal(leituraExigida({ formato: 2, leitura: -1 }), 2, 'leitura negativa cai no formato');
+  assert.equal(leituraExigida({ leitura: 0 }), 1, 'leitura 0 sem formato: vale 1');
+  assert.equal(leituraExigida({ formato: 0 }), 1, 'formato 0 cai no 1');
+  assert.equal(leituraExigida({ formato: -5, leitura: -5 }), 1);
 });

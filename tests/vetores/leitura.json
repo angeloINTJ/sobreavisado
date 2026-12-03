@@ -1,0 +1,143 @@
+{
+  "leituraDoWidget": 1,
+  "casos": [
+    {
+      "motivo": "sem formato nem leitura",
+      "documento": {
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 1",
+      "documento": {
+        "formato": 1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 2 sem leitura",
+      "documento": {
+        "formato": 2,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 2 com leitura 1",
+      "documento": {
+        "formato": 2,
+        "leitura": 1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 3 com leitura 1",
+      "documento": {
+        "formato": 3,
+        "leitura": 1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 2 com leitura 2",
+      "documento": {
+        "formato": 2,
+        "leitura": 2,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 2 com leitura em texto (string)",
+      "documento": {
+        "formato": 2,
+        "leitura": "1",
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 2 com leitura quebrada (1.5)",
+      "documento": {
+        "formato": 2,
+        "leitura": 1.5,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 1 com leitura em texto (string)",
+      "documento": {
+        "formato": 1,
+        "leitura": "2",
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 1 com leitura quebrada (1.5)",
+      "documento": {
+        "formato": 1,
+        "leitura": 1.5,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
+      "motivo": "formato 99 com leitura 0",
+      "documento": {
+        "formato": 99,
+        "leitura": 0,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 99,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 2 com leitura negativa",
+      "documento": {
+        "formato": 2,
+        "leitura": -1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 0 sem leitura",
+      "documento": {
+        "formato": 0,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    }
+  ]
+}

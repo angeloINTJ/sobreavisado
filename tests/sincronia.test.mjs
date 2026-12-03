@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { cifrar, decifrar, ErroDeCifra, gerarChave } from '../app/js/dados/cripto.js';
 import { ErroDoGitHub, criarClienteGitHub } from '../app/js/dados/github.js';
 import { sincronizar } from '../app/js/dados/sincronia.js';
-import { ErroDeFormato, documentoVazio } from '../app/js/dominio/escala.js';
+import { ErroDeFormato, documentoVazio, leituraExigida } from '../app/js/dominio/escala.js';
 import { mesmoConteudo } from '../app/js/dominio/mesclagem.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
@@ -57,7 +57,7 @@ test('sincronia: a primeira sincronia cria o arquivo cifrado', async () => {
   assert.equal(mesmoConteudo(await escalaNoGitHub(github, a.chave), a.documento), true);
 });
 
-test('sincronia: o arquivo gravado é do formato 2, legível por quem lê o formato 1', async () => {
+test('sincronia: o arquivo gravado é do formato 2 e exige só a leitura 1, a do widget 0.1.1', async () => {
   const github = criarGitHubFalso();
   const a = aparelho(github, gerarChave());
   marcarDia(a, '2026-12-01', 'ana', 10, 'cel-a');
@@ -66,6 +66,9 @@ test('sincronia: o arquivo gravado é do formato 2, legível por quem lê o form
   const remoto = await escalaNoGitHub(github, a.chave);
   assert.equal(remoto.formato, 2);
   assert.equal(remoto.leitura, 1);
+  // A regra que o widget aplica (Escala.java repete leituraExigida): o widget
+  // 0.1.1 lê o que exige a leitura 1. O widget 0.1.0, sem essa regra, recusa.
+  assert.equal(leituraExigida(remoto), 1, 'o widget 0.1.1 lê este arquivo');
 });
 
 test('sincronia: um aparelho novo recebe a escala sem regravar', async () => {

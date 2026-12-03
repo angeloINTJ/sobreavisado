@@ -5,18 +5,24 @@ import br.com.angelo.sobreavisado.nucleo.Escala.Pessoa;
 import br.com.angelo.sobreavisado.nucleo.Json;
 
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * TesteEscala.java: a leitura do documento da escala pelo widget.
  *
- * Confere o que o widget decide sobre o documento (formato mais novo é
- * recusado, JSON que não é objeto também), os ajustes com o padrão do PWA, e
- * os dados de uma pessoa: nome, telefone só com dígitos, foto só se for um
- * data: de imagem dentro do limite. Tudo o que está fora do formato vale como
- * ausente, sem exceção: o widget não pode cair por causa de um documento
+ * Confere o que o widget decide sobre o documento (recusa o que exige uma
+ * leitura mais nova que a dele, e a exigida é o `leitura` do documento ou, sem
+ * ele, o `formato`; JSON que não é objeto também), os ajustes com o padrão do
+ * PWA, e os dados de uma pessoa: nome, telefone só com dígitos, foto só se for
+ * um data: de imagem dentro do limite. Tudo o que está fora do formato vale
+ * como ausente, sem exceção: o widget não pode cair por causa de um documento
  * estranho.
+ *
+ * Os casos de leitura vêm também de tests/vetores/leitura.json: o JavaScript
+ * diz que documentos o widget lê e quais recusa.
  */
 final class TesteEscala {
 
@@ -35,6 +41,18 @@ final class TesteEscala {
         }
     }
 
+    /** Confere que o widget lê o texto. Devolve o documento lido, ou null depois de registrar a falha. */
+    private static Map<String, Object> aceita(String rotulo, String texto) {
+        try {
+            Map<String, Object> lido = Escala.ler(texto);
+            Teste.verdadeiro(rotulo + ": é lido", lido != null);
+            return lido;
+        } catch (ErroDeEscala erro) {
+            Teste.falha(rotulo, "o widget recusou o que devia ler: " + erro.getMessage());
+            return null;
+        }
+    }
+
     static void executar() {
         Teste.grupo("Escala: leitura e formato");
         Teste.caso("aceita documentos do formato atual ou sem formato", () -> {
@@ -50,11 +68,48 @@ final class TesteEscala {
             recusa("formato 99", "{\"formato\":99,\"dias\":{}}", true, "Atualize o app do widget");
             recusa("formato 1e3 é um inteiro", "{\"formato\":1e3}", true, "Atualize o app do widget");
         });
+        Teste.caso("um formato mais novo é lido quando a leitura exigida é a do widget", () -> {
+            aceita("formato 2 com leitura 1", "{\"formato\":2,\"leitura\":1}");
+            aceita("formato 3 com leitura 1", "{\"formato\":3,\"leitura\":1}");
+            aceita("formato 99 com leitura 1.0 (inteiro)", "{\"formato\":99,\"leitura\":1.0}");
+            aceita("leitura em texto não conta: vale o formato 1", "{\"formato\":1,\"leitura\":\"2\"}");
+            aceita("leitura 1.5 não conta: vale o formato 1", "{\"formato\":1,\"leitura\":1.5}");
+            recusa("formato 2 com leitura 2", "{\"formato\":2,\"leitura\":2}", true, "Atualize o app do widget");
+            recusa("formato 1 com leitura 2: a leitura manda", "{\"formato\":1,\"leitura\":2}", true, "Atualize o app do widget");
+            recusa("sem formato, com leitura 2", "{\"leitura\":2}", true, "Atualize o app do widget");
+            recusa("leitura em texto não conta: vale o formato 2", "{\"formato\":2,\"leitura\":\"1\"}", true, "Atualize o app do widget");
+            recusa("leitura 1.5 não conta: vale o formato 2", "{\"formato\":2,\"leitura\":1.5}", true, "Atualize o app do widget");
+            recusa("leitura null não conta: vale o formato 2", "{\"formato\":2,\"leitura\":null}", true, "Atualize o app do widget");
+        });
         Teste.caso("o que não é um objeto JSON é ilegível, e não vira escala vazia", () -> {
             for (String texto : new String[] {"[]", "\"x\"", "5", "null", "true", "", "{", "isto não é json", "{\"formato\":1,}"}) {
                 recusa("ilegível <" + texto + ">", texto, false, "não é legível");
             }
             Teste.lanca("null", ErroDeEscala.class, () -> Escala.ler(null));
+        });
+
+        Teste.grupo("Escala: leitura exigida");
+        Teste.caso("vale a leitura do documento, depois o formato, depois 1", () -> {
+            Teste.igual("o widget é a leitura 1", 1, Escala.LEITURA);
+            Teste.igual("formato 2 com leitura 1", 1L, Escala.leituraExigida(doc("{'formato':2,'leitura':1}")));
+            Teste.igual("formato 3 com leitura 1", 1L, Escala.leituraExigida(doc("{'formato':3,'leitura':1}")));
+            Teste.igual("formato 2 com leitura 2", 2L, Escala.leituraExigida(doc("{'formato':2,'leitura':2}")));
+            Teste.igual("sem formato, com leitura 4", 4L, Escala.leituraExigida(doc("{'leitura':4}")));
+            Teste.igual("a leitura manda, mesmo maior que o formato", 3L, Escala.leituraExigida(doc("{'formato':1,'leitura':3}")));
+            Teste.igual("leitura 1.0 é inteiro", 1L, Escala.leituraExigida(doc("{'formato':2,'leitura':1.0}")));
+            Teste.igual("sem leitura vale o formato 1", 1L, Escala.leituraExigida(doc("{'formato':1}")));
+            Teste.igual("sem leitura vale o formato 2", 2L, Escala.leituraExigida(doc("{'formato':2}")));
+            Teste.igual("sem leitura vale o formato 99", 99L, Escala.leituraExigida(doc("{'formato':99,'pessoas':{}}")));
+            Teste.igual("sem nenhum dos dois vale 1", 1L, Escala.leituraExigida(doc("{}")));
+            Teste.igual("documento null vale 1", 1L, Escala.leituraExigida(null));
+        });
+        Teste.caso("texto, número quebrado e o que não é número não contam como inteiros", () -> {
+            for (String ruim : new String[] {"'1'", "1.5", "null", "true", "[1]", "{}", "1e999", "9007199254740992"}) {
+                Teste.igual("leitura " + ruim + " cai no formato 2", 2L, Escala.leituraExigida(doc("{'formato':2,'leitura':" + ruim + "}")));
+                Teste.igual("formato " + ruim + " cai no 1", 1L, Escala.leituraExigida(doc("{'formato':" + ruim + "}")));
+            }
+            Teste.igual("o texto '2' não vira a leitura exigida", 1L, Escala.leituraExigida(doc("{'formato':1,'leitura':'2'}")));
+            Teste.igual("o 1.5 não vira a leitura exigida", 1L, Escala.leituraExigida(doc("{'formato':1,'leitura':1.5}")));
         });
 
         Teste.grupo("Escala: ajustes");
@@ -162,6 +217,51 @@ final class TesteEscala {
             byte[] grande = Escala.fotoEmBytes(prefixo + "A".repeat(200_000 - prefixo.length() - 3));
             Teste.verdadeiro("uma foto no limite decodifica sem estourar a pilha", grande != null && grande.length > 140_000);
         });
+    }
+
+    /** Os vetores do JavaScript: cada documento de tests/vetores/leitura.json é lido ou recusado como lá. */
+    static void executarVetores(Map<String, Object> vetor) {
+        Teste.grupo("Escala: vetores de leitura do JavaScript");
+        Teste.caso("Apoio.json monta o texto exato, e Json.ler o devolve igual", () -> {
+            Map<String, Object> valor = new LinkedHashMap<>();
+            valor.put("formato", 2.0);
+            valor.put("leitura", 1.5);
+            valor.put("texto", "aspas \" barra \\ quebra \n tab \t acento é");
+            List<Object> lista = new ArrayList<>();
+            lista.add(1.0);
+            lista.add("x");
+            lista.add(null);
+            lista.add(true);
+            lista.add(new LinkedHashMap<String, Object>());
+            valor.put("lista", lista);
+            valor.put("nada", null);
+            String esperado = "{\"formato\":2,\"leitura\":1.5,\"texto\":\"aspas \\\" barra \\\\ quebra \\n tab \\u0009 acento é\","
+                    + "\"lista\":[1,\"x\",null,true,{}],\"nada\":null}";
+            Teste.igual("o texto montado", esperado, Apoio.json(valor));
+            Teste.igual("o texto lido de volta", valor, Json.ler(Apoio.json(valor)));
+        });
+
+        Teste.igual("os vetores valem para a leitura do widget", Json.inteiro(vetor.get("leituraDoWidget")), Long.valueOf(Escala.LEITURA));
+        List<Object> casos = Json.lista(vetor.get("casos"));
+        Teste.verdadeiro("há casos nos vetores", casos != null && casos.size() >= 8);
+        for (int i = 0; casos != null && i < casos.size(); i++) {
+            Map<String, Object> caso = Json.objeto(casos.get(i));
+            String motivo = caso == null ? "caso " + i : String.valueOf(caso.get("motivo"));
+            Teste.caso(motivo, () -> {
+                Map<String, Object> documento = Json.objeto(caso.get("documento"));
+                String texto = Apoio.json(documento);
+                Teste.igual(motivo + ": o texto montado volta ao documento do vetor", documento, Json.ler(texto));
+                Teste.igual(motivo + ": leitura exigida", Json.inteiro(caso.get("exigida")), Long.valueOf(Escala.leituraExigida(documento)));
+                if ((Boolean) caso.get("aceito")) {
+                    Map<String, Object> lido = aceita(motivo, texto);
+                    if (lido != null) {
+                        Teste.igual(motivo + ": devolve o documento do vetor", documento, lido);
+                    }
+                } else {
+                    recusa(motivo, texto, true, "Atualize o app do widget");
+                }
+            });
+        }
     }
 
     private static String fotoDe(String foto) throws Exception {

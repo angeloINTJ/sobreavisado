@@ -27,12 +27,13 @@ import br.com.angelo.sobreavisado.nucleo.Sincronia.Resultado;
  * O QUE UMA RODADA FAZ
  * --------------------
  * Tudo está em Sincronia.executar (núcleo, com testes no JVM): baixa, decifra, confere
- * que é JSON com formato menor ou igual a 1 (um formato maior não é gravado, e o widget
- * diz "Atualize o app do widget."), guarda a escala decifrada e a hora no armazenamento
- * privado. Qualquer falha (rede, 401, 403, 404, chave trocada, arquivo estranho) só anota
- * o motivo, que vira um texto curto no rodapé do widget: a última escala boa fica. Aqui
- * só entram o que é do Android: trabalho de rede fora da thread principal, o job pedir
- * nova tentativa, o redesenho dos widgets e o aviso à tela do app.
+ * que é JSON e que a leitura exigida (o campo `leitura`; sem ele, o `formato`) é menor ou
+ * igual a 1 (uma leitura maior não é gravada, e o widget diz "Atualize o app do widget."),
+ * guarda a escala decifrada e a hora no armazenamento privado. Qualquer falha (rede, 401,
+ * 403, 404, chave trocada, arquivo estranho) só anota o motivo, que vira um texto curto no
+ * rodapé do widget: a última escala boa fica. Aqui só entram o que é do Android: trabalho
+ * de rede fora da thread principal, o job pedir nova tentativa, o redesenho dos widgets e
+ * o aviso à tela do app.
  *
  * Duas rodadas ao mesmo tempo (o periódico e o avulso podem coincidir) esperam uma pela
  * outra: o arquivo da escala só tem um escritor por vez.
