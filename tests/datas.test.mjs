@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  chaveDe, dataDe, diaDaSemana, diasDaSemana, diasEntre, ehChave, ehHora, gradeDoMes, inicioDaSemana, instante,
-  somarDias, ultimoDiaDoMes,
+  chaveDe, dataDe, diaDaSemana, diasDaSemana, diasDoMes, diasEntre, ehChave, ehHora, ehMes, gradeDoMes, inicioDaSemana,
+  instante, somarDias, ultimoDiaDoMes,
 } from '../app/js/dominio/datas.js';
 
 test('datas: chaveDe usa o fuso local e completa com zeros', () => {
@@ -102,4 +102,31 @@ test('datas: instante monta a data local no dia e na hora', () => {
   const momento = instante('2026-12-03', '07:30');
   assert.deepEqual([momento.getFullYear(), momento.getMonth(), momento.getDate(), momento.getHours(), momento.getMinutes()],
     [2026, 11, 3, 7, 30]);
+});
+
+// ehMes e diasDoMes moravam em escala.js, privados; saíram para cá quando a
+// proposta do mês (propostas.js) passou a receber o mês da barra de endereço.
+
+test('datas: ehMes aceita só meses que existem, no formato exato', () => {
+  for (const bom of ['2027-01', '2026-12', '2028-02']) assert.equal(ehMes(bom), true, bom);
+  const ruins = [
+    '2027-13', '2027-00', '2027-1', '27-01', '2027-01-01', ' 2027-01', '2027-01 ', 'janeiro', '',
+    'constructor', '__proto__', 'toString', null, undefined, 202701, ['2027-01'],
+  ];
+  for (const ruim of ruins) assert.equal(ehMes(ruim), false, String(ruim));
+});
+
+test('datas: diasDoMes lista os dias do mês em ordem, de 28 a 31', () => {
+  for (const [mes, tamanho] of [['2027-02', 28], ['2028-02', 29], ['2026-11', 30], ['2026-12', 31]]) {
+    const dias = diasDoMes(mes);
+    assert.equal(dias.length, tamanho, mes);
+    assert.equal(dias[0], `${mes}-01`, mes);
+    assert.equal(dias.at(-1), `${mes}-${tamanho}`, mes);
+    assert.ok(dias.every((dia, indice) => indice === 0 || dia === somarDias(dias[indice - 1], 1)), `${mes}: dias seguidos`);
+  }
+});
+
+test('datas: diasDoMes recusa o que não é mês, em vez de inventar um dia', () => {
+  // Sem a conferência, "2027-13" daria ["2027-13-01"], um dia que não existe.
+  for (const ruim of ['2027-13', 'constructor', '', null]) assert.throws(() => diasDoMes(ruim), TypeError, String(ruim));
 });
