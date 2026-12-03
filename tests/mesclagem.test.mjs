@@ -6,17 +6,22 @@
  * sincronizam em qualquer ordem e terminam com a mesma escala. Além dos
  * casos escritos à mão, um gerador com semente fixa sorteia cópias com
  * conflitos e empates e confere as três propriedades.
+ *
+ * Nos pedidos o estado vem antes do carimbo (venceNoPedido): o sorteio cobre
+ * os quatro estados, para a ordem dos pedidos também ser posta à prova.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { documentoVazio } from '../app/js/dominio/escala.js';
-import { canonico, mesclar, mesmoConteudo } from '../app/js/dominio/mesclagem.js';
+import { canonico, mesclar, mesmoConteudo, venceNoPedido } from '../app/js/dominio/mesclagem.js';
 
 const pessoa = (nome, t, por, extra = {}) => ({ nome, telefone: '', foto: null, ordem: 0, removida: false, t, por, ...extra });
+const pedido = (estado, t, por) => ({ de: 'ana', para: 'bruno', entrega: ['2026-12-01'], recebe: ['2026-12-03'], estado, t, por });
 
-function doc({ pessoas = {}, dias = {}, ajustes = null, modelo = null } = {}) {
-  return { formato: 1, pessoas, dias, ajustes, modelo };
+/** Um documento do formato atual com as partes dadas; o resto, vazio. */
+function doc(partes = {}) {
+  return { ...documentoVazio(), ...partes };
 }
 
 test('mesclagem: dias diferentes se somam', () => {
@@ -81,6 +86,53 @@ test('mesclagem: documento vazio é o elemento neutro', () => {
   assert.deepEqual(mesclar(documentoVazio(), a), a);
 });
 
+test('mesclagem: formato e leitura saem como o maior dos dois', () => {
+  const resultado = mesclar({ ...doc(), formato: 2, leitura: 1 }, { ...doc(), formato: 1, leitura: 2 });
+  assert.equal(resultado.formato, 2);
+  assert.equal(resultado.leitura, 2);
+});
+
+test('mesclagem: no pedido o estado vem antes do carimbo', () => {
+  // pendente < recusado = cancelado < aceito; o perdedor de cada par tem o carimbo maior.
+  assert.equal(venceNoPedido(pedido('aceito', 1, 'a'), pedido('cancelado', 9, 'b')), true);
+  assert.equal(venceNoPedido(pedido('aceito', 1, 'a'), pedido('recusado', 9, 'b')), true);
+  assert.equal(venceNoPedido(pedido('recusado', 1, 'a'), pedido('pendente', 9, 'b')), true);
+  assert.equal(venceNoPedido(pedido('cancelado', 1, 'a'), pedido('pendente', 9, 'b')), true);
+  assert.equal(venceNoPedido(pedido('pendente', 9, 'b'), pedido('cancelado', 1, 'a')), false);
+  // Recusado e cancelado têm o mesmo posto: entre eles, vale o carimbo.
+  assert.equal(venceNoPedido(pedido('recusado', 9, 'a'), pedido('cancelado', 1, 'b')), true);
+  assert.equal(venceNoPedido(pedido('cancelado', 9, 'a'), pedido('recusado', 1, 'b')), true);
+  // No mesmo estado, vale o carimbo, como em vence.
+  assert.equal(venceNoPedido(pedido('pendente', 2, 'a'), pedido('pendente', 1, 'b')), true);
+});
+
+test('mesclagem: pedido aceito vence o cancelado, mesmo com carimbo menor', () => {
+  // Bruno aceitou (e com isso a escala aceita já mudou); Ana cancelou depois,
+  // num celular que ainda não tinha visto o aceite.
+  const a = doc({ pedidos: { p1: pedido('aceito', 5, 'cel-b') } });
+  const b = doc({ pedidos: { p1: pedido('cancelado', 9, 'cel-a') } });
+  assert.equal(mesclar(a, b).pedidos.p1.estado, 'aceito');
+  assert.equal(mesclar(b, a).pedidos.p1.estado, 'aceito');
+});
+
+test('mesclagem: aceites de duas pessoas no mesmo mês ficam os dois', () => {
+  const daAna = { dias: ['2027-02-01'], t: 5, por: 'cel-a' };
+  const doBruno = { dias: ['2027-02-02'], t: 7, por: 'cel-b' };
+  const a = doc({ aceites: { '2027-02/ana': daAna } });
+  const b = doc({ aceites: { '2027-02/bruno': doBruno } });
+  const esperado = { '2027-02/ana': daAna, '2027-02/bruno': doBruno };
+  assert.deepEqual(mesclar(a, b).aceites, esperado);
+  assert.deepEqual(mesclar(b, a).aceites, esperado);
+});
+
+test('mesclagem: ausência removida não volta com uma cópia velha', () => {
+  const ferias = { pessoa: 'ana', inicio: '2026-12-20', fim: '2027-01-05', tipo: 'ferias', removida: false, t: 5, por: 'cel-a' };
+  const a = doc({ ausencias: { f1: { ...ferias, removida: true, t: 9 } } });
+  const b = doc({ ausencias: { f1: ferias } });
+  assert.equal(mesclar(a, b).ausencias.f1.removida, true);
+  assert.equal(mesclar(b, a).ausencias.f1.removida, true);
+});
+
 test('mesclagem: canonico ignora a ordem das chaves', () => {
   assert.equal(canonico({ b: 1, a: { d: 2, c: [3, { f: 4, e: 5 }] } }), canonico({ a: { c: [3, { e: 5, f: 4 }], d: 2 }, b: 1 }));
   assert.equal(mesmoConteudo({ x: 1, y: 2 }, { y: 2, x: 1 }), true);
@@ -100,10 +152,20 @@ function sorteador(semente) {
   return { inteiro: (n) => Math.floor(proximo() * n), escolher: (lista) => lista[Math.floor(proximo() * lista.length)] };
 }
 
+const ESTADOS_DO_PEDIDO = ['pendente', 'aceito', 'recusado', 'cancelado'];
+
+/** Fevereiro de 2027 inteiro, com a pessoa que `quem` escolher para cada dia (1 a 28). */
+function fevereiro(quem) {
+  return Object.fromEntries(Array.from({ length: 28 }, (_, indice) => [`2027-02-${String(indice + 1).padStart(2, '0')}`, quem(indice + 1)]));
+}
+const RODIZIO = fevereiro((dia) => ['ana', 'bruno', 'carla'][dia % 3]);
+const VAGO = fevereiro(() => null);
+
 /** Uma cópia sorteada, com poucos valores possíveis para forçar conflitos e empates. */
 function copiaSorteada(sorte) {
   const ids = ['ana', 'bruno', 'carla'];
   const aparelhos = ['a', 'b', 'c'];
+  const carimbo = () => ({ t: sorte.inteiro(4), por: sorte.escolher(aparelhos) });
   const pessoas = {};
   for (const id of ids) {
     if (sorte.inteiro(2)) {
@@ -119,15 +181,54 @@ function copiaSorteada(sorte) {
   const ajustes = sorte.inteiro(2)
     ? { horaPassagem: sorte.escolher(['07:00', '08:00']), primeiroDia: sorte.inteiro(2), t: sorte.inteiro(3), por: sorte.escolher(aparelhos) }
     : null;
-  return doc({ pessoas, dias, ajustes });
+  const pedidos = {};
+  for (const id of ['p1', 'p2']) {
+    if (sorte.inteiro(2)) {
+      pedidos[id] = {
+        de: 'ana', para: 'bruno', entrega: ['2026-12-01'], recebe: sorte.escolher([[], ['2026-12-03']]),
+        estado: sorte.escolher(ESTADOS_DO_PEDIDO), ...carimbo(),
+      };
+    }
+  }
+  const propostas = {};
+  if (sorte.inteiro(2)) {
+    propostas['2027-02'] = {
+      autor: sorte.escolher(ids), dias: { ...sorte.escolher([RODIZIO, VAGO]) }, base: { ...sorte.escolher([RODIZIO, VAGO]) },
+      estado: sorte.escolher(['pendente', 'efetiva', 'descartada']), ...carimbo(),
+    };
+  }
+  const aceites = {};
+  for (const id of ids) {
+    if (sorte.inteiro(2)) aceites[`2027-02/${id}`] = { dias: sorte.escolher([[], ['2027-02-01'], ['2027-02-01', '2027-02-04']]), ...carimbo() };
+  }
+  const ausencias = {};
+  for (const id of ['f1', 'f2']) {
+    if (sorte.inteiro(2)) {
+      ausencias[id] = {
+        pessoa: sorte.escolher(ids), inicio: '2026-12-20', fim: sorte.escolher(['2026-12-20', '2027-01-05']),
+        tipo: sorte.escolher(['ferias', 'indisponivel']), removida: Boolean(sorte.inteiro(2)), ...carimbo(),
+      };
+    }
+  }
+  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias });
 }
 
 test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', () => {
   const sorte = sorteador(20261203);
+  // O sorteio só põe a ordem dos pedidos à prova se o mesmo pedido aparece em
+  // estados diferentes nas duas cópias, e se todos os estados aparecem.
+  const estadosVistos = new Set();
+  let conflitosDeEstado = 0;
   for (let caso = 0; caso < 300; caso += 1) {
     const [a, b, c] = [copiaSorteada(sorte), copiaSorteada(sorte), copiaSorteada(sorte)];
     assert.equal(canonico(mesclar(a, b)), canonico(mesclar(b, a)), `comutativa, caso ${caso}`);
     assert.equal(canonico(mesclar(mesclar(a, b), c)), canonico(mesclar(a, mesclar(b, c))), `associativa, caso ${caso}`);
     assert.equal(canonico(mesclar(a, a)), canonico(a), `idempotente, caso ${caso}`);
+    for (const [id, registro] of Object.entries(a.pedidos)) {
+      estadosVistos.add(registro.estado);
+      if (b.pedidos[id] && b.pedidos[id].estado !== registro.estado) conflitosDeEstado += 1;
+    }
   }
+  assert.deepEqual([...estadosVistos].sort(), [...ESTADOS_DO_PEDIDO].sort(), 'o sorteio cobre os quatro estados de pedido');
+  assert.ok(conflitosDeEstado > 0, 'o sorteio põe o mesmo pedido em estados diferentes');
 });

@@ -16,11 +16,48 @@
  * os campos que não conhece e, ao sincronizar, gravaria de volta a versão
  * mutilada para todos. Por isso um `formato` maior que o deste app lança
  * ErroDeFormato, e a sincronia para sem gravar.
+ *
+ * O FORMATO 2
+ * -----------
+ * Ao que o formato 1 já tinha (pessoas, dias, ajustes, modelo), o formato 2
+ * soma quatro coleções:
+ *   - pedidos: uma troca ou uma passagem de dias, que a outra pessoa aceita;
+ *   - propostas: a escala de um mês, que só vale quando todos os envolvidos
+ *     dão o aceite;
+ *   - aceites: um por pessoa e mês, com os dias dela na versão que aceitou;
+ *   - ausencias: férias e dias indisponíveis, que a própria pessoa marca.
+ * `dias` continua sendo só a escala aceita, a que vale. Quem só lê a escala
+ * (o widget) não precisa das coleções novas, e é isso que `leitura` diz: a
+ * menor versão de quem só lê. Pessoas, dias e ajustes significam no formato 2
+ * o mesmo que no 1, e o documento grava `leitura: 1`.
+ *
+ * Os registros novos são conferidos um a um, sem olhar outras coleções e sem
+ * relógio: a mesma entrada dá o mesmo registro em qualquer aparelho, e a
+ * mesclagem continua sendo escolher, chave a chave, o vencedor. Ao contrário
+ * de uma pessoa, que ganha o padrão num campo ruim, um registro novo
+ * malformado sai inteiro: um pedido remendado, se aceito, trocaria os dias
+ * errados.
+ *
+ * Um documento do formato 1 vira formato 2 sem conversão à parte: a
+ * normalização monta tudo a partir do documento vazio, as coleções novas
+ * ficam vazias e os dias dele passam a ser a escala aceita.
  */
-import { ehChave, ehHora } from './datas.js';
+import { diasEntre, ehChave, ehHora, somarDias } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 1;
+export const FORMATO = 2;
+
+/**
+ * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
+ * ajustes): no formato 2 esses três não mudaram desde o formato 1.
+ */
+export const LEITURA = 1;
+
+/** Mais dias numa ausência, contando o primeiro e o último: dois meses de 31. */
+export const LIMITE_DA_AUSENCIA = 62;
+
+/** Mais dias num pedido, somando os que vão (entrega) e os que vêm (recebe). */
+export const LIMITE_DO_PEDIDO = 62;
 
 /** Os ajustes que valem enquanto ninguém mudou nada. */
 export const AJUSTES_PADRAO = Object.freeze({ horaPassagem: '08:00', primeiroDia: 1 });
@@ -33,6 +70,18 @@ export const LIMITE_DA_FOTO = 200_000;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const FOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+const MES = /^\d{4}-\d{2}$/;
+
+/** A chave de um aceite: "AAAA-MM/<id da pessoa>". As duas partes são conferidas à parte. */
+const CHAVE_DO_ACEITE = /^([^/]*)\/([^/]*)$/;
+
+/**
+ * Os estados de um pedido. A mesclagem dá um posto a cada um
+ * (mesclagem.js, venceNoPedido): um estado novo entra nos dois lugares.
+ */
+const ESTADOS_DO_PEDIDO = new Set(['pendente', 'aceito', 'recusado', 'cancelado']);
+const ESTADOS_DA_PROPOSTA = new Set(['pendente', 'efetiva', 'descartada']);
+const TIPOS_DE_AUSENCIA = new Set(['ferias', 'indisponivel']);
 
 /** O erro de um documento gravado por uma versão mais nova do app. */
 export class ErroDeFormato extends Error {
@@ -47,7 +96,10 @@ export class ErroDeFormato extends Error {
  * @returns {object}
  */
 export function documentoVazio() {
-  return { formato: FORMATO, pessoas: {}, dias: {}, ajustes: null, modelo: null };
+  return {
+    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
+    pedidos: {}, propostas: {}, aceites: {}, ausencias: {},
+  };
 }
 
 /** Diz se um valor é um objeto comum (não null, não lista). */
@@ -100,11 +152,122 @@ function normalizarModelo(bruto) {
   return { semana: [...bruto.semana], girar: bruto.girar, ancora: bruto.ancora, ...carimboDe(bruto) };
 }
 
+/** Diz se um valor é um id (de pessoa, pedido ou ausência). */
+function ehId(valor) {
+  // O typeof vem antes porque ID.test converte o valor em texto: undefined viraria "undefined", que passa.
+  return typeof valor === 'string' && ID.test(valor);
+}
+
+/** Diz se um valor é a chave de um mês que existe ("AAAA-MM"). */
+function ehMes(valor) {
+  return typeof valor === 'string' && MES.test(valor) && ehChave(`${valor}-01`);
+}
+
+/** Os dias de um mês (chave já conferida), em ordem. */
+function diasDoMes(mes) {
+  const dias = [];
+  for (let dia = `${mes}-01`; dia.startsWith(mes); dia = somarDias(dia, 1)) dias.push(dia);
+  return dias;
+}
+
 /**
- * Leva qualquer valor a um documento bem formado: o que não é documento vira
- * o documento vazio; campos desconhecidos saem; registros malformados saem
- * (dias e pessoas) ou viram null (ajustes e modelo); campos ruins de uma
- * pessoa ganham o padrão.
+ * Uma lista de dias em ordem e sem repetição, ou null se não é lista ou tem
+ * um dia que não existe. A ordem importa: canonico (mesclagem.js) compara
+ * listas posição a posição, e a mesma lista em outra ordem viraria outro
+ * registro na mesclagem.
+ */
+function listaDeDias(bruto) {
+  if (!Array.isArray(bruto) || !bruto.every((dia) => ehChave(dia))) return null;
+  return [...new Set(bruto)].sort();
+}
+
+/**
+ * Um mapa dia -> id ou null com exatamente os dias do mês, ou null se falta
+ * ou sobra um dia, ou se algum valor não é id nem null. Um dia que falta
+ * chega como undefined e reprova no valor; com o mesmo número de chaves que
+ * o mês, então, não sobra chave de fora.
+ */
+function mapaDoMes(bruto, mes) {
+  if (!ehObjeto(bruto)) return null;
+  const dias = diasDoMes(mes);
+  if (Object.keys(bruto).length !== dias.length) return null;
+  if (!dias.every((dia) => bruto[dia] === null || ehId(bruto[dia]))) return null;
+  return Object.fromEntries(dias.map((dia) => [dia, bruto[dia]]));
+}
+
+/**
+ * Um pedido: `de` entrega a `para` os dias de `entrega` e recebe dele os de
+ * `recebe` (numa troca, um e um; ao passar dias, `recebe` fica vazio).
+ */
+function normalizarPedido(id, bruto) {
+  if (!ID.test(id) || !ehObjeto(bruto)) return null;
+  const { de, para, estado } = bruto;
+  if (!ehId(de) || !ehId(para) || de === para) return null;
+  const entrega = listaDeDias(bruto.entrega);
+  const recebe = listaDeDias(bruto.recebe);
+  if (!entrega || !recebe || entrega.length === 0) return null;
+  // Um dia não vai e volta no mesmo pedido.
+  if (recebe.some((dia) => entrega.includes(dia))) return null;
+  if (entrega.length + recebe.length > LIMITE_DO_PEDIDO) return null;
+  if (!ESTADOS_DO_PEDIDO.has(estado)) return null;
+  return { de, para, entrega, recebe, estado, ...carimboDe(bruto) };
+}
+
+/**
+ * A proposta de um mês. `dias` é a escala proposta e `base` a escala aceita
+ * do mês quando a proposta foi gravada; as duas cobrem o mês inteiro, para
+ * comparar uma com a outra sem adivinhar o que um dia ausente quer dizer.
+ */
+function normalizarProposta(mes, bruto) {
+  if (!ehMes(mes) || !ehObjeto(bruto) || !ehId(bruto.autor)) return null;
+  const dias = mapaDoMes(bruto.dias, mes);
+  const base = mapaDoMes(bruto.base, mes);
+  if (!dias || !base || !ESTADOS_DA_PROPOSTA.has(bruto.estado)) return null;
+  return { autor: bruto.autor, dias, base, estado: bruto.estado, ...carimboDe(bruto) };
+}
+
+/**
+ * O aceite de uma pessoa à proposta de um mês. A chave traz o mês e a pessoa:
+ * cada pessoa grava o seu registro, e dois aceites feitos ao mesmo tempo em
+ * celulares diferentes não disputam a mesma chave na mesclagem.
+ */
+function normalizarAceite(chave, bruto) {
+  const partes = CHAVE_DO_ACEITE.exec(chave);
+  if (!partes || !ehMes(partes[1]) || !ID.test(partes[2]) || !ehObjeto(bruto)) return null;
+  const dias = listaDeDias(bruto.dias);
+  if (!dias || !dias.every((dia) => dia.startsWith(`${partes[1]}-`))) return null;
+  return { dias, ...carimboDe(bruto) };
+}
+
+/**
+ * Uma ausência (férias ou indisponível), sem texto livre. `removida` é a
+ * lápide: a ausência cancelada fica no documento para a mesclagem não a
+ * trazer de volta de uma cópia velha.
+ */
+function normalizarAusencia(id, bruto) {
+  if (!ID.test(id) || !ehObjeto(bruto)) return null;
+  const { pessoa, inicio, fim, tipo, removida } = bruto;
+  if (!ehId(pessoa) || !ehChave(inicio) || !ehChave(fim)) return null;
+  // Os dois extremos contam: de um dia a ele mesmo é um dia.
+  if (fim < inicio || diasEntre(inicio, fim) + 1 > LIMITE_DA_AUSENCIA) return null;
+  if (!TIPOS_DE_AUSENCIA.has(tipo) || typeof removida !== 'boolean') return null;
+  return { pessoa, inicio, fim, tipo, removida, ...carimboDe(bruto) };
+}
+
+/** As coleções do formato 2 e quem confere cada registro, a chave junto: na proposta e no aceite, ela diz o mês. */
+const COLECOES_NOVAS = [
+  ['pedidos', normalizarPedido],
+  ['propostas', normalizarProposta],
+  ['aceites', normalizarAceite],
+  ['ausencias', normalizarAusencia],
+];
+
+/**
+ * Leva qualquer valor a um documento bem formado do formato atual: o que não
+ * é documento vira o documento vazio; campos desconhecidos saem; registros
+ * malformados saem (pessoas, dias e os das coleções novas) ou viram null
+ * (ajustes e modelo); campos ruins de uma pessoa ganham o padrão. Um
+ * documento do formato 1 sai no formato 2, com as coleções novas vazias.
  * @param {unknown} bruto
  * @returns {object}
  * @throws {ErroDeFormato} se o documento é de um formato mais novo que FORMATO
@@ -129,6 +292,13 @@ export function normalizarDocumento(bruto) {
   }
   documento.ajustes = normalizarAjustes(bruto.ajustes);
   documento.modelo = normalizarModelo(bruto.modelo);
+  for (const [colecao, normalizar] of COLECOES_NOVAS) {
+    if (!ehObjeto(bruto[colecao])) continue;
+    for (const [chave, valor] of Object.entries(bruto[colecao])) {
+      const registro = normalizar(chave, valor);
+      if (registro) documento[colecao][chave] = registro;
+    }
+  }
   return documento;
 }
 
@@ -186,6 +356,10 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.dias).map((registro) => registro.t),
     documento.ajustes?.t ?? 0,
     documento.modelo?.t ?? 0,
+    ...Object.values(documento.pedidos).map((registro) => registro.t),
+    ...Object.values(documento.propostas).map((registro) => registro.t),
+    ...Object.values(documento.aceites).map((registro) => registro.t),
+    ...Object.values(documento.ausencias).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
 }

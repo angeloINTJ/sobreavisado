@@ -4,20 +4,63 @@
  * por normalizarDocumento, que descarta o que não conhece e o que está fora
  * do formato, e recusa um formato mais novo que o do app, que ele não saberia
  * regravar sem perder campos.
+ *
+ * O formato 2 trouxe pedidos, propostas, aceites e ausências. Cada regra de
+ * descarte dessas coleções tem um caso que viola só aquela regra: tirar a
+ * regra do código faz o caso dela falhar.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { somarDias } from '../app/js/dominio/datas.js';
 import {
-  AJUSTES_PADRAO, ErroDeFormato, FORMATO, ajustesDe, documentoVazio, maiorCarimbo, nomeDe, normalizarDocumento,
-  ordemDoRodizio, pessoasAtivas, validarPessoa,
+  AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, documentoVazio,
+  maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias'];
+
+/** `quantos` dias seguidos a partir de `inicio`. */
+function seguidos(inicio, quantos) {
+  return Array.from({ length: quantos }, (_, indice) => somarDias(inicio, indice));
+}
+
+/** Os 28 dias de fevereiro de 2027, o mês da proposta e do aceite daqui. */
+const FEVEREIRO = seguidos('2027-02-01', 28);
+
+/** Uma troca pendente: o dia 1 da Ana pelo dia 3 do Bruno. */
+function pedido() {
+  return { de: 'ana', para: 'bruno', entrega: ['2026-12-01'], recebe: ['2026-12-03'], estado: 'pendente', t: 8, por: 'cel-a' };
+}
+
+/** A proposta de fevereiro de 2027 sobre um mês sem ninguém: Ana, Bruno e um dia vago, em rodízio. */
+function proposta() {
+  const rodizio = ['ana', 'bruno', null];
+  return {
+    autor: 'ana',
+    dias: Object.fromEntries(FEVEREIRO.map((dia, indice) => [dia, rodizio[indice % 3]])),
+    base: Object.fromEntries(FEVEREIRO.map((dia) => [dia, null])),
+    estado: 'pendente',
+    t: 8,
+    por: 'cel-a',
+  };
+}
+
+/** O aceite da Ana à proposta de fevereiro: os dias dela naquela versão. */
+function aceite() {
+  return { dias: FEVEREIRO.filter((_, indice) => indice % 3 === 0), t: 8, por: 'cel-a' };
+}
+
+/** As férias do Bruno na virada do ano. */
+function ausencia() {
+  return { pessoa: 'bruno', inicio: '2026-12-20', fim: '2027-01-05', tipo: 'ferias', removida: false, t: 8, por: 'cel-b' };
+}
 
 function valido() {
   return {
-    formato: 1,
+    formato: 2,
+    leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
       bruno: { nome: 'Bruno', telefone: '', foto: null, ordem: 0, removida: false, t: 2, por: 'cel-a' },
@@ -29,16 +72,42 @@ function valido() {
     },
     ajustes: { horaPassagem: '07:30', primeiroDia: 0, t: 6, por: 'cel-a' },
     modelo: { semana: [null, 'ana', 'bruno', 'ana', 'bruno', 'ana', null], girar: true, ancora: '2026-12-07', t: 7, por: 'cel-b' },
+    pedidos: {
+      troca: pedido(),
+      passagem: { de: 'bruno', para: 'ana', entrega: ['2026-12-24', '2026-12-25'], recebe: [], estado: 'aceito', t: 7, por: 'cel-b' },
+    },
+    propostas: { '2027-02': proposta() },
+    aceites: { '2027-02/ana': aceite() },
+    ausencias: { 'ferias-bruno': ausencia() },
   };
 }
 
+/** O mesmo documento como o formato 1 o gravava: sem leitura e sem as coleções novas. */
+function doFormato1() {
+  const { pessoas, dias, ajustes, modelo } = valido();
+  return { formato: 1, pessoas, dias, ajustes, modelo };
+}
+
 test('escala: o documento vazio tem o formato atual e nada dentro', () => {
-  assert.deepEqual(documentoVazio(), { formato: FORMATO, pessoas: {}, dias: {}, ajustes: null, modelo: null });
+  assert.deepEqual(documentoVazio(), {
+    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
+    pedidos: {}, propostas: {}, aceites: {}, ausencias: {},
+  });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
+  assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
 });
 
 test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
+});
+
+test('escala: o formato 1 vira o formato 2, e os dias dele passam a ser a escala aceita', () => {
+  const antigo = doFormato1();
+  const documento = normalizarDocumento(antigo);
+  assert.equal(documento.formato, 2);
+  assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
+  for (const campo of ['pessoas', 'dias', 'ajustes', 'modelo']) assert.deepEqual(documento[campo], antigo[campo], campo);
+  for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
 });
 
 test('escala: o que não é documento vira documento vazio', () => {
@@ -58,6 +127,10 @@ test('escala: campos desconhecidos saem, em todos os níveis', () => {
   bruto.dias['2026-12-01'].obs = 'y';
   bruto.ajustes.tema = 'escuro';
   bruto.modelo.cor = 'azul';
+  bruto.pedidos.troca.motivo = 'texto livre';
+  bruto.propostas['2027-02'].nota = 'z';
+  bruto.aceites['2027-02/ana'].assinatura = 'w';
+  bruto.ausencias['ferias-bruno'].motivo = 'viagem';
   assert.deepEqual(normalizarDocumento(bruto), valido());
 });
 
@@ -104,6 +177,116 @@ test('escala: ajustes e modelo inválidos viram null', () => {
   assert.equal(doc.modelo, null);
 });
 
+/** A proposta de fevereiro com um dos mapas (`dias` ou `base`) mudado; undefined tira o dia. */
+function propostaCom(mapa, mudanca) {
+  const registro = proposta();
+  registro[mapa] = { ...registro[mapa], ...mudanca };
+  for (const [dia, valor] of Object.entries(mudanca)) if (valor === undefined) delete registro[mapa][dia];
+  return registro;
+}
+
+/**
+ * Um caso por regra de descarte: [motivo, coleção, chave, registro]. Cada
+ * caso é um registro válido de valido() com UM defeito, no registro ou na
+ * chave, e por isso só aquela regra o derruba.
+ */
+const DESCARTES = [
+  ['pedido com id fora do padrão', 'pedidos', 'com espaço', pedido()],
+  ['pedido que não é objeto', 'pedidos', 'troca', null],
+  ['pedido com de inválido', 'pedidos', 'troca', { ...pedido(), de: 'com espaço' }],
+  ['pedido para ninguém', 'pedidos', 'troca', { ...pedido(), para: null }],
+  ['pedido de alguém para si mesmo', 'pedidos', 'troca', { ...pedido(), para: 'ana' }],
+  ['pedido sem dia a entregar', 'pedidos', 'troca', { ...pedido(), entrega: [] }],
+  ['pedido com recebe que não é lista', 'pedidos', 'troca', { ...pedido(), recebe: '2026-12-03' }],
+  ['pedido com dia inválido na entrega', 'pedidos', 'troca', { ...pedido(), entrega: ['2026-12-01', '2026-02-30'] }],
+  ['pedido com dia inválido no recebe', 'pedidos', 'troca', { ...pedido(), recebe: ['2026-12-32'] }],
+  ['pedido com o mesmo dia na entrega e no recebe', 'pedidos', 'troca', { ...pedido(), recebe: ['2026-12-01'] }],
+  ['pedido com 63 dias somando entrega e recebe', 'pedidos', 'troca', { ...pedido(), entrega: seguidos('2026-12-01', 32), recebe: seguidos('2027-01-02', 31) }],
+  ['pedido com estado desconhecido', 'pedidos', 'troca', { ...pedido(), estado: 'aprovado' }],
+
+  ['proposta com chave que não é mês', 'propostas', 'fevereiro', proposta()],
+  ['proposta que não é objeto', 'propostas', '2027-02', null],
+  ['proposta sem um dia do mês', 'propostas', '2027-02', propostaCom('dias', { '2027-02-28': undefined })],
+  ['proposta com um dia a mais', 'propostas', '2027-02', propostaCom('dias', { '2027-03-01': null })],
+  ['proposta com dia de outro mês no lugar de um do mês', 'propostas', '2027-02', propostaCom('dias', { '2027-02-28': undefined, '2027-03-01': null })],
+  ['proposta com pessoa inválida num dia', 'propostas', '2027-02', propostaCom('dias', { '2027-02-01': 'com espaço' })],
+  ['proposta sem a base', 'propostas', '2027-02', { ...proposta(), base: undefined }],
+  ['proposta com base sem um dia do mês', 'propostas', '2027-02', propostaCom('base', { '2027-02-28': undefined })],
+  ['proposta com pessoa inválida na base', 'propostas', '2027-02', propostaCom('base', { '2027-02-01': 42 })],
+  ['proposta com estado desconhecido', 'propostas', '2027-02', { ...proposta(), estado: 'aceita' }],
+  ['proposta com autor inválido', 'propostas', '2027-02', { ...proposta(), autor: null }],
+
+  ['aceite com mês inválido na chave', 'aceites', '2027-13/ana', { ...aceite(), dias: [] }],
+  ['aceite com pessoa inválida na chave', 'aceites', '2027-02/com espaço', aceite()],
+  ['aceite com chave sem a barra', 'aceites', '2027-02a', aceite()],
+  ['aceite que não é objeto', 'aceites', '2027-02/ana', null],
+  ['aceite com dias que não são lista', 'aceites', '2027-02/ana', { ...aceite(), dias: '2027-02-01' }],
+  ['aceite com dia inválido', 'aceites', '2027-02/ana', { ...aceite(), dias: ['2027-02-29'] }],
+  ['aceite com dia fora do mês da chave', 'aceites', '2027-02/ana', { ...aceite(), dias: ['2027-03-01'] }],
+
+  ['ausência com id fora do padrão', 'ausencias', 'com espaço', ausencia()],
+  ['ausência que não é objeto', 'ausencias', 'ferias-bruno', null],
+  ['ausência com pessoa inválida', 'ausencias', 'ferias-bruno', { ...ausencia(), pessoa: 'com espaço' }],
+  ['ausência com início inválido', 'ausencias', 'ferias-bruno', { ...ausencia(), inicio: '2026-12-32' }],
+  ['ausência com fim inválido', 'ausencias', 'ferias-bruno', { ...ausencia(), fim: '2026-12-32' }],
+  ['ausência que termina antes de começar', 'ausencias', 'ferias-bruno', { ...ausencia(), fim: '2026-12-19' }],
+  ['ausência com 63 dias', 'ausencias', 'ferias-bruno', { ...ausencia(), inicio: '2026-12-01', fim: '2027-02-01' }],
+  ['ausência com tipo desconhecido', 'ausencias', 'ferias-bruno', { ...ausencia(), tipo: 'licenca' }],
+  ['ausência com removida que não é boolean', 'ausencias', 'ferias-bruno', { ...ausencia(), removida: 'sim' }],
+];
+
+for (const [motivo, colecao, chave, registro] of DESCARTES) {
+  test(`escala: descarta ${motivo} sem mexer no resto`, () => {
+    const bruto = valido();
+    bruto[colecao][chave] = registro;
+    const esperado = valido();
+    delete esperado[colecao][chave];
+    assert.deepEqual(normalizarDocumento(bruto), esperado);
+  });
+}
+
+test('escala: os limites de 62 dias contam os dois extremos', () => {
+  assert.equal(LIMITE_DO_PEDIDO, 62);
+  assert.equal(LIMITE_DA_AUSENCIA, 62);
+  const bruto = valido();
+  bruto.pedidos.troca = { ...pedido(), entrega: seguidos('2026-12-01', 31), recebe: seguidos('2027-01-01', 31) };
+  bruto.pedidos.passagem = { ...pedido(), entrega: seguidos('2026-12-01', 62), recebe: [] };
+  bruto.ausencias['ferias-bruno'] = { ...ausencia(), inicio: '2026-12-01', fim: '2027-01-31' };
+  const documento = normalizarDocumento(bruto);
+  assert.equal(documento.pedidos.troca?.entrega.length, 31, 'troca de 31 por 31');
+  assert.equal(documento.pedidos.passagem?.entrega.length, 62, 'passagem de 62 dias');
+  assert.equal(documento.ausencias['ferias-bruno']?.fim, '2027-01-31', 'ausência de 62 dias');
+});
+
+test('escala: as listas de dias saem em ordem e sem repetição', () => {
+  const bruto = valido();
+  bruto.pedidos.troca = { ...pedido(), entrega: ['2026-12-05', '2026-12-01', '2026-12-05'], recebe: ['2026-12-09', '2026-12-03', '2026-12-09'] };
+  bruto.aceites['2027-02/ana'] = { ...aceite(), dias: ['2027-02-10', '2027-02-01', '2027-02-10'] };
+  const documento = normalizarDocumento(bruto);
+  assert.deepEqual(documento.pedidos.troca.entrega, ['2026-12-01', '2026-12-05']);
+  assert.deepEqual(documento.pedidos.troca.recebe, ['2026-12-03', '2026-12-09']);
+  assert.deepEqual(documento.aceites['2027-02/ana'].dias, ['2027-02-01', '2027-02-10']);
+});
+
+test('escala: a proposta cobre o mês inteiro, de 28 a 31 dias', () => {
+  const mapa = (dias) => Object.fromEntries(dias.map((dia) => [dia, null]));
+  const registro = (dias) => ({ ...proposta(), dias: mapa(dias), base: mapa(dias) });
+  for (const [mes, tamanho] of [['2027-02', 28], ['2028-02', 29], ['2026-11', 30], ['2026-12', 31]]) {
+    const todos = seguidos(`${mes}-01`, tamanho);
+    const completo = normalizarDocumento({ propostas: { [mes]: registro(todos) } });
+    assert.deepEqual(Object.keys(completo.propostas[mes]?.dias ?? {}), todos, `${mes} com os ${tamanho} dias`);
+    const incompleto = normalizarDocumento({ propostas: { [mes]: registro(todos.slice(0, -1)) } });
+    assert.equal(mes in incompleto.propostas, false, `${mes} sem o último dia`);
+  }
+});
+
+test('escala: coleção nova que não é mapa vira mapa vazio', () => {
+  for (const ruim of [null, [], 'texto', 42]) {
+    const documento = normalizarDocumento({ ...valido(), pedidos: ruim, propostas: ruim, aceites: ruim, ausencias: ruim });
+    for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, `${colecao} = ${JSON.stringify(ruim)}`);
+  }
+});
+
 test('escala: ajustesDe completa com o padrão', () => {
   assert.deepEqual(ajustesDe(documentoVazio()), AJUSTES_PADRAO);
   assert.deepEqual(ajustesDe(valido()), { horaPassagem: '07:30', primeiroDia: 0 });
@@ -131,6 +314,20 @@ test('escala: nomeDe diz o nome, inclusive de quem saiu', () => {
 test('escala: maiorCarimbo olha pessoas, dias, ajustes e modelo', () => {
   assert.equal(maiorCarimbo(valido()), 9);
   assert.equal(maiorCarimbo(documentoVazio()), 0);
+});
+
+test('escala: maiorCarimbo vê pedidos, propostas, aceites e ausências', () => {
+  // Em valido() o maior carimbo é 9; em cada caso, o maior está numa coleção só.
+  const casos = {
+    pedidos: { troca: { ...pedido(), t: 50 } },
+    propostas: { '2027-02': { ...proposta(), t: 51 } },
+    aceites: { '2027-02/ana': { ...aceite(), t: 52 } },
+    ausencias: { 'ferias-bruno': { ...ausencia(), t: 53 } },
+  };
+  for (const [colecao, registros] of Object.entries(casos)) {
+    const [registro] = Object.values(registros);
+    assert.equal(maiorCarimbo({ ...valido(), [colecao]: registros }), registro.t, colecao);
+  }
 });
 
 test('escala: validarPessoa cobra o nome e o tamanho dele', () => {
