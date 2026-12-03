@@ -147,9 +147,14 @@ function chaveDoAceite(mes, pessoa) {
  * de `proposta.dias`). Vale com os dias que ela aceitou iguais aos dela nessa
  * versão, e sem nenhum dia dela mudado na escala aceita depois do aceite: um
  * dia do mês que é dela agora, ou que está nos dias que ela aceitou, com
- * carimbo maior que o do aceite (uma troca, um dia passado, uma efetivação).
- * O carimbo é o relógio lógico (edicao.proximoCarimbo): quem aceita depois de
- * ver a mudança carimba acima dela, e o aceite dele vale.
+ * carimbo maior ou igual ao do aceite (uma troca, um dia passado, uma
+ * efetivação). O empate só acontece entre aparelhos, e aí não dá para saber
+ * se o aceite viu a mudança: vale a escolha que só pede mais aceites.
+ *
+ * O carimbo é o relógio lógico: quem grava um aceite ou um dia tem de usar um
+ * carimbo de edicao.proximoCarimbo sobre o documento (estado.carimboPara).
+ * Assim, quem aceita depois de ver a mudança carimba acima dela, e o aceite
+ * dele vale. Com um carimbo menor, o aceite gravado não valeria.
  */
 function aceitou(documento, mes, proposta, pessoa) {
   const aceite = proprio(documento.aceites, chaveDoAceite(mes, pessoa));
@@ -157,7 +162,7 @@ function aceitou(documento, mes, proposta, pessoa) {
   const aceitos = new Set(aceite.dias);
   return !diasDoMes(mes).some((dia) => {
     const registro = proprio(documento.dias, dia);
-    return registro !== undefined && registro.t > aceite.t && (registro.p === pessoa || aceitos.has(dia));
+    return registro !== undefined && registro.t >= aceite.t && (registro.p === pessoa || aceitos.has(dia));
   });
 }
 

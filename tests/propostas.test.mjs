@@ -273,6 +273,18 @@ test('propostas: o aceite de antes de um dia mudar de mãos na escala aceita nã
   assert.equal(situacaoDaProposta(aceito, JAN, AGORA).pronta, true);
 });
 
+test('propostas: um dia mudado com o mesmo carimbo do aceite, por outro aparelho, também tira a validade do aceite', () => {
+  // Um empate de carimbo só acontece entre aparelhos: não dá para saber se quem aceitou
+  // viu a mudança, e vale a escolha que só pede mais aceites. Quem aceita de novo carimba
+  // acima do empate, então a proposta não fica presa.
+  // Controle: com `>` no lugar de `>=`, o aceite do Bruno (t 101) continuaria valendo.
+  const doc = pronta();
+  const empate = { ...doc, dias: { ...doc.dias, '2027-01-08': { p: 'carla', t: 101, por: 'cel-outro' } } };
+  assert.ok(situacaoDaProposta(empate, JAN, AGORA).faltam.includes('bruno'), 'o Bruno volta a faltar');
+  const deNovo = aceitarProposta(empate, JAN, 'bruno', AGORA, carimbo(130, 'cel-bruno')).documento;
+  assert.ok(!situacaoDaProposta(deNovo, JAN, AGORA).faltam.includes('bruno'), 'e o aceite novo vale');
+});
+
 // --- aceitarProposta ---
 
 test('propostas: aceitar grava só o aceite da pessoa, com os dias dela na proposta', () => {
