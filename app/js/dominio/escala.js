@@ -42,7 +42,7 @@
  * normalização monta tudo a partir do documento vazio, as coleções novas
  * ficam vazias e os dias dele passam a ser a escala aceita.
  */
-import { diasEntre, ehChave, ehHora, somarDias } from './datas.js';
+import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
 export const FORMATO = 2;
@@ -71,7 +71,6 @@ export const LIMITE_DA_FOTO = 200_000;
 /** O formato de um id de pessoa, de pedido ou de ausência. Quem decide se um texto é um id é `ehId`. */
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const FOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
-const MES = /^\d{4}-\d{2}$/;
 
 /** A chave de um aceite: "AAAA-MM/<id da pessoa>". As duas partes são conferidas à parte. */
 const CHAVE_DO_ACEITE = /^([^/]*)\/([^/]*)$/;
@@ -165,18 +164,6 @@ function normalizarModelo(bruto) {
 function ehId(valor) {
   // O typeof vem antes porque ID.test converte o valor em texto: undefined viraria "undefined", que passa.
   return typeof valor === 'string' && ID.test(valor) && !(valor in Object.prototype);
-}
-
-/** Diz se um valor é a chave de um mês que existe ("AAAA-MM"). */
-function ehMes(valor) {
-  return typeof valor === 'string' && MES.test(valor) && ehChave(`${valor}-01`);
-}
-
-/** Os dias de um mês (chave já conferida), em ordem. */
-function diasDoMes(mes) {
-  const dias = [];
-  for (let dia = `${mes}-01`; dia.startsWith(mes); dia = somarDias(dia, 1)) dias.push(dia);
-  return dias;
 }
 
 /**

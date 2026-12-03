@@ -18,6 +18,7 @@
 
 const UM_DIA = 86_400_000;
 const FORMATO_DA_CHAVE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const FORMATO_DO_MES = /^\d{4}-\d{2}$/;
 const FORMATO_DA_HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** Completa com zero à esquerda até dois dígitos. */
@@ -64,6 +65,32 @@ export function dataDe(chave) {
 export function ehChave(valor) {
   if (typeof valor !== 'string' || !FORMATO_DA_CHAVE.test(valor)) return false;
   return chaveDaRegua(reguaDe(valor)) === valor;
+}
+
+/**
+ * Diz se um valor é a chave de um mês que existe ("AAAA-MM"; "2026-13" não
+ * é). O mês da barra de endereço (#/proposta/AAAA-MM) passa por aqui antes de
+ * virar chave de mapa.
+ * @param {unknown} valor
+ * @returns {boolean}
+ */
+export function ehMes(valor) {
+  // O typeof vem antes porque FORMATO_DO_MES.test converte o valor em texto: null viraria "null".
+  return typeof valor === 'string' && FORMATO_DO_MES.test(valor) && ehChave(`${valor}-01`);
+}
+
+/**
+ * Os dias de um mês, em ordem.
+ * @param {string} mes "AAAA-MM"
+ * @returns {string[]}
+ * @throws {TypeError} se `mes` não é um mês que existe: sem a conferência,
+ *   "2027-13" daria ["2027-13-01"], um dia que não existe
+ */
+export function diasDoMes(mes) {
+  if (!ehMes(mes)) throw new TypeError(`Mês inválido: ${String(mes)}`);
+  const dias = [];
+  for (let dia = `${mes}-01`; dia.startsWith(mes); dia = somarDias(dia, 1)) dias.push(dia);
+  return dias;
 }
 
 /**
