@@ -460,6 +460,15 @@ test('ausências: motivoDaAusencia é nulo quando a pessoa não está ausente, c
   }
 });
 
+test('ausências: motivoDaAusencia fala com a pessoa quando é ela quem lê a frase', () => {
+  // Quem age e está ausente (aceitar um pedido, ficar com um dia) lê "Você marcou...".
+  const doc = base();
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-02', 'ana'), 'Você marcou férias em qua, 2 de dez.');
+  assert.equal(motivoDaAusencia(doc, 'bruno', '2026-12-05', 'bruno'), 'Você marcou que está indisponível em sáb, 5 de dez.');
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-02', 'bruno'), 'Ana marcou férias em qua, 2 de dez.', 'quem lê é outra pessoa');
+  assert.equal(motivoDaAusencia(doc, 'ana', '2026-12-07', 'ana'), null, 'fora da ausência');
+});
+
 test('ausências: com duas ausências da pessoa no mesmo dia, o motivo conta a de menor id', () => {
   const doc = comAusencias({
     z9: ausencia('ana', '2026-12-10', '2026-12-10', 'indisponivel'),

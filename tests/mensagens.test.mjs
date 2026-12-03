@@ -193,6 +193,28 @@ test('mensagens: um id herdado de Object.prototype, vindo da barra de endereço,
   }
 });
 
+test('mensagens: quem não tem nome não recebe mensagem, porque a frase começa pelo nome', () => {
+  // Controle: com o nome lido por nomeDe, que troca o vazio por "Pessoa desconhecida", a mensagem começaria por "Pessoa,".
+  const doc = base();
+  doc.pessoas.bruno.nome = '';
+  assert.equal(mensagemDoPedido(doc, 'troca', APP), null, 'pedido para quem não tem nome');
+  assert.equal(mensagemDoAceiteDoMes(doc, '2027-01', 'bruno', APP), null, 'aceite do mês de quem não tem nome');
+  assert.equal(mensagemDaResposta(doc, 'cancelado', APP), null, 'aviso de cancelamento para quem não tem nome');
+  doc.pessoas.ana.nome = '   ';
+  assert.equal(mensagemDaResposta(doc, 'recusado', APP), null, 'resposta para quem tem só espaços no nome');
+});
+
+test('mensagens: o endereço do app perde os espaços das pontas, e só espaços não é endereço', () => {
+  // Controle: sem o trim, o link levaria os espaços, e " #convite=abc" daria a mensagem com o link " #/pedido/troca".
+  const doc = base();
+  assert.equal(mensagemDoPedido(doc, 'troca', `  ${APP}  `), mensagemDoPedido(doc, 'troca', APP));
+  assert.equal(mensagemDoAceiteDoMes(doc, '2027-01', 'bruno', ` ${APP}\n`), mensagemDoAceiteDoMes(doc, '2027-01', 'bruno', APP));
+  for (const app of ['   ', ' #convite=abc', '\n']) {
+    assert.equal(mensagemDoPedido(doc, 'troca', app), null, `pedido com app ${JSON.stringify(app)}`);
+    assert.equal(mensagemDoAceiteDoMes(doc, '2027-01', 'bruno', app), null, `aceite com app ${JSON.stringify(app)}`);
+  }
+});
+
 test('mensagens: pedido cuja pessoa saiu do documento não gera mensagem', () => {
   const doc = base();
   delete doc.pessoas.bruno;

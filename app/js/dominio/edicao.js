@@ -16,10 +16,12 @@
  * -----------------------
  * ficarComDia e tirarDoRevezamento olham o fim do dia de plantão
  * (plantao.js, diaEncerrado), e não a virada do calendário: com a passagem às
- * 08:00, às 03:00 de sexta o dia de quinta ainda está em curso. ficarComDia
- * pode recusar, e devolve `{documento, motivo}` como as decisões de
- * pedidos.js: com `motivo` null o documento é o novo; com uma frase da tela,
- * nada foi gravado e o documento é o mesmo que entrou.
+ * 08:00, às 03:00 de sexta o dia de quinta ainda está em curso. As duas são
+ * decisões, como as de pedidos.js, e devolvem `{documento, motivo}`: com
+ * `motivo` null o documento é o novo (ou o mesmo, se nada mudou); com uma
+ * frase da tela, nada foi gravado e o documento é o mesmo que entrou.
+ * tirarDoRevezamento nunca recusa, e o motivo dela é sempre null: o formato é
+ * o mesmo para a tela tratar as decisões de um jeito só.
  */
 import { motivoDaAusencia } from './ausencias.js';
 import { ehChave, somarDias } from './datas.js';
@@ -198,7 +200,9 @@ export function salvarModelo(documento, { semana, girar, ancora }, carimbo) {
 /**
  * A pessoa fica com um dia vazio (sem registro, ou com o registro de ninguém).
  * Só em dia que não acabou, para quem está no revezamento e não está ausente
- * nesse dia. Só esse dia é carimbado.
+ * nesse dia. Só esse dia é carimbado. Quem pede o dia é quem está ausente, e a
+ * recusa fala com ele: "Você marcou férias em dom, 6 de dez. Cancele a
+ * ausência para ficar com o dia."
  * @param {object} documento
  * @param {string} pessoa quem fica com o dia: o "eu" do aparelho
  * @param {string} dia a chave do dia
@@ -214,8 +218,8 @@ export function ficarComDia(documento, pessoa, dia, agora, carimbo) {
   if (diaEncerrado(dia, agora, ajustesDe(documento).horaPassagem)) return recusa(`${doDia} já passou.`);
   const dono = pessoaDe(documento, dia);
   if (dono !== null) return recusa(`${doDia} já é de ${nomeDe(documento, dono)}.`);
-  const ausencia = motivoDaAusencia(documento, pessoa, dia);
-  if (ausencia) return recusa(ausencia);
+  const ausencia = motivoDaAusencia(documento, pessoa, dia, pessoa);
+  if (ausencia) return recusa(`${ausencia} Cancele a ausência para ficar com o dia.`);
   return { documento: atribuirDias(documento, [dia], pessoa, carimbo), motivo: null };
 }
 
@@ -229,15 +233,15 @@ export function ficarComDia(documento, pessoa, dia, agora, carimbo) {
  * @param {string} id
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
- * @returns {{documento: object}} documento novo, ou o recebido quando nada muda
+ * @returns {{documento: object, motivo: null}} documento novo, ou o recebido quando nada muda; nunca recusa
  */
 export function tirarDoRevezamento(documento, id, agora, carimbo) {
-  if (!Object.hasOwn(documento.pessoas, id)) return { documento };
+  if (!Object.hasOwn(documento.pessoas, id)) return { documento, motivo: null };
   const { horaPassagem } = ajustesDe(documento);
   const futuros = Object.entries(documento.dias)
     .filter(([dia, registro]) => registro.p === id && !diaEncerrado(dia, agora, horaPassagem))
     .map(([dia]) => dia);
   const esvaziado = futuros.length ? atribuirDias(documento, futuros, null, carimbo) : documento;
   // Quem já tinha saído não é carimbado de novo: o cadastro não mudou, e sem dia a esvaziar nada muda.
-  return { documento: documento.pessoas[id].removida ? esvaziado : removerPessoa(esvaziado, id, carimbo) };
+  return { documento: documento.pessoas[id].removida ? esvaziado : removerPessoa(esvaziado, id, carimbo), motivo: null };
 }

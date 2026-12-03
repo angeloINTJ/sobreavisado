@@ -22,28 +22,34 @@
  * `para`. Sem exclamação e sem emoji (ANGULO.md §7).
  *
  * Uma mensagem que não dá para escrever (o pedido não existe, falta a pessoa
- * para quem escrever, o endereço é vazio, o mês não existe) devolve null, e não
- * um texto com um buraco: a tela não oferece o botão. A resposta de um pedido
- * que ainda espera resposta também é null: não há o que responder.
+ * para quem escrever ou o nome dela, o endereço é vazio, o mês não existe)
+ * devolve null, e não um texto com um buraco: a tela não oferece o botão. A
+ * resposta de um pedido que ainda espera resposta também é null: não há o que
+ * responder.
  *
  * Domínio puro: nada aqui lê relógio nem rede.
  */
-import { ehChave, somarDias } from './datas.js';
-import { nomeDe } from './escala.js';
+import { ehMes, somarDias } from './datas.js';
 import { pedidoGravado } from './pedidos.js';
 import { intervaloDeDias, primeiroNome, tituloDoMes } from './textos.js';
 
-const MES = /^\d{4}-\d{2}$/;
-
-/** O endereço do app sem nada depois do "#" (o convite é uma senha), ou null se não sobra endereço. */
+/**
+ * O endereço do app sem nada depois do "#" (o convite é uma senha) e sem os
+ * espaços das pontas, que iriam para o link; null se não sobra endereço.
+ */
 function enderecoDoApp(app) {
-  const endereco = typeof app === 'string' ? app.split('#')[0] : '';
+  const endereco = typeof app === 'string' ? app.split('#')[0].trim() : '';
   return endereco === '' ? null : endereco;
 }
 
-/** O primeiro nome de quem está no documento, ou null: sem a pessoa não há a quem escrever. */
+/**
+ * O primeiro nome de quem está no documento, ou null: sem a pessoa, ou sem o
+ * nome dela, não há a quem escrever. O nome é lido do cadastro, e não de
+ * nomeDe, que troca o vazio por "Pessoa desconhecida".
+ */
 function nomeParaEscrever(documento, id) {
-  return typeof id === 'string' && Object.hasOwn(documento.pessoas, id) ? primeiroNome(nomeDe(documento, id)) : null;
+  if (typeof id !== 'string' || !Object.hasOwn(documento.pessoas, id)) return null;
+  return primeiroNome(documento.pessoas[id].nome) || null;
 }
 
 /** Os dias, em ordem, repartidos em sequências de dias seguidos. */
@@ -82,7 +88,7 @@ function concordar(dias, singular, plural) {
  * @param {object} documento
  * @param {string} id o id do pedido
  * @param {string} app o endereço do app, terminado em "/"
- * @returns {string|null} null se o pedido não existe, ou falta quem recebe, ou o endereço
+ * @returns {string|null} null se o pedido não existe, ou falta quem recebe (ou o nome dele), ou o endereço
  */
 export function mensagemDoPedido(documento, id, app) {
   const pedido = pedidoGravado(documento, id);
@@ -108,7 +114,7 @@ export function mensagemDoPedido(documento, id, app) {
  * @param {object} documento
  * @param {string} id o id do pedido
  * @param {string} app o endereço do app, terminado em "/"
- * @returns {string|null} null se o pedido não existe, ainda espera resposta, ou falta a pessoa para quem escrever
+ * @returns {string|null} null se o pedido não existe, ainda espera resposta, ou falta a pessoa para quem escrever (ou o nome dela)
  */
 export function mensagemDaResposta(documento, id, app) {
   const pedido = pedidoGravado(documento, id);
@@ -138,12 +144,12 @@ export function mensagemDaResposta(documento, id, app) {
  * @param {string} mes "AAAA-MM"
  * @param {string} pessoa o id de quem vai aceitar
  * @param {string} app o endereço do app, terminado em "/"
- * @returns {string|null} null se o mês não existe, a pessoa não está no documento, ou o endereço é vazio
+ * @returns {string|null} null se o mês não existe, a pessoa não está no documento ou não tem nome, ou o endereço é vazio
  */
 export function mensagemDoAceiteDoMes(documento, mes, pessoa, app) {
   const endereco = enderecoDoApp(app);
   const nome = nomeParaEscrever(documento, pessoa);
-  if (typeof mes !== 'string' || !MES.test(mes) || !ehChave(`${mes}-01`) || !nome || !endereco) return null;
+  if (!ehMes(mes) || !nome || !endereco) return null;
   const [ano, numero] = mes.split('-').map(Number);
   const doMes = tituloDoMes(ano, numero).toLocaleLowerCase('pt-BR');
   return `${nome}, a escala de ${doMes} espera o seu aceite e só vale quando todos aceitarem. Abra a proposta para ver os seus dias e aceitar: ${endereco}#/proposta/${mes}`;

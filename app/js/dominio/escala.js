@@ -181,8 +181,14 @@ export function ehId(valor) {
  * um dia que não existe. A ordem importa: canonico (mesclagem.js) compara
  * listas posição a posição, e a mesma lista em outra ordem viraria outro
  * registro na mesclagem.
+ *
+ * É exportada para quem recebe uma lista de dias de fora (o pedido novo, em
+ * pedidos.js; os dias que a tela mostrou, em propostas.js) usar a regra da
+ * normalização, e não uma cópia dela.
+ * @param {unknown} bruto
+ * @returns {string[]|null}
  */
-function listaDeDias(bruto) {
+export function listaDeDias(bruto) {
   if (!Array.isArray(bruto)) return null;
   // Array.from lê o buraco de uma lista esparsa como undefined, e o every o visita; sem ele o every pula o
   // buraco, a lista passa, e o undefined sai junto com os dias.

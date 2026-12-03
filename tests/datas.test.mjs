@@ -109,11 +109,12 @@ test('datas: instante monta a data local no dia e na hora', () => {
 
 test('datas: ehMes aceita só meses que existem, no formato exato', () => {
   for (const bom of ['2027-01', '2026-12', '2028-02']) assert.equal(ehMes(bom), true, bom);
+  // A lista e o objeto viram o texto "2027-01" no teste da expressão: só o typeof os recusa.
   const ruins = [
     '2027-13', '2027-00', '2027-1', '27-01', '2027-01-01', ' 2027-01', '2027-01 ', 'janeiro', '',
-    'constructor', '__proto__', 'toString', null, undefined, 202701, ['2027-01'],
+    'constructor', '__proto__', 'toString', null, undefined, 202701, ['2027-01'], { toString: () => '2027-01' },
   ];
-  for (const ruim of ruins) assert.equal(ehMes(ruim), false, String(ruim));
+  for (const ruim of ruins) assert.equal(ehMes(ruim), false, JSON.stringify(ruim) ?? String(ruim));
 });
 
 test('datas: diasDoMes lista os dias do mês em ordem, de 28 a 31', () => {
