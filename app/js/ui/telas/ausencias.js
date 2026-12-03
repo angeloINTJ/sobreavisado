@@ -12,7 +12,8 @@
  *   3. Só a própria pessoa marca, muda e cancela as suas, sem aceite dos
  *      colegas. "A própria pessoa" é quem usa este aparelho (Ajustes); sem isso,
  *      o formulário pergunta ali mesmo. A ausência de outra pessoa abre só para
- *      leitura.
+ *      leitura, e a que já terminou também, mesmo a da própria pessoa: salvar
+ *      sempre erraria ("o fim já passou"), e a lista já a põe em "Passadas".
  *
  * A LISTA
  * -------
@@ -25,9 +26,17 @@
  * ------------
  * Não é redesenhado quando a escala sincroniza (como o cadastro de uma pessoa).
  * O id da ausência vem da barra de endereço e só vale se for chave própria de
- * `documento.ausencias`: "constructor" abre "não encontrada", não uma tela
- * quebrada. Salvar guarda antes de anunciar: se o aparelho não consegue
- * guardar, a tela diz isso e fica onde está.
+ * `documento.ausencias` e de uma pessoa que o documento conhece: "constructor"
+ * abre "não encontrada", não uma tela quebrada, e a ausência de quem não está
+ * no documento também (a tela diria "Pessoa desconhecida"). A cancelada (a
+ * lápide) diz que foi cancelada. Salvar guarda antes de anunciar: se o aparelho
+ * não consegue guardar, a tela diz isso e fica onde está.
+ *
+ * Os avisos do formulário (as datas que se cruzam, a falha ao salvar) entram
+ * numa região viva só, acima do botão, e a faixa que entra não leva `role`:
+ * uma região viva dentro de outra é lida duas vezes. A região fica fora da
+ * grade do formulário, porque um item vazio da grade abre, sozinho, um vão de
+ * uma folga (24 px) entre o último campo e o botão.
  */
 import { cancelarAusencia, salvarAusencia, sobreposicoes, validarAusencia } from '../../dominio/ausencias.js';
 import { diasEntre, ehChave } from '../../dominio/datas.js';
@@ -120,6 +129,10 @@ export function telaAusencias(ctx) {
  * O seletor de "quem usa este aparelho", no lugar do formulário enquanto o
  * aparelho não sabe quem é a pessoa (o mesmo campo de Ajustes). Escolher
  * redesenha a tela, e o formulário aparece.
+ *
+ * O redesenho tira o seletor do ar, e com ele o foco: sem um passo a mais ele
+ * cairia no <body>. Vai para o primeiro campo do formulário, ou para o título
+ * quando a tela que aparece é só de leitura (a ausência é de outra pessoa).
  */
 function seletorDeQuemUsa(ctx, explicacao) {
   const { estado } = ctx;
@@ -128,6 +141,7 @@ function seletorDeQuemUsa(ctx, explicacao) {
     onchange: async () => {
       if (!escolha.value) return;
       await estado.definirEu(escolha.value);
+      (document.getElementById('ausencia-inicio') ?? document.querySelector('h1'))?.focus();
       avisar(`Este aparelho é de ${nomeDe(estado.documento, escolha.value)} agora. Para mudar, abra Ajustes.`);
     },
   },
@@ -163,8 +177,11 @@ function formularioDaAusencia(ctx, { id, registro, eu }) {
   const tipoIndisponivel = h('input', { type: 'radio', name: 'tipo', value: 'indisponivel', checked: registro?.tipo === 'indisponivel' });
   const inicio = h('input', { type: 'date', name: 'inicio', value: registro?.inicio ?? hoje, required: true });
   const fim = h('input', { type: 'date', name: 'fim', value: registro?.fim ?? hoje, required: true });
-  const sobreposicao = h('div', { 'aria-live': 'polite' });
-  const resultado = h('div', { 'aria-live': 'polite' });
+  // Dois espaços (as datas e o resultado do salvar) dentro de uma região viva só. Os espaços não são
+  // regiões: a faixa que entra neles não leva `role`.
+  const sobreposicao = h('div');
+  const resultado = h('div');
+  const avisos = h('div', { class: 'faixa-viva', 'aria-live': 'polite' }, sobreposicao, resultado);
   const salvar = botao({ rotulo: 'Salvar ausência', peso: 'primario', tipo: 'submit' });
   const tipoEscolhido = () => [tipoFerias, tipoIndisponivel].find((opcao) => opcao.checked)?.value ?? '';
   const opcao = (controle, tipo) => h('label', { class: 'opcao' }, controle, h('span', { class: 'opcao-nome' }, maiuscula(tipoDeAusencia(tipo))));
@@ -179,9 +196,8 @@ function formularioDaAusencia(ctx, { id, registro, eu }) {
       id: 'ausencia-fim', rotulo: 'Fim', controle: fim,
       ajuda: `O último dia fora; ele conta como ausente. Uma ausência vai até ${LIMITE_DA_AUSENCIA} dias.`,
     }),
-    sobreposicao,
-    resultado,
-    h('div', { class: 'acoes' }, salvar),
+    // A região viva e as ações são UM item da grade: vazia, a região não abre uma folga a mais.
+    h('div', {}, avisos, h('div', { class: 'acoes' }, salvar)),
   );
 
   /** Quem mais está ausente nas datas escolhidas, de quem está no revezamento. */
@@ -207,7 +223,7 @@ function formularioDaAusencia(ctx, { id, registro, eu }) {
     evento.preventDefault();
     const dados = { pessoa: eu.id, inicio: inicio.value, fim: fim.value, tipo: tipoEscolhido() };
     const { pessoa: erroDaPessoa, ...erros } = validarAusencia(estado.documento, dados, new Date());
-    preencher(resultado, erroDaPessoa && faixa(erroDaPessoa, 'perigo', { role: 'alert' }));
+    preencher(resultado, erroDaPessoa && faixa(erroDaPessoa, 'perigo'));
     if (mostrarErros(formulario, erros) || erroDaPessoa) return;
 
     salvar.disabled = true;
@@ -217,7 +233,7 @@ function formularioDaAusencia(ctx, { id, registro, eu }) {
       await estado.editar((doc, carimbo) => salvarAusencia(doc, alvo, dados, carimbo));
     } catch (erro) {
       console.error(erro);
-      preencher(resultado, faixa(FALHA_AO_GUARDAR, 'perigo', { role: 'alert' }));
+      preencher(resultado, faixa(FALHA_AO_GUARDAR, 'perigo'));
       salvar.disabled = false;
       salvar.lastChild.textContent = 'Salvar ausência';
       return;
@@ -262,9 +278,10 @@ function formularioDaAusencia(ctx, { id, registro, eu }) {
 }
 
 /**
- * A ausência de outra pessoa, ou de quem saiu do revezamento: só para leitura.
- * Sem saber quem usa o aparelho, oferece o seletor, porque a ausência pode ser
- * de quem está com ele na mão.
+ * A ausência de outra pessoa, de quem saiu do revezamento, ou a que já
+ * terminou (a da própria pessoa também): só para leitura. Sem saber quem usa o
+ * aparelho, oferece o seletor, porque a ausência pode ser de quem está com ele
+ * na mão.
  */
 function leituraDaAusencia(ctx, registro, eu) {
   const documento = ctx.estado.documento;
@@ -273,6 +290,8 @@ function leituraDaAusencia(ctx, registro, eu) {
   const ativa = pessoasAtivas(documento).some((pessoa) => pessoa.id === registro.pessoa);
   let nota;
   if (!ativa) nota = h('p', { class: 'apoio-texto' }, `${nome} saiu do revezamento. A ausência não aparece no calendário.`);
+  // `eu` só existe para quem está no revezamento: a ausência da própria pessoa chega aqui só depois de terminar.
+  else if (eu?.id === registro.pessoa) nota = h('p', { class: 'apoio-texto' }, 'Esta ausência já terminou. Não dá mais para mudá-la nem cancelá-la.');
   else if (eu) nota = h('p', { class: 'apoio-texto' }, `Só ${primeiroNome(nome)} muda ou cancela esta ausência.`);
   else nota = seletorDeQuemUsa(ctx, 'Se esta ausência é sua, diga quem usa este aparelho para mudá-la ou cancelá-la.');
   return {
@@ -290,6 +309,14 @@ function leituraDaAusencia(ctx, registro, eu) {
   };
 }
 
+/** A tela de uma ausência que não se abre: o título, uma frase que diz o que houve e o caminho de volta à lista. */
+function semAusencia(titulo, frase) {
+  return {
+    titulo,
+    conteudo: [cabecalho({ titulo, voltar: VOLTAR }), estadoVazio(frase, botao({ rotulo: 'Ver as ausências', href: '#/ausencias' }))],
+  };
+}
+
 /**
  * Uma ausência: nova (sem `id`), a da própria pessoa (formulário) ou a de
  * outra (só leitura).
@@ -303,13 +330,14 @@ export function telaAusencia(ctx, id) {
   // O id vem da barra de endereço: "constructor" ou "__proto__" não podem achar o que o objeto herda.
   const registro = !nova && Object.hasOwn(documento.ausencias, id) ? documento.ausencias[id] : null;
 
-  if (!nova && (!registro || registro.removida)) {
-    return {
-      titulo: 'Ausência não encontrada',
-      conteudo: [cabecalho({ titulo: 'Ausência não encontrada', voltar: VOLTAR }),
-        estadoVazio('Esta ausência foi cancelada, talvez em outro aparelho. As que continuam marcadas estão na lista.',
-          botao({ rotulo: 'Ver as ausências', href: '#/ausencias' }))],
-    };
+  // Sem registro, ou de uma pessoa que o documento não conhece (a tela diria "Pessoa desconhecida"): não se abre.
+  if (!nova && (!registro || !pessoaDe(documento, registro.pessoa))) {
+    return semAusencia('Ausência não encontrada',
+      'Esta ausência não foi encontrada. Confira o endereço, ou escolha uma das ausências marcadas na lista.');
+  }
+  if (!nova && registro.removida) {
+    return semAusencia('Ausência cancelada',
+      'Esta ausência foi cancelada, talvez em outro aparelho. As que continuam marcadas estão na lista.');
   }
 
   const eu = pessoaDoAparelho(estado);
@@ -333,6 +361,8 @@ export function telaAusencia(ctx, id) {
     return formularioDaAusencia(ctx, { id: undefined, registro: null, eu });
   }
 
-  if (eu && eu.id === registro.pessoa) return formularioDaAusencia(ctx, { id, registro, eu });
+  // Terminou: a mesma regra da lista ("Passadas") e de validarAusencia ("O fim já passou"). Não abre formulário.
+  const terminou = registro.fim < hojeDePlantao(ctx);
+  if (eu && eu.id === registro.pessoa && !terminou) return formularioDaAusencia(ctx, { id, registro, eu });
   return leituraDaAusencia(ctx, registro, eu);
 }

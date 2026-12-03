@@ -88,10 +88,21 @@ function raizDaApi() {
   return API_DO_GITHUB;
 }
 
-/** Os segmentos da rota atual ("#/mes/2026-12" -> ["mes", "2026-12"]). */
+/**
+ * Os segmentos da rota atual ("#/mes/2026-12" -> ["mes", "2026-12"]). Um endereço
+ * mal codificado ("#/pessoas/%E0%A4%A") não decodifica: `decodeURIComponent`
+ * lançaria uma exceção, e a tela não mudaria. O caminho inteiro vira um segmento
+ * só, que não é rota nenhuma (nenhuma rota de um segmento tem parâmetro), e a
+ * tela diz que a página não existe.
+ */
 function segmentosDaRota() {
   const caminho = location.hash.replace(/^#\/?/, '').split('?')[0];
-  return caminho ? caminho.split('/').map(decodeURIComponent) : [];
+  if (!caminho) return [];
+  try {
+    return caminho.split('/').map(decodeURIComponent);
+  } catch {
+    return [caminho];
+  }
 }
 
 /** A tela da rota atual e os parâmetros dela, ou null. */
