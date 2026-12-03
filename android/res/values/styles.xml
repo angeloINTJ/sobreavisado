@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    styles.xml: o tema da tela do app (claro).
+
+    Parte do tema claro do aparelho e troca só o que o Ângulo define: fundo, tinta e
+    o acento. O tema escuro está em values-night/styles.xml; o sistema escolhe um dos
+    dois sozinho. Não usa Theme.DeviceDefault.DayNight porque ele só existe a partir
+    do Android 10, e o app roda no 8.
+-->
+<resources>
+    <style name="Tema" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:textColorPrimary">@color/tinta</item>
+        <item name="android:textColorSecondary">@color/tinta_2</item>
+        <item name="android:colorAccent">@color/acento</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

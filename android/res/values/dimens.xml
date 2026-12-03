@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    dimens.xml: as medidas do Ângulo (ANGULO.md §3) e as do widget.
+
+    Toda medida dos layouts e desenhos vem daqui, por @dimen: um valor solto num
+    layout é um valor mágico, e o android/testar.sh o reprova. O mesmo script
+    confere que as distâncias estão na grade de 4dp e que o texto só usa a escala
+    (34, 24, 18, 16 e 13sp). As exceções à grade são só as que não são distância
+    (linha, foco, raio de controle, o círculo) e os tamanhos que o lançador impõe.
+-->
+<resources>
+    <!-- Espaço: grade de 4dp -->
+    <dimen name="espaco_1">4dp</dimen>
+    <dimen name="espaco_2">8dp</dimen>
+    <dimen name="espaco_3">12dp</dimen>
+    <dimen name="espaco_4">16dp</dimen>
+    <dimen name="espaco_5">24dp</dimen>
+    <dimen name="espaco_6">32dp</dimen>
+    <dimen name="espaco_7">48dp</dimen>
+
+    <!-- Raio: dois raios e o círculo -->
+    <dimen name="raio_controle">6dp</dimen>
+    <dimen name="raio_cartao">12dp</dimen>
+    <dimen name="raio_total">999dp</dimen>
+
+    <!-- Linha de 1dp, anel de foco de 2dp e alvo de toque mínimo -->
+    <dimen name="linha">1dp</dimen>
+    <dimen name="foco">2dp</dimen>
+    <dimen name="alvo_toque">44dp</dimen>
+
+    <!-- Texto: a escala do Ângulo -->
+    <dimen name="texto_display">34sp</dimen>
+    <dimen name="texto_titulo">24sp</dimen>
+    <dimen name="texto_subtitulo">18sp</dimen>
+    <dimen name="texto_corpo">16sp</dimen>
+    <dimen name="texto_apoio">13sp</dimen>
+    <dimen name="entrelinha_corpo">24sp</dimen>
+    <dimen name="entrelinha_apoio">18sp</dimen>
+
+    <!-- Avatares: o de quem está agora (no widget pequeno e no largo) e o da semana -->
+    <dimen name="avatar_principal">48dp</dimen>
+    <dimen name="avatar_principal_largo">40dp</dimen>
+    <dimen name="avatar_semana">24dp</dimen>
+
+    <!-- Tamanhos do widget na grade do lançador (70 x n - 30): 4 colunas por 2 linhas, no mínimo 3 por 2 -->
+    <dimen name="widget_largura">250dp</dimen>
+    <dimen name="widget_altura">110dp</dimen>
+    <dimen name="widget_largura_minima">180dp</dimen>
+    <dimen name="widget_altura_minima">110dp</dimen>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    colors.xml (tema escuro): os mesmos oito papéis de values/colors.xml, com os
+    valores do tema escuro de app/assets/angulo.css. O sistema escolhe esta pasta
+    sozinho quando o aparelho está no modo escuro, tanto na tela do app quanto no
+    widget (quem desenha o widget é o lançador, com os recursos deste pacote).
+-->
+<resources>
+    <color name="fundo">#161513</color>
+    <color name="superficie">#201e1b</color>
+    <color name="superficie_2">#2a2723</color>
+    <color name="tinta">#ebe7df</color>
+    <color name="tinta_2">#a39c90</color>
+    <color name="linha">#383430</color>
+    <color name="acento">#5fb39a</color>
+    <color name="acento_tinta">#0e211b</color>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    widget_sobreaviso.xml: o que o lançador precisa saber do widget antes de o adicionar.
+
+    Tamanho de partida: 4 colunas por 2 linhas (o padrão da grade do lançador é 70 vezes n
+    menos 30, em dp, então 250 por 110). Pode ser esticado para os dois lados, até o mínimo
+    de 3 por 2. Com 4 colunas ou mais e 3 linhas ou mais, o Desenho.java troca o layout
+    pequeno pelo largo, com a semana.
+
+    updatePeriodMillis em 0 desliga a atualização periódica do sistema: o widget redesenha
+    sozinho na passagem do celular e à meia-noite (alarme do AlarmManager, em
+    WidgetSobreaviso.java), e baixa a escala de hora em hora pelo JobScheduler
+    (Sincronizador.java). targetCellWidth e targetCellHeight valem a partir do Android 12;
+    antes disso o lançador usa minWidth e minHeight.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_descricao"
+    android:initialLayout="@layout/widget_pequeno"
+    android:minHeight="@dimen/widget_altura"
+    android:minResizeHeight="@dimen/widget_altura_minima"
+    android:minResizeWidth="@dimen/widget_largura_minima"
+    android:minWidth="@dimen/widget_largura"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

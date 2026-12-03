@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    styles.xml (tema escuro): o mesmo Tema de values/styles.xml sobre o tema escuro do
+    aparelho, com os ícones claros na barra de status. As cores vêm de
+    values-night/colors.xml.
+-->
+<resources>
+    <style name="Tema" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:textColorPrimary">@color/tinta</item>
+        <item name="android:textColorSecondary">@color/tinta_2</item>
+        <item name="android:colorAccent">@color/acento</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

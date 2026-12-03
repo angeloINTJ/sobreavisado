@@ -1,0 +1,4 @@
+# O Android pede quatro espaços em Java e XML; o resto do projeto usa dois
+# (../.editorconfig, que continua valendo para tudo o mais, inclusive os .sh).
+[*.{java,xml}]
+indent_size = 4

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ic_launcher_foreground.xml: o primeiro plano do ícone do app, um calendário de um
+    traço só (o desenho "calendar" do Lucide, licença ISC em LICENSES/lucide-ISC.txt)
+    com um ponto no dia de sobreaviso. A geometria é a do ícone adaptativo (108 por
+    108, com a parte que sempre aparece nos 66 do meio). Só cores do Ângulo: acento
+    no fundo (mipmap-anydpi-v26/ic_launcher.xml) e acento-tinta no traço.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M38,38 H70 A4,4 0 0 1 74,42 V72 A4,4 0 0 1 70,76 H38 A4,4 0 0 1 34,72 V42 A4,4 0 0 1 38,38 Z"
+        android:strokeColor="@color/acento_tinta"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
+    <path
+        android:pathData="M46,32 V42 M62,32 V42 M34,50 H74"
+        android:strokeColor="@color/acento_tinta"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="@color/acento_tinta"
+        android:pathData="M54,59 m-4.5,0 a4.5,4.5 0 1 0 9,0 a4.5,4.5 0 1 0 -9,0 Z" />
+</vector>

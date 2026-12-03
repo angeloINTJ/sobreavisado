@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    AndroidManifest.xml: o app Android do widget do Sobreavisado.
+
+    Só o framework do Android, sem AndroidX e sem biblioteca: minSdk 26 (Android 8) para
+    ter java.time, JobScheduler, o pedido de fixar widget e o ícone adaptativo sem
+    remendo; targetSdk 35 (Android 15). A versão (versionCode e versionName) não fica
+    aqui: o compilar.sh a injeta (versionCode pela contagem de commits do repositório,
+    versionName pelo package.json), para a atualização do app instalado nunca depender de
+    alguém lembrar de editar um número.
+
+    Permissões:
+    - INTERNET e ACCESS_NETWORK_STATE: baixar a escala do GitHub (e o JobScheduler esperar
+      a rede).
+    - RECEIVE_BOOT_COMPLETED: redesenhar o widget e rearmar o alarme depois de ligar o
+      celular, e o JobScheduler manter o job periódico persistido.
+    Nenhuma outra: o alarme de redesenho é inexato (setAndAllowWhileIdle), que não pede
+    permissão.
+
+    Componentes:
+    - ConviteActivity: o ícone do app e o alvo do link sobreavisado://convite/<codigo>, que o
+      PWA abre por um link intent:// no Chrome.
+    - WidgetSobreaviso: o AppWidgetProvider. Recebe também os avisos do sistema que mexem no
+      desenho (boot, hora e fuso mudados, virada do dia, app atualizado) e os dois avisos do
+      próprio app (alarme de redesenho e o toque em Atualizar). É exportado porque o
+      lançador e o sistema precisam alcançá-lo; o que ele aceita de fora é só redesenhar ou
+      pedir uma sincronia, sem parâmetro nenhum.
+    - Sincronizador: o JobService da sincronia. Só o sistema (permissão BIND_JOB_SERVICE) o
+      aciona.
+
+    allowBackup desligado: o convite guarda um token e uma chave, que não podem ir para a
+    cópia de segurança do Google nem para outro aparelho.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="br.com.angelo.sobreavisado">
+
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="35" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_nome"
+        android:theme="@style/Tema"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".ConviteActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="convite"
+                    android:scheme="sobreavisado" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".WidgetSobreaviso"
+            android:exported="true"
+            android:label="@string/app_nome">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sobreaviso" />
+        </receiver>
+
+        <service
+            android:name=".Sincronizador"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>

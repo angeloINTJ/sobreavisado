@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    widget_dia.xml: uma coluna da semana do widget largo, para um dia que não é hoje:
+    a letra do dia (D S T Q Q S S), o número e a foto pequena de quem está escalado.
+    Sem ninguém no dia, o círculo fica vazio. O Desenho.java acrescenta sete destes
+    (um deles em widget_dia_hoje.xml) ao id semana de widget_largo.xml.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dia"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="@dimen/espaco_1"
+    android:layout_marginEnd="@dimen/espaco_1"
+    android:layout_weight="1"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/espaco_1"
+    android:paddingBottom="@dimen/espaco_1">
+
+    <TextView
+        android:id="@+id/dia_letra"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:includeFontPadding="false"
+        android:textColor="@color/tinta_2"
+        android:textSize="@dimen/texto_apoio" />
+
+    <TextView
+        android:id="@+id/dia_numero"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:textColor="@color/tinta"
+        android:textSize="@dimen/texto_corpo" />
+
+    <FrameLayout
+        android:id="@+id/dia_foto"
+        android:layout_width="@dimen/avatar_semana"
+        android:layout_height="@dimen/avatar_semana"
+        android:layout_marginTop="@dimen/espaco_1"
+        android:background="@drawable/avatar_fundo">
+
+        <ImageView
+            android:id="@+id/dia_foto_imagem"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/dia_foto_iniciais"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/tinta_2"
+            android:textSize="@dimen/texto_apoio" />
+    </FrameLayout>
+</LinearLayout>

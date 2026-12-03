@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    colors.xml: as cores do app e do widget no tema claro (o padrão do sistema).
+
+    São os oito papéis de cor do Ângulo que o widget usa, com os valores de
+    app/assets/angulo.css, que é a fonte da verdade: o nome vem do token (o
+    hífen vira sublinhado: superficie_2 é superficie-2) e o valor é o do tema
+    claro. Nenhuma outra cor entra: uma cor que não é token reprova no
+    android/testar.sh e no portão do Ângulo (tools/check_angulo.mjs).
+
+    O tema escuro está em values-night/colors.xml, com os mesmos nomes.
+-->
+<resources>
+    <color name="fundo">#f6f6f4</color>
+    <color name="superficie">#ffffff</color>
+    <color name="superficie_2">#ecebe6</color>
+    <color name="tinta">#201e1a</color>
+    <color name="tinta_2">#5f5b54</color>
+    <color name="linha">#dcdad3</color>
+    <color name="acento">#1f6355</color>
+    <color name="acento_tinta">#f1faf6</color>
+</resources>

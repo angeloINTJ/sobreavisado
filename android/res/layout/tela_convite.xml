@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    tela_convite.xml: a única tela do app (ConviteActivity), a que o ícone abre e a que
+    recebe o convite do PWA.
+
+    Um título (o nome do app, em display), um cartão com o estado do widget (título em
+    subtitulo, texto em corpo, apoio em apoio), a prévia do widget, e dois botões: o
+    primário, que pede ao lançador para adicionar o widget, e o secundário, que atualiza
+    a escala. Um primário só por tela. O ScrollView usa fitsSystemWindows para a tela não
+    ficar debaixo das barras do sistema (a partir do Android 15 o app desenha de ponta a
+    ponta). Alvo de toque dos botões: 44dp, o mínimo do Ângulo.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raiz"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/fundo"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/espaco_4">
+
+        <TextView
+            android:id="@+id/titulo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="-0.02"
+            android:text="@string/app_nome"
+            android:textColor="@color/tinta"
+            android:textSize="@dimen/texto_display" />
+
+        <TextView
+            android:id="@+id/subtitulo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_1"
+            android:lineHeight="@dimen/entrelinha_apoio"
+            android:text="@string/tela_subtitulo"
+            android:textColor="@color/tinta_2"
+            android:textSize="@dimen/texto_apoio" />
+
+        <LinearLayout
+            android:id="@+id/cartao_estado"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_5"
+            android:background="@drawable/fundo_cartao"
+            android:orientation="vertical"
+            android:padding="@dimen/espaco_4">
+
+            <TextView
+                android:id="@+id/estado_titulo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="-0.005"
+                android:textColor="@color/tinta"
+                android:textSize="@dimen/texto_subtitulo" />
+
+            <TextView
+                android:id="@+id/estado_texto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/espaco_2"
+                android:lineHeight="@dimen/entrelinha_corpo"
+                android:textColor="@color/tinta"
+                android:textSize="@dimen/texto_corpo" />
+
+            <TextView
+                android:id="@+id/estado_apoio"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/espaco_2"
+                android:lineHeight="@dimen/entrelinha_apoio"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_apoio" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/previa_rotulo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_5"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/previa_rotulo"
+            android:textColor="@color/tinta_2"
+            android:textSize="@dimen/texto_apoio" />
+
+        <FrameLayout
+            android:id="@+id/previa"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_2" />
+
+        <Button
+            android:id="@+id/botao_adicionar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_5"
+            android:background="@drawable/botao_primario"
+            android:fontFamily="sans-serif-medium"
+            android:minHeight="@dimen/alvo_toque"
+            android:paddingStart="@dimen/espaco_4"
+            android:paddingTop="@dimen/espaco_3"
+            android:paddingEnd="@dimen/espaco_4"
+            android:paddingBottom="@dimen/espaco_3"
+            android:stateListAnimator="@animator/botao_estado"
+            android:text="@string/botao_adicionar"
+            android:textAllCaps="false"
+            android:textColor="@color/acento_tinta"
+            android:textSize="@dimen/texto_corpo" />
+
+        <Button
+            android:id="@+id/botao_atualizar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_2"
+            android:background="@drawable/botao_secundario"
+            android:fontFamily="sans-serif-medium"
+            android:minHeight="@dimen/alvo_toque"
+            android:paddingStart="@dimen/espaco_4"
+            android:paddingTop="@dimen/espaco_3"
+            android:paddingEnd="@dimen/espaco_4"
+            android:paddingBottom="@dimen/espaco_3"
+            android:stateListAnimator="@animator/botao_estado"
+            android:text="@string/botao_atualizar"
+            android:textAllCaps="false"
+            android:textColor="@color/tinta"
+            android:textSize="@dimen/texto_corpo" />
+
+        <TextView
+            android:id="@+id/ajuda"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_4"
+            android:lineHeight="@dimen/entrelinha_apoio"
+            android:text="@string/ajuda_adicionar"
+            android:textColor="@color/tinta_2"
+            android:textSize="@dimen/texto_apoio" />
+    </LinearLayout>
+</ScrollView>

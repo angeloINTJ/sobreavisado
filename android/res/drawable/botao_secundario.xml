@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    botao_secundario.xml: o botão secundário do Ângulo, fundo superficie, contorno de
+    1dp e canto de raio-controle. Pressionado, o fundo vira superficie-2; com foco de
+    teclado, o contorno vira o anel de foco de 2dp em acento. O contorno em repouso é
+    tinta-2 e não linha-forte (que não está entre as oito cores do widget). O contraste
+    de tinta-2 sobre superficie, medido em 03/12/2026, é 6,75 para 1 no tema claro e
+    6,11 para 1 no escuro, acima dos 3 para 1 que o Ângulo pede para controles.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/superficie_2" />
+            <stroke
+                android:width="@dimen/linha"
+                android:color="@color/tinta_2" />
+            <corners android:radius="@dimen/raio_controle" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/superficie" />
+            <stroke
+                android:width="@dimen/foco"
+                android:color="@color/acento" />
+            <corners android:radius="@dimen/raio_controle" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/superficie" />
+            <stroke
+                android:width="@dimen/linha"
+                android:color="@color/tinta_2" />
+            <corners android:radius="@dimen/raio_controle" />
+        </shape>
+    </item>
+</selector>

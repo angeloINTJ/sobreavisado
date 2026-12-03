@@ -24,3 +24,5 @@ jobs:
         run: |
           node tools/gen_vetores.mjs
           git diff --exit-code -- tests/vetores
+      - name: O Java do widget contra os vetores
+        run: bash android/testar.sh

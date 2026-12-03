@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    widget_pequeno.xml: o widget no tamanho pequeno (3 ou 4 colunas por 2 linhas).
+
+    Mostra quem está de sobreaviso agora: a foto em círculo (ou as iniciais), o nome,
+    "Até sex, 08:00" e "Depois: Bruno". No rodapé, a hora da última atualização (ou o
+    erro curto da última tentativa) e o texto "Atualizar". Quem desenha é o
+    Desenho.java; este arquivo só guarda a forma.
+
+    Só views que o RemoteViews aceita (LinearLayout, FrameLayout, TextView, ImageView).
+    Cor só por @color, medida só por @dimen. O estado sem escala troca o bloco principal
+    pela mensagem (ids principal e mensagem). O rodapé inteiro é o alvo do toque em
+    Atualizar: com 8dp de folga acima e abaixo do texto ele tem 32dp de altura e a
+    largura toda do widget, o que cabe nos 110dp de altura mínima, onde os 44dp do
+    Ângulo não cabem.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raiz"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/fundo_cartao"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/espaco_3"
+    android:paddingTop="@dimen/espaco_2"
+    android:paddingEnd="@dimen/espaco_3"
+    android:paddingBottom="@dimen/espaco_2">
+
+    <LinearLayout
+        android:id="@+id/principal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/foto"
+            android:layout_width="@dimen/avatar_principal"
+            android:layout_height="@dimen/avatar_principal"
+            android:background="@drawable/avatar_fundo">
+
+            <ImageView
+                android:id="@+id/foto_imagem"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+
+            <TextView
+                android:id="@+id/foto_iniciais"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_subtitulo" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/espaco_3"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/nome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.005"
+                android:maxLines="1"
+                android:textColor="@color/tinta"
+                android:textSize="@dimen/texto_subtitulo" />
+
+            <TextView
+                android:id="@+id/ate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingTop="@dimen/espaco_1"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_apoio" />
+
+            <TextView
+                android:id="@+id/depois"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_apoio" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/mensagem"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:lineHeight="@dimen/entrelinha_corpo"
+        android:maxLines="3"
+        android:textColor="@color/tinta"
+        android:textSize="@dimen/texto_corpo"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/mensagem_apoio"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:lineHeight="@dimen/entrelinha_apoio"
+        android:maxLines="2"
+        android:textColor="@color/tinta_2"
+        android:textSize="@dimen/texto_apoio"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/rodape"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="@dimen/espaco_2"
+        android:paddingBottom="@dimen/espaco_2">
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:textColor="@color/tinta_2"
+            android:textSize="@dimen/texto_apoio" />
+
+        <TextView
+            android:id="@+id/atualizar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/espaco_2"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/widget_atualizar"
+            android:textColor="@color/acento"
+            android:textSize="@dimen/texto_apoio" />
+    </LinearLayout>
+</LinearLayout>

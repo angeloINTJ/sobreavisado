@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    avatar_fundo.xml: o círculo atrás da foto. Quem não tem foto aparece com as
+    iniciais em tinta-2 sobre este fundo (superficie-2). A foto, quando existe, é
+    desenhada por cima já recortada em círculo.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/superficie_2" />
+</shape>

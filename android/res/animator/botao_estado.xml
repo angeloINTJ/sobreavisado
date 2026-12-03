@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    botao_estado.xml: os estados de um botão do Ângulo que mudam a opacidade:
+    desabilitado 0.45 e pressionado 0.9. Funciona nos dois pesos de botão sem
+    precisar de uma cor a mais (o acento-forte do Ângulo não está entre as oito
+    cores do widget).
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <objectAnimator
+            android:duration="0"
+            android:propertyName="alpha"
+            android:valueTo="0.45"
+            android:valueType="floatType" />
+    </item>
+    <item android:state_pressed="true">
+        <objectAnimator
+            android:duration="100"
+            android:propertyName="alpha"
+            android:valueTo="0.9"
+            android:valueType="floatType" />
+    </item>
+    <item>
+        <objectAnimator
+            android:duration="100"
+            android:propertyName="alpha"
+            android:valueTo="1"
+            android:valueType="floatType" />
+    </item>
+</selector>
