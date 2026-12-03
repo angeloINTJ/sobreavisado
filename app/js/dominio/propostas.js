@@ -328,7 +328,11 @@ export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
  * As recusas são frases da tela, como as de pedidos.js, com o documento
  * recebido: mês que não existe; dia que não existe ou de outro mês; autor que
  * não é do documento; mês sem proposta pendente; proposta desatualizada; dia
- * encerrado; pessoa ausente ou fora do revezamento (validarDiaDaProposta).
+ * encerrado; pessoa ausente ou fora do revezamento (validarDiaDaProposta),
+ * com o que fazer no fim: "Escolha outra pessoa para este dia." Quem edita
+ * pondo a si mesmo num dia em que está ausente lê a frase na 2ª pessoa, com o
+ * outro conserto que só ele tem: "Você está de férias em seg, 11 de jan.
+ * Cancele a ausência ou escolha outra pessoa para este dia."
  * @param {object} documento
  * @param {string} mes "AAAA-MM", da barra de endereço
  * @param {string} dia a chave do dia
@@ -353,8 +357,11 @@ export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, c
     return recusa(`A escala de ${doMes} mudou depois desta proposta. Refaça a proposta antes de editar.`);
   }
   if (diaEncerrado(dia, agora, ajustesDe(documento).horaPassagem)) return recusa(`${maiuscula(diaCurto(dia))} já passou.`);
-  const impedido = validarDiaDaProposta(documento, dia, pessoa);
-  if (impedido) return recusa(impedido);
+  const impedido = validarDiaDaProposta(documento, dia, pessoa, autor);
+  if (impedido) {
+    const proprioAusente = pessoa === autor && estaAusente(documento, pessoa, dia);
+    return recusa(`${impedido} ${proprioAusente ? 'Cancele a ausência ou escolha' : 'Escolha'} outra pessoa para este dia.`);
+  }
   if (noMapa(proposta.dias, dia) === pessoa) return { documento, motivo: null };
   return { documento: gravarVersao(documento, mes, { ...proposta.dias, [dia]: pessoa }, aceita, autor, carimbo), motivo: null };
 }
@@ -538,17 +545,24 @@ export function rebasearProposta(documento, mes, agora) {
  * Por que a pessoa não pode ficar com o dia na proposta, numa frase para a
  * tela mostrar junto da opção desabilitada; null quando pode. Ninguém (null)
  * sempre pode. O dia encerrado é conferido pela tela, que nem o oferece.
+ *
+ * A frase diz o fato, sem o que fazer: junto da opção desabilitada, o que
+ * fazer é escolher outra, e editarDiaDaProposta acrescenta o conserto. Quando
+ * quem lê é a própria pessoa (`quemLe`), a frase fala com ela: "Você está de
+ * férias em seg, 11 de jan."
  * @param {object} documento
  * @param {string} dia a chave do dia
  * @param {string|null} pessoa
+ * @param {string} [quemLe] o "eu" do aparelho, se a frase é para ele
  * @returns {string|null}
  * @throws {TypeError} se o dia não existe
  */
-export function validarDiaDaProposta(documento, dia, pessoa) {
+export function validarDiaDaProposta(documento, dia, pessoa, quemLe) {
   if (!ehChave(dia)) throw new TypeError(`Dia inválido: ${String(dia)}`);
   const motivo = impedimento(documento, ordemDoRodizio(documento), dia, pessoa);
   if (motivo === null) return null;
-  const nome = (pessoaConhecida(documento, pessoa) && documento.pessoas[pessoa].nome) || 'Essa pessoa';
+  const propria = pessoa === quemLe && pessoaConhecida(documento, pessoa);
+  const nome = propria ? 'Você' : (pessoaConhecida(documento, pessoa) && documento.pessoas[pessoa].nome) || 'Essa pessoa';
   if (motivo === 'fora-do-revezamento') return `${nome} não está no revezamento.`;
   const { tipo } = ausentesNoDia(documento, dia).find((ausente) => ausente.pessoa === pessoa);
   return `${nome} está ${tipo === 'ferias' ? 'de férias' : 'indisponível'} em ${diaCurto(dia)}.`;

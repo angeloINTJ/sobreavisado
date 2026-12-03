@@ -3,9 +3,13 @@
  * cada dia, e as edições que se fazem olhando o mês inteiro.
  *
  * Tocar num dia abre a folha do dia (ui/dia.js). Em modo de troca (iniciado
- * pela folha, "Trocar com outro dia"), tocar num dia troca as pessoas dos
- * dois dias e sai do modo; a faixa no topo diz o que está acontecendo e
- * oferece cancelar.
+ * pela folha, "Trocar com outro dia", num dia de quem usa o aparelho), o
+ * segundo toque escolhe o dia da outra pessoa e cria o pedido de troca
+ * (dominio/pedidos.js), que abre na tela dele para ir pelo WhatsApp: a escala
+ * só muda quando a outra pessoa aceita. O segundo dia tem de ser de outra
+ * pessoa, não vazio, não encerrado, e sem ausência de quem o receberia (o
+ * domínio confere); senão, a faixa no topo diz por quê e o modo continua,
+ * para tocar em outro. Tocar no mesmo dia, ou em "Cancelar troca", sai.
  *
  * Embaixo, quantos dias cada um tem no mês: o revezamento justo se confere
  * aqui, e os dias sem ninguém aparecem como pendência.
@@ -18,19 +22,26 @@
  * todos aceitarem (dominio/propostas.js): uma faixa no alto diz quem falta e
  * leva à proposta, e diz quando o mês ainda não tem escala aceita (os dias
  * ficam sem ninguém). "Montar a escala do mês" abre o modelo já neste mês.
+ * Embaixo das ações, o acesso aos pedidos de troca (ui/pedido.js).
  */
-import { trocarDias } from '../../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { chaveDe, diaDaSemana, diasDaSemana } from '../../dominio/datas.js';
-import { contagemDoMes, mes as gradeDoMes, pessoaDoDia } from '../../dominio/plantao.js';
+import { criarPedido } from '../../dominio/pedidos.js';
+import { contagemDoMes, diaEncerrado, mes as gradeDoMes, pessoaDoDia } from '../../dominio/plantao.js';
 import { DIAS_CURTOS, diaCurto, diaLongo, maiuscula, primeiroNome, tituloDoMes } from '../../dominio/textos.js';
+import { novoId } from '../../estado.js';
 import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
-import { avatar } from '../pessoa.js';
+import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
+import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { faixaDoMes, mesDePlantao, rotaDoModelo } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+
+/** O carimbo da conferência que não grava (a prévia do pedido de troca). */
+const SEM_GRAVAR = Object.freeze({ t: 0, por: '' });
+const FALHA_AO_GUARDAR = 'Não foi possível guardar o pedido neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 
 const FORMATO = /^(\d{4})-(\d{2})$/;
 
@@ -54,19 +65,63 @@ function vizinho(ano, mes, passo) {
   return { ano: Math.floor(indice / 12), mes: (indice % 12) + 1 };
 }
 
-/** Troca os dois dias e sai do modo de troca. */
+/** Diz, na faixa da troca (uma região viva), por que o dia tocado não serve, e o modo continua. */
+function mostrarMotivoDaTroca(motivo) {
+  const lugar = document.getElementById('troca-motivo');
+  if (lugar) lugar.textContent = motivo;
+  else avisar(motivo);
+}
+
+/**
+ * O segundo toque do modo de troca: cria o pedido de troca do dia de quem usa
+ * o aparelho (`ctx.troca`) com o dia tocado, de outra pessoa, e abre a tela do
+ * pedido. O dia que não serve fica com o motivo na faixa, e o modo continua.
+ */
 async function fazerTroca(ctx, chave) {
+  const { estado } = ctx;
   const origem = ctx.troca;
-  ctx.cancelarTroca();
-  if (origem === chave) return;
-  const documento = ctx.estado.documento;
-  const [pessoaA, pessoaB] = [pessoaDoDia(documento, origem), pessoaDoDia(documento, chave)];
-  if (pessoaA === pessoaB) {
-    avisar('Os dois dias já são da mesma pessoa: nada a trocar.');
+  const eu = pessoaDoAparelho(estado);
+  if (origem === chave || !eu) {
+    ctx.cancelarTroca();
     return;
   }
-  await ctx.estado.editar((doc, carimbo) => trocarDias(doc, origem, chave, carimbo));
-  avisar(`Trocado: ${diaCurto(origem)} com ${nomeDe(ctx.estado.documento, pessoaDoDia(ctx.estado.documento, origem))}, ${diaCurto(chave)} com ${nomeDe(ctx.estado.documento, pessoaDoDia(ctx.estado.documento, chave))}.`);
+  const documento = estado.documento;
+  const agora = new Date();
+  const dono = pessoaDoDia(documento, chave);
+  const doDia = maiuscula(diaCurto(chave));
+  const id = novoId();
+  const dados = { de: eu.id, para: dono, entrega: [origem], recebe: [chave] };
+  let motivo = null;
+  if (diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem)) motivo = `${doDia} já passou. Toque num dia que ainda vem.`;
+  else if (dono === null) motivo = `${doDia} está sem ninguém, e não há com quem trocar. Toque num dia de outra pessoa.`;
+  else if (dono === eu.id) motivo = `${doDia} também é seu. Toque num dia de outra pessoa.`;
+  // As regras do pedido (o dia de origem ainda é seu, ausências, outro pedido no dia) são as do domínio.
+  else motivo = criarPedido(documento, id, dados, agora, SEM_GRAVAR).motivo;
+  if (motivo) {
+    mostrarMotivoDaTroca(motivo);
+    return;
+  }
+
+  ctx.troca = null;
+  let recusado = null;
+  try {
+    await estado.editar((doc, carimbo) => {
+      const resultado = criarPedido(doc, id, dados, agora, carimbo);
+      recusado = resultado.motivo;
+      return resultado.documento;
+    });
+  } catch (erro) {
+    console.error(erro);
+    avisar(FALHA_AO_GUARDAR);
+    return;
+  }
+  // A escala pode ter mudado entre a conferência e a gravação (uma sincronia no meio).
+  if (recusado) {
+    avisar(recusado);
+    return;
+  }
+  avisar(`Pedido de troca salvo. Mande para ${primeiroNome(nomeDe(estado.documento, dono))} pelo WhatsApp.`);
+  ctx.navegar(rotaDoPedido(id));
 }
 
 /** A grade do mês. */
@@ -157,8 +212,11 @@ export function telaMes(ctx, parametro) {
       cabeca,
       // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
       faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
+      // O motivo de um dia que não serve entra sob a instrução, no mesmo item da grade: vazio, não abre folga.
       ctx.troca && faixa(h('div', { class: 'pilha-curta' },
-        h('p', {}, `Toque no dia que vai trocar com ${diaCurto(ctx.troca)}.`),
+        h('div', {},
+          h('p', {}, `Toque no dia de outra pessoa que vai trocar com ${diaCurto(ctx.troca)}.`),
+          h('p', { id: 'troca-motivo', class: 'troca-motivo' })),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
       grade,
       // O ponto não diz sozinho o que é: a legenda só aparece quando há um à vista.
@@ -166,8 +224,9 @@ export function telaMes(ctx, parametro) {
         'O ponto marca um dia com alguém ausente. Toque no dia para ver quem. ', h('a', { href: '#/ausencias' }, 'Ver as ausências')),
       h('div', { class: 'acoes' },
         botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoModelo(chave) }),
-        botao({ rotulo: 'Passar dias para outra pessoa', icone: 'trocar', href: '#/passar' }),
+        botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
       ),
+      acessoAosPedidos(ctx),
       resumo(ctx, ano, mes),
       linhaDeSincronia(ctx),
     ],

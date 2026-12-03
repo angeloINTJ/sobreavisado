@@ -11,7 +11,13 @@
  * Logo abaixo de quem está com o celular, uma faixa por mês diz o que falta
  * para a escala valer: o mês de agora sem escala aceita (os dias ficam sem
  * ninguém) e cada proposta que espera aceite ("Falta Bruno e Carla aceitarem
- * a escala de janeiro."), com o caminho para ela (ui/proposta.js).
+ * a escala de janeiro."), com o caminho para ela (ui/proposta.js). Depois,
+ * "Esperando você": os pedidos de troca que quem usa o aparelho pode aceitar
+ * agora (ui/pedido.js).
+ *
+ * Sem ninguém agora, o botão abre a folha do dia de hoje, onde quem usa o
+ * aparelho pode ficar com o dia (por decisão, ui/dia.js): ninguém escolhe o
+ * dia por outra pessoa.
  *
  * O título da tela é o nome de quem está de sobreaviso, no estilo display:
  * é a única coisa que se lê de longe. A ação primária é mandar mensagem para
@@ -29,6 +35,7 @@ import { botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { avatar } from '../pessoa.js';
+import { esperandoVoce } from '../pedido.js';
 import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -74,7 +81,7 @@ function cartaoDeAgora(ctx) {
   } else if (pessoa) {
     acao = botao({ rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', href: `#/pessoas/${pessoa.id}`, largo: true });
   } else {
-    acao = botao({ rotulo: 'Escolher quem fica com o celular', peso: 'primario', icone: 'pessoa', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
+    acao = botao({ rotulo: 'Abrir o dia de hoje', peso: 'primario', icone: 'mes', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
   }
 
   return h('section', { class: 'cartao agora', 'aria-labelledby': 'agora-nome' },
@@ -168,6 +175,7 @@ export function telaAgora(ctx) {
     conteudo: [
       cartaoDeAgora(ctx),
       faixasDasPropostas(ctx),
+      esperandoVoce(ctx),
       secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
       avisoDeConflito(ctx),
       meusDias(ctx),

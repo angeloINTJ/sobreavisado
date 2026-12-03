@@ -27,6 +27,16 @@
  * (a promessa de "salvo" só vale depois de gravado), marca a sincronia como
  * pendente e agenda uma rodada para logo depois, juntando toques seguidos.
  *
+ * Uma edição não muda a escala aceita (`dias`): a transformação que devolve
+ * outros dias (comparados pelo conteúdo, mesclagem.mesmoConteudo) lança
+ * TypeError, e nada é guardado. É a trava da regra que fecha as corridas: a
+ * edição sobe pela mesclagem, sem compare-and-swap, e um dia mudado por ela
+ * venceria, calado, o aceite ou o cancelamento que outro aparelho gravou ao
+ * mesmo tempo. A trava fecha também a janela da gravação final de uma
+ * rodada: a edição que chega entre o PUT aceito e a gravação do resultado
+ * (guardarRodada) é mesclada com ele e sobe depois, e por ela só podem subir
+ * pedidos, propostas, aceites, ausências, pessoas, ajustes e o modelo.
+ *
  * DECIDIR
  * -------
  * Uma decisão (aceitar ou recusar um pedido, aceitar ou descartar uma
@@ -43,10 +53,11 @@
  * com quem disputar: a decisão vale no próprio aparelho, na fila, como uma
  * edição.
  *
- * Hoje `dias` ainda muda também por `editar`: as telas atribuem, trocam e
- * passam dias, e o modelo os preenche, por edições comuns, que sobem pela
- * mesclagem e não pelo compare-and-swap. Só quando elas passarem a pedir e a
- * decidir, e `editar` recusar mudar `dias`, a decisão será o único caminho.
+ * Fora da entrada numa escala, `dias` só muda numa rodada que termina num
+ * PUT aceito pelo `sha` (a decisão, e a efetivação das propostas prontas que
+ * toda rodada faz), ou numa decisão sem GitHub: `editar` recusa (veja
+ * EDITAR). Os dias que chegam de outro aparelho chegam pela mesclagem, e lá
+ * também passaram pelo `sha`.
  *
  * SINCRONIZAR
  * -----------
@@ -71,7 +82,7 @@ import { sincronizar } from './dados/sincronia.js';
 import { deBase64Url, paraBase64Url } from './dominio/base64.js';
 import { proximoCarimbo } from './dominio/edicao.js';
 import { ErroDeFormato, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
-import { mesclar } from './dominio/mesclagem.js';
+import { mesclar, mesmoConteudo } from './dominio/mesclagem.js';
 import { efetivarPropostas } from './dominio/propostas.js';
 
 /** Quanto esperar depois de uma edição antes de sincronizar: junta toques seguidos. */
@@ -224,13 +235,18 @@ export class Estado extends EventTarget {
   }
 
   /**
-   * Aplica uma edição do domínio, na fila, guarda e agenda a sincronia.
+   * Aplica uma edição do domínio, na fila, guarda e agenda a sincronia. A
+   * edição não pode mudar a escala aceita (veja EDITAR no topo).
    * @param {(documento: object, carimbo: {t: number, por: string}) => object} transformar
    * @returns {Promise<void>}
+   * @throws {TypeError} quando a transformação muda `dias`: nada é guardado, e o erro volta a quem editou
    */
   editar(transformar) {
     return this.naFila(async () => {
       const novo = transformar(this.documento, this.carimbo());
+      if (!mesmoConteudo(novo?.dias, this.documento.dias)) {
+        throw new TypeError('Uma edição não muda a escala aceita (dias): isso é uma decisão, por estado.decidir.');
+      }
       await this.armazem.gravar('documento', novo);
       this.documento = novo;
       if (this.ligada) {

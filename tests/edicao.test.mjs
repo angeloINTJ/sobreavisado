@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, ficarComDia, passarDias, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarModelo,
-  salvarPessoa, tirarDoRevezamento, trocarDias,
+  atribuirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarModelo, salvarPessoa,
+  tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -58,41 +58,6 @@ test('edição: atribuirDias grava a pessoa (ou ninguém) nos dias pedidos', () 
 
 test('edição: atribuirDias recusa um dia que não existe', () => {
   assert.throws(() => atribuirDias(base(), ['2026-02-30'], 'ana', C), TypeError);
-});
-
-test('edição: trocarDias troca as pessoas de dois dias', () => {
-  const novo = semAlterarEntrada((doc) => trocarDias(doc, '2026-12-01', '2026-12-03', C));
-  assert.deepEqual(novo.dias['2026-12-01'], { p: 'bruno', t: 200, por: 'eu' });
-  assert.deepEqual(novo.dias['2026-12-03'], { p: 'ana', t: 200, por: 'eu' });
-  assert.deepEqual(novo.dias['2026-12-02'], { p: 'ana', t: 1, por: 'x' });
-});
-
-test('edição: trocarDias com um dia sem registro passa a pessoa para ele', () => {
-  const novo = trocarDias(base(), '2026-12-01', '2026-12-07', C);
-  assert.deepEqual(novo.dias['2026-12-01'], { p: null, t: 200, por: 'eu' });
-  assert.deepEqual(novo.dias['2026-12-07'], { p: 'ana', t: 200, por: 'eu' });
-});
-
-test('edição: trocarDias sem diferença não carimba nada', () => {
-  assert.deepEqual(trocarDias(base(), '2026-12-01', '2026-12-01', C), base(), 'o mesmo dia');
-  assert.deepEqual(trocarDias(base(), '2026-12-01', '2026-12-02', C), base(), 'a mesma pessoa nos dois');
-});
-
-test('edição: passarDias passa os dias de uma pessoa para outra num intervalo', () => {
-  const { documento, quantos } = semAlterarEntrada((doc) => passarDias(doc, 'ana', 'carla', '2026-12-01', '2026-12-05', C));
-  assert.equal(quantos, 2);
-  assert.deepEqual(documento.dias['2026-12-01'], { p: 'carla', t: 200, por: 'eu' });
-  assert.deepEqual(documento.dias['2026-12-02'], { p: 'carla', t: 200, por: 'eu' });
-  assert.deepEqual(documento.dias['2026-12-03'], { p: 'bruno', t: 1, por: 'x' }, 'outra pessoa no intervalo fica');
-  assert.equal(documento.dias['2026-12-04'], undefined);
-
-  const parcial = passarDias(base(), 'ana', 'carla', '2026-12-02', '2026-12-02', C);
-  assert.equal(parcial.quantos, 1);
-  assert.deepEqual(parcial.documento.dias['2026-12-01'], { p: 'ana', t: 1, por: 'x' }, 'fora do intervalo fica');
-
-  const nada = passarDias(base(), 'ana', 'ana', '2026-12-01', '2026-12-05', C);
-  assert.equal(nada.quantos, 0);
-  assert.deepEqual(nada.documento, base());
 });
 
 test('edição: salvarPessoa cria no fim da ordem e atualiza mantendo a ordem', () => {

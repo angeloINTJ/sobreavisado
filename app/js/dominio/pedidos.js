@@ -56,7 +56,9 @@
  * ("Você marcou férias em sex, 4 de dez. Cancele a ausência ou recuse o
  * pedido."); quando é a outra pessoa, fica na 3ª pessoa ("Bruno marcou férias
  * em sex, 4 de dez."). Por isso a situação recebe quem lê, e as listas passam
- * a pessoa delas.
+ * a pessoa delas. Na criação, quem lê é quem pede (`de`, o "eu" do aparelho),
+ * e o fato sobre a outra pessoa ou sobre um dia leva o que fazer: "Escolha
+ * outra pessoa ou outro dia." (ANGULO.md §7: o erro diz como resolver).
  *
  * O QUE SE CARIMBA
  * ----------------
@@ -96,6 +98,9 @@ const CONSERTO = {
   para: 'Cancele a ausência ou recuse o pedido.',
   de: 'Cancele a ausência ou o pedido.',
 };
+
+/** O que fazer, dito a quem cria o pedido, quando o impedimento é da outra pessoa ou de um dia. */
+const OUTRA_ESCOLHA = 'Escolha outra pessoa ou outro dia.';
 
 /** Ordem de texto simples, igual em todo aparelho (localeCompare muda com o idioma). */
 function comparar(a, b) {
@@ -174,13 +179,17 @@ function motivoDePessoas(documento, { de, para }) {
  * recebe. Quem entrega pode estar ausente no dia que entrega.
  *
  * Se o ausente é `quem` (quem age ou lê), a frase fala com ele e termina no
- * que fazer (`conserto`, de CONSERTO); a ausência do outro fica na 3ª pessoa.
+ * que fazer (`conserto`, de CONSERTO); a ausência do outro fica na 3ª pessoa,
+ * com `consertoDoOutro` no fim quando vem (o da criação; na leitura e no
+ * aceite, a tela diz o resto).
  */
-function motivoDeAusencias(documento, { de, para, entrega, recebe }, quem, conserto) {
+function motivoDeAusencias(documento, { de, para, entrega, recebe }, quem, conserto, consertoDoOutro) {
   for (const [ausente, dias] of [[para, entrega], [de, recebe]]) {
     for (const dia of dias) {
       const motivo = motivoDaAusencia(documento, ausente, dia, quem);
-      if (motivo) return ausente === quem ? `${motivo} ${conserto}` : motivo;
+      if (!motivo) continue;
+      if (ausente === quem) return `${motivo} ${conserto}`;
+      return consertoDoOutro ? `${motivo} ${consertoDoOutro}` : motivo;
     }
   }
   return null;
@@ -240,14 +249,15 @@ export function criarPedido(documento, id, dados, agora, carimbo) {
   const novo = { de, para, entrega, recebe };
   const forma = motivoDeForma(novo);
   if (forma) return semMudar(documento, forma);
-  const pessoas = motivoDePessoas(documento, novo);
-  if (pessoas) return semMudar(documento, pessoas);
+  // Quem cria é `de`, o "eu" do aparelho: fora do revezamento, ele não pode pedir em nome de ninguém.
+  if (!estaNoRevezamento(documento, de)) return semMudar(documento, 'Você não está no revezamento. Escolha quem usa este aparelho.');
+  if (!estaNoRevezamento(documento, para)) return semMudar(documento, `${nomeDe(documento, para)} não está no revezamento. ${OUTRA_ESCOLHA}`);
   const encerrado = primeiroEncerrado(documento, novo, agora);
   if (encerrado) return semMudar(documento, `${maiuscula(diaCurto(encerrado))} já passou.`);
   const trocado = primeiroForaDoDono(documento, novo);
-  if (trocado) return semMudar(documento, fraseDoDono(documento, trocado));
-  // Quem cria é `de`: a ausência dele num dia de recebe fala com ele.
-  const ausencia = motivoDeAusencias(documento, novo, de, CONSERTO.criar);
+  if (trocado) return semMudar(documento, `${fraseDoDono(documento, trocado)} ${OUTRA_ESCOLHA}`);
+  // A ausência de quem cria num dia de recebe fala com ele; a da outra pessoa, na 3ª pessoa, diz o que escolher.
+  const ausencia = motivoDeAusencias(documento, novo, de, CONSERTO.criar, OUTRA_ESCOLHA);
   if (ausencia) return semMudar(documento, ausencia);
   const ocupado = primeiroDiaOcupado(documento, novo, agora);
   if (ocupado) return semMudar(documento, `${maiuscula(diaCurto(ocupado))} já tem um pedido esperando resposta.`);

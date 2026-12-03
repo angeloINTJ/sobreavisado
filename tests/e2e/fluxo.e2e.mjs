@@ -9,13 +9,15 @@
  * WebCrypto, service worker e a política de segurança de conteúdo ligados.
  *
  *   1. primeira abertura vazia; cadastro de três pessoas, uma com foto que
- *      chega com EXIF e é guardada sem ele;
+ *      chega com EXIF e é guardada sem ele; o formulário tem uma região viva
+ *      só, que vazia não afasta a foto do Nome;
  *   2. a proposta do mês: o aparelho A monta a escala deste mês e a do
  *      próximo com a semana modelo (escolhendo quem usa o aparelho ali
  *      mesmo), e os dias continuam sem ninguém na escala aceita; Mês e Agora
  *      dizem quem falta aceitar; substituir a proposta pede confirmação; o
  *      segundo mês continua o rodízio sem regravar o modelo;
- *   3. ligar ao GitHub: no arquivo só há cifra; "Pedir aceite" abre o
+ *   3. ligar ao GitHub: no arquivo só há cifra; o formulário e o de trocar o
+ *      token têm uma região viva só, sem alerta dentro; "Pedir aceite" abre o
  *      WhatsApp de Bruno com o endereço da proposta e sem o convite, e diz
  *      que Carla não tem WhatsApp;
  *   4. o convite leva a escala ao aparelho B; B aceita como Bruno, com os
@@ -24,11 +26,21 @@
  *      edição e ouve que a proposta mudou, a tela se redesenha, ela aceita;
  *      Bruno aceita de novo: as escalas dos dois meses passam a valer;
  *   5. só então, com dias aceitos: a tela Agora mostra quem o domínio diz que
- *      está de sobreaviso, com o link do WhatsApp; a folha do dia troca a
- *      pessoa; "Trocar com outro dia" troca dois dias (as edições diretas
- *      viram pedidos no passo 9 do plano);
- *   5a. edições simultâneas dos dois aparelhos convergem; uma edição sem rede
- *      sobe quando a rede volta;
+ *      está de sobreaviso, com o link do WhatsApp; a folha do dia não escolhe
+ *      mais a pessoa: no dia de outra pessoa, "Mandar mensagem" (sem "!"); no
+ *      dia de Ana, escolhida ali mesmo como quem usa o aparelho, "Passar este
+ *      dia" e "Trocar com outro dia"; o dia que passou é só leitura;
+ *   5p. pedidos: A pede uma troca no mês (o segundo toque num dia que não
+ *      serve diz por quê), e a tela do pedido manda pelo WhatsApp com o link
+ *      do pedido, sem o convite; B abre o link, a tela pergunta quem usa o
+ *      aparelho, diz que o pedido é para Bruno enquanto está com Carla, e
+ *      Bruno aceita: os dois dias trocam, e A vê o resultado; "Passar este
+ *      dia" abre Passar já com o dia, e o pedido se cancela, com confirmação;
+ *      a lista de pedidos e o acesso em Mês;
+ *   5a. edições simultâneas, com pedido e ausência, convergem; um pedido
+ *      criado sem rede espera para subir, e B o vê "ainda não chegou" até ele
+ *      subir; B o vê em "Esperando você"; uma decisão sem rede não muda nada
+ *      e diz isso; com rede, Bruno recusa e avisa Ana;
  *   5b. ausências: no aparelho B, quem usa o aparelho é escolhido no próprio
  *      formulário (o foco vai para o primeiro campo) e cada campo erra por si;
  *      o formulário tem uma região viva só, a 24 px do último campo e do botão,
@@ -36,15 +48,19 @@
  *      (ponto e nomes no dia do calendário, "Ausentes neste dia" na folha); a
  *      ausência de Ana que se cruza com a dele é aviso, não bloqueio: o aviso
  *      sai e volta com as datas, e o Fim acompanha um Início que passou dele;
+ *      o aviso de sobreaviso em dia de ausência leva a Passar já com os dias;
  *      a de outra pessoa abre só para leitura; cancelar pede confirmação, e o
  *      endereço da cancelada diz "cancelada"; as passadas ficam recolhidas e
  *      abrem só para leitura; "constructor" na URL, e a ausência de quem a
  *      escala não conhece, abrem "não encontrada" (a proposta de um mês que
- *      não existe também); um endereço mal codificado abre "Página não
- *      encontrada", sem exceção;
+ *      não existe e o pedido de id herdado ou malformado também); um endereço
+ *      mal codificado abre "Página não encontrada", sem exceção;
  *   5c. a prévia do modelo diz quem fica no lugar de quem está de férias; a
  *      folha da proposta mostra quem está ausente desabilitado, com o motivo;
- *      a proposta que a escala deixou para trás se refaz e mostra o choque;
+ *      Ana fica com um dia vazio (por decisão, e a folha diz o que a proposta
+ *      põe nele), a proposta fica para trás, se refaz e mostra o choque;
+ *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
+ *      ninguém, no aparelho e no GitHub;
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
  *
@@ -69,7 +85,7 @@ import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
 import { chaveDe, diasDoMes, somarDias } from '../../app/js/dominio/datas.js';
 import { ajustesDe, ordemDoRodizio } from '../../app/js/dominio/escala.js';
-import { mensagemDoAceiteDoMes } from '../../app/js/dominio/mensagens.js';
+import { mensagemDaResposta, mensagemDoAceiteDoMes, mensagemDoPedido } from '../../app/js/dominio/mensagens.js';
 import { canonico } from '../../app/js/dominio/mesclagem.js';
 import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
 import { propostaDoModelo, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
@@ -214,6 +230,34 @@ async function principal() {
     const regioesDaProposta = (pagina) => regioesVivasEm(pagina, 'main');
     const UMA_REGIAO_VIVA = [{ viva: 'polite', dentroDeOutra: false }];
 
+    // ---- os pedidos
+    const pedidos = {};
+    /** Os dias da pessoa depois de `desde` (sem ele), em ordem. */
+    const diasDe = (documento, pessoa, desde) => Object.keys(documento.dias).filter((dia) => dia > desde && documento.dias[dia].p === pessoa).sort();
+    const hojeDe = async (pagina, documento) => diaDePlantao(await agoraDe(pagina), ajustesDe(documento).horaPassagem);
+    /** Toca num dia do calendário, indo antes ao mês dele (o modo de troca continua de um mês para outro). */
+    const tocarNoDia = async (pagina, dia) => {
+      if (new URL(pagina.url()).hash !== `#/mes/${dia.slice(0, 7)}`) await pagina.goto(`${base}#/mes/${dia.slice(0, 7)}`).catch(() => {});
+      await pagina.locator(`.calendario-dia:not([data-fora])[aria-label^="${rotuloDoDia(dia)}"]`).click();
+    };
+    /** O id do pedido aberto na tela. */
+    const idDoPedido = (pagina) => decodeURIComponent(new URL(pagina.url()).hash.replace('#/pedido/', ''));
+    /** O pedido sem o carimbo, para comparar. */
+    const semCarimbo = ({ de, para, entrega, recebe, estado }) => ({ de, para, entrega, recebe, estado });
+    /** O texto da mensagem de um link do WhatsApp. */
+    const textoDoLink = async (link) => new URL(await link.getAttribute('href')).searchParams.get('text');
+    /** O que o GitHub falso guarda, decifrado. */
+    const noGitHub = async () => decifrar(deBase64Url(conexao.chave), JSON.parse(github.arquivos.get('escala.json').conteudo));
+    /** Sincroniza os dois aparelhos até terem a mesma escala, os mesmos pedidos e as mesmas ausências, sem nada esperando para subir. */
+    const convergir = (descricao) => esperarAte(async () => {
+      await sincronizar(a);
+      await sincronizar(b);
+      const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+      const [sincA, sincB] = [await lerDoArmazem(a, 'sincronia'), await lerDoArmazem(b, 'sincronia')];
+      return ['dias', 'pedidos', 'ausencias'].every((colecao) => canonico(docA[colecao]) === canonico(docB[colecao]))
+        && !sincA.pendente && !sincB.pendente;
+    }, descricao, 20_000);
+
     // ---- a proposta do mês
     const agoraDe = async (pagina) => new Date(await pagina.evaluate(() => Date.now()));
     const mesSeguinte = (mes) => {
@@ -244,6 +288,11 @@ async function principal() {
       assert.ok(foto.includes(SEGREDO_DO_EXIF), 'o teste planta o EXIF');
       const cadastrar = async (nome, telefone, comFoto = false) => {
         await a.goto(`${base}#/pessoas/nova`);
+        if (comFoto) {
+          // Uma região viva só, sem outra dentro, fora da grade: vazia, ela não abre outra folga entre a foto e o Nome.
+          assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'o cadastro tem uma região viva só');
+          assert.equal(await vaoEntre(a, '.foto-pessoa', '[data-campo="nome"]'), 24, 'da foto ao Nome, só a folga da grade');
+        }
         await a.getByLabel('Nome').fill(nome);
         if (telefone) await a.getByLabel('WhatsApp').fill(telefone);
         if (comFoto) {
@@ -368,6 +417,8 @@ async function principal() {
       await a.getByLabel('Dono do repositório').fill(github.dados.dono);
       await a.getByLabel('Repositório', { exact: true }).fill(github.dados.repo);
       await a.getByLabel('Token do GitHub').fill(github.dados.token);
+      assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'ligar ao GitHub tem uma região viva só');
+      assert.equal(await vaoEntre(a, '#conectar-token-ajuda', 'form button[type="submit"]'), 24, 'vazia, a região não afasta o botão do último campo');
       await capturar(a, '09-conectar');
       await a.getByRole('button', { name: 'Ligar ao GitHub' }).click();
       await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
@@ -396,6 +447,7 @@ async function principal() {
       await folha.getByLabel('Token novo do GitHub').fill('github_pat_ERRADO0123456789abcdefghij');
       await folha.getByRole('button', { name: 'Salvar token' }).click();
       await folha.getByText('O GitHub recusou o token').waitFor();
+      assert.deepEqual(await regioesVivasEm(a, 'dialog.folha'), UMA_REGIAO_VIVA, 'com a falha na tela, uma região viva só, sem um alerta dentro dela');
       await capturar(a, '11b-trocar-token');
       await folha.getByLabel('Token novo do GitHub').fill(github.dados.token);
       await folha.getByRole('button', { name: 'Salvar token' }).click();
@@ -427,6 +479,7 @@ async function principal() {
       await b.goto(linkDoConvite(conexao));
       await b.getByRole('heading', { name: 'Entrar na escala' }).waitFor();
       assert.equal(new URL(b.url()).hash, '#/entrar', 'o convite não fica na URL');
+      assert.deepEqual(await regioesVivas(b), UMA_REGIAO_VIVA, 'entrar na escala tem uma região viva só');
       await capturar(b, '12-entrar');
       await b.getByRole('button', { name: 'Entrar na escala' }).click();
       await b.locator('.agora-nome').waitFor();
@@ -581,42 +634,177 @@ async function principal() {
       await capturar(a, '06-agora');
     });
 
-    await passo('a folha do dia troca a pessoa de um dia', async () => {
-      await a.goto(`${base}#/mes`);
-      const alvo = a.locator('.calendario-dia:not([data-fora])').nth(20);
-      const rotulo = await alvo.getAttribute('aria-label');
-      await alvo.click();
-      await a.locator('dialog.folha').waitFor();
-      await capturar(a, '07-folha-do-dia');
-      const outra = rotulo.endsWith('Carla Dias') ? 'Ana Lima' : 'Carla Dias';
-      await a.locator('dialog.folha').getByRole('button', { name: new RegExp(outra) }).click();
-      await esperarAte(async () => (await a.locator('.calendario-dia:not([data-fora])').nth(20).getAttribute('aria-label')).endsWith(outra), 'o dia mudou de pessoa');
+    await passo('a folha do dia: no dia de outra pessoa, "Mandar mensagem"; no dia de Ana, escolhida ali mesmo, "Passar" e "Trocar"; o dia que passou é só leitura', async () => {
+      const documento = await lerDoArmazem(a, 'documento');
+      const { ana, bruno } = proposta;
+      const hoje = await hojeDe(a, documento);
+      const [diaDeAna] = diasDe(documento, ana, hoje);
+      const [diaDeBruno] = diasDe(documento, bruno, hoje);
+      Object.assign(pedidos, { diaDeAna, diaDeBruno });
+      const folha = a.locator('dialog.folha');
+
+      // O dia de Bruno: a mensagem para ele, sem "!", e a lista de quem fica com o celular não existe mais.
+      await tocarNoDia(a, diaDeBruno);
+      const mensagem = folha.getByRole('link', { name: 'Mandar mensagem para Bruno' });
+      assert.equal(await textoDoLink(mensagem), `Oi, Bruno. Sobre o sobreaviso de ${diaLongo(diaDeBruno)}: `);
+      assert.equal(await folha.getByText('Quem fica com o celular').count(), 0, 'a folha não escolhe mais quem fica com o dia');
+      assert.equal(await folha.getByRole('button', { name: /Bruno Reis|Carla Dias|Ana Lima/ }).count(), 0, 'nem oferece as pessoas');
+      await capturar(a, '07-folha-dia-de-outra-pessoa');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // O dia de Ana: sem saber quem usa o aparelho, a folha pergunta; com Ana, ela se redesenha com as ações do dono do dia.
+      await tocarNoDia(a, diaDeAna);
+      await folha.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
+      await folha.getByRole('button', { name: 'Passar este dia' }).waitFor();
+      await folha.getByRole('button', { name: 'Trocar com outro dia' }).waitFor();
+      assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'a escolha fica guardada neste aparelho');
+      await esperarAte(() => a.evaluate(() => document.activeElement?.textContent?.trim() === 'Passar este dia'), 'o foco foi para a primeira ação da folha');
+      assert.equal(await folha.getByRole('link', { name: /Mandar mensagem/ }).count(), 0, 'no próprio dia, nada de mensagem para si');
+      await capturar(a, '07b-folha-dia-meu');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // O dia que já passou: só leitura.
+      const ontem = somarDias(hoje, -1);
+      await tocarNoDia(a, ontem);
+      await folha.getByText('Este dia já passou, e fica como está na escala.').waitFor();
+      assert.equal(await folha.locator('.acoes').count(), 0, 'o dia que passou não tem ação');
+      assert.equal(await folha.getByLabel('Quem usa este aparelho').count(), 0);
+      await capturar(a, '07c-folha-dia-passado');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
     });
 
-    await passo('"Trocar com outro dia" troca as pessoas de dois dias', async () => {
-      const dias = a.locator('.calendario-dia:not([data-fora])');
-      // Dois dias seguidos de pessoas diferentes (o modelo garante que existem).
-      let primeiro = -1;
-      for (let indice = 0; indice < 27 && primeiro < 0; indice += 1) {
-        const [x, y] = [await dias.nth(indice).getAttribute('aria-label'), await dias.nth(indice + 1).getAttribute('aria-label')];
-        if (x.split(': ')[1] !== y.split(': ')[1]) primeiro = indice;
-      }
-      assert.ok(primeiro >= 0);
-      const [antesA, antesB] = [(await dias.nth(primeiro).getAttribute('aria-label')).split(': ')[1], (await dias.nth(primeiro + 1).getAttribute('aria-label')).split(': ')[1]];
-      await dias.nth(primeiro).click();
-      await a.getByRole('button', { name: 'Trocar com outro dia' }).click();
-      await a.getByText(/Toque no dia que vai trocar/).waitFor();
-      await capturar(a, '08-troca');
-      await a.locator('.calendario-dia:not([data-fora])').nth(primeiro + 1).click();
-      await esperarAte(async () => (await dias.nth(primeiro).getAttribute('aria-label')).endsWith(antesB)
-        && (await dias.nth(primeiro + 1).getAttribute('aria-label')).endsWith(antesA), 'os dois dias trocaram');
-      // B recebe as duas edições antes dos passos dele: chegando no meio deles, mudariam os dias de Bruno.
+    await passo('A pede uma troca no mês: o dia que não serve diz por quê, e o pedido abre para ir pelo WhatsApp, sem o convite', async () => {
+      const antes = await lerDoArmazem(a, 'documento');
+      const { ana, bruno } = proposta;
+      const { diaDeAna, diaDeBruno } = pedidos;
+      await tocarNoDia(a, diaDeAna);
+      await a.locator('dialog.folha').getByRole('button', { name: 'Trocar com outro dia' }).click();
+      await a.getByText(`Toque no dia de outra pessoa que vai trocar com ${diaCurto(diaDeAna)}.`).waitFor();
+      // Outro dia de Ana não serve: a faixa diz por quê, e o modo continua.
+      const outroDeAna = diasDe(antes, ana, diaDeAna)[0];
+      await tocarNoDia(a, outroDeAna);
+      await a.locator('#troca-motivo').getByText(`${maiuscula(diaCurto(outroDeAna))} também é seu. Toque num dia de outra pessoa.`).waitFor();
+      await capturar(a, '08-troca-dia-que-nao-serve');
+      assert.equal(canonico((await lerDoArmazem(a, 'documento')).pedidos), canonico(antes.pedidos), 'o dia que não serve não cria pedido');
+
+      // O dia de Bruno: o pedido é gravado, e a tela dele abre.
+      await tocarNoDia(a, diaDeBruno);
+      await a.getByRole('heading', { level: 1, name: 'Pedido de troca' }).waitFor();
+      const id = idDoPedido(a);
+      pedidos.troca = id;
+      const depois = await lerDoArmazem(a, 'documento');
+      assert.deepEqual(semCarimbo(depois.pedidos[id]), { de: ana, para: bruno, entrega: [diaDeAna], recebe: [diaDeBruno], estado: 'pendente' });
+      assert.equal(canonico(depois.dias), canonico(antes.dias), 'pedir não muda a escala aceita');
+      assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês', 'a rota do pedido acende o destino Mês');
+      const mandar = a.getByRole('link', { name: 'Mandar pedido no WhatsApp' });
+      const href = await mandar.getAttribute('href');
+      assert.equal(href, linkDoWhatsApp(depois.pessoas[bruno].telefone, mensagemDoPedido(depois, id, base)));
+      assert.equal(await mandar.getAttribute('target'), '_blank', 'o WhatsApp abre fora do app');
+      const texto = await textoDoLink(mandar);
+      assert.ok(texto.endsWith(`Abra o pedido para aceitar ou recusar: ${base}#/pedido/${id}`), 'a mensagem leva ao pedido');
+      assert.equal(texto.includes('#convite='), false, 'a mensagem nunca leva o convite');
+      assert.equal(href.includes(conexao.chave), false, 'nem a chave da escala');
+      assert.equal(texto.includes('!'), false, 'nem exclamação');
+      await a.getByRole('button', { name: 'Cancelar o pedido' }).waitFor();
+      assert.deepEqual(await regioesDaProposta(a), UMA_REGIAO_VIVA, 'a tela do pedido tem uma região viva só');
+      await capturar(a, '08b-pedido-de-quem-pediu');
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'o pedido subiu', 15_000);
+    });
+
+    await passo('B abre o link: a tela pergunta quem usa o aparelho, diz que o pedido é para Bruno, e Bruno aceita; A vê a troca feita', async () => {
+      const { ana, bruno } = proposta;
+      const { troca: id, diaDeAna, diaDeBruno } = pedidos;
+      await b.goto(`${base}#/pedido/${id}`);
+      // B ainda não tinha o pedido: a tela sincroniza e o acha.
+      await b.getByRole('heading', { level: 1, name: 'Pedido de troca' }).waitFor({ timeout: 15_000 });
+      await b.getByLabel('Quem usa este aparelho').selectOption({ label: 'Carla Dias' });
+      await b.getByText('Este pedido é para Bruno. Neste aparelho está Carla.').waitFor();
+      assert.equal(await b.getByRole('button', { name: /^Aceitar/ }).count(), 0, 'com Carla no aparelho, ninguém aceita por Bruno');
+      await capturar(b, '08c-pedido-para-outra-pessoa');
+      await b.getByLabel('Quem usa este aparelho').selectOption({ label: 'Bruno Reis' });
+      const aceitar = b.getByRole('button', { name: 'Aceitar a troca' });
+      await aceitar.waitFor();
+      await b.getByRole('button', { name: 'Recusar a troca' }).waitFor();
+      await b.locator('#pedido-dias').getByText(maiuscula(diaCurto(diaDeAna))).waitFor();
+      await capturar(b, '08d-pedido-para-quem-recebe');
+
+      await aceitar.click();
+      await b.getByText('Bruno aceitou, e a escala já mudou.').waitFor();
+      const docB = await lerDoArmazem(b, 'documento');
+      assert.equal(docB.pedidos[id].estado, 'aceito');
+      assert.deepEqual([docB.dias[diaDeAna].p, docB.dias[diaDeBruno].p], [bruno, ana], 'os dois dias trocaram');
+      const lá = await noGitHub();
+      assert.deepEqual([lá.pedidos[id].estado, lá.dias[diaDeAna].p, lá.dias[diaDeBruno].p], ['aceito', bruno, ana], 'o aceite subiu pelo GitHub');
+      const avisarAna = b.getByRole('link', { name: 'Avisar Ana no WhatsApp' });
+      assert.equal(await avisarAna.getAttribute('href'), linkDoWhatsApp(docB.pessoas[ana].telefone, mensagemDaResposta(docB, id, base)));
+      assert.equal(await textoDoLink(avisarAna), `Ana, aceitei a troca: ${diaCurto(diaDeAna)} fica comigo e ${diaCurto(diaDeBruno)} fica com você.`);
+      await capturar(b, '08e-pedido-aceito');
+
+      // A vê o resultado na tela do pedido, que se redesenha quando a sincronia o traz.
+      await a.goto(`${base}#/pedido/${id}`);
       await esperarAte(async () => {
         await sincronizar(a);
-        await sincronizar(b);
-        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
-        return canonico(docA.dias) === canonico(docB.dias) && (await lerDoArmazem(a, 'sincronia')).pendente === false;
-      }, 'os dois aparelhos com a mesma escala', 20_000);
+        return (await lerDoArmazem(a, 'documento')).pedidos[id]?.estado === 'aceito';
+      }, 'o aceite chegou ao aparelho A', 20_000);
+      await a.getByText('Bruno aceitou, e a escala já mudou.').waitFor();
+      assert.equal(await a.getByRole('button', { name: 'Cancelar o pedido' }).count(), 0, 'o pedido aceito não se cancela');
+      assert.equal(await a.getByRole('link', { name: /^Avisar/ }).count(), 0, 'quem avisa é quem decidiu');
+      await capturar(a, '08f-pedido-aceito-visto-por-quem-pediu');
+    });
+
+    await passo('"Passar este dia" abre Passar já com o dia; o pedido de passar se cancela, com confirmação, e quem pediu avisa', async () => {
+      const documento = await lerDoArmazem(a, 'documento');
+      const { ana, bruno } = proposta;
+      const hoje = await hojeDe(a, documento);
+      const [dia] = diasDe(documento, ana, hoje);
+      await tocarNoDia(a, dia);
+      await a.locator('dialog.folha').getByRole('button', { name: 'Passar este dia' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Passar dias para outra pessoa' }).waitFor();
+      assert.deepEqual(await a.locator('#passar-dias li > span:first-child').allInnerTexts(), [maiuscula(diaCurto(dia))], 'os dias vêm escolhidos');
+      assert.deepEqual(await a.getByLabel('Passam para').locator('option').allInnerTexts(), ['Bruno Reis', 'Carla Dias'], 'só as outras pessoas, sem "Ninguém"');
+      await a.getByLabel('Passam para').selectOption({ label: 'Bruno Reis' });
+      await a.getByText(`Bruno fica com 1 dia de Ana: ${diaCurto(dia)}.`).waitFor();
+      assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'Passar tem uma região viva só');
+      await capturar(a, '08g-passar-com-o-dia');
+      await a.getByRole('button', { name: 'Pedir para passar 1 dia' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pedido para passar dias' }).waitFor();
+      const id = idDoPedido(a);
+      assert.deepEqual(semCarimbo((await lerDoArmazem(a, 'documento')).pedidos[id]), { de: ana, para: bruno, entrega: [dia], recebe: [], estado: 'pendente' });
+
+      await a.getByRole('button', { name: 'Cancelar o pedido' }).click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: 'Cancelar este pedido?' }).waitFor();
+      await capturar(a, '08h-cancelar-pedido');
+      await dialogo.getByRole('button', { name: 'Manter o pedido' }).click();
+      await dialogo.waitFor({ state: 'detached' });
+      assert.equal((await lerDoArmazem(a, 'documento')).pedidos[id].estado, 'pendente', 'desistir não muda nada');
+      await a.getByRole('button', { name: 'Cancelar o pedido' }).click();
+      await dialogo.getByRole('button', { name: 'Cancelar o pedido' }).click();
+      await a.getByText('Ana cancelou o pedido. A escala não mudou.').waitFor();
+      const depois = await lerDoArmazem(a, 'documento');
+      assert.equal(depois.pedidos[id].estado, 'cancelado');
+      assert.equal(depois.dias[dia].p, ana, 'cancelar não muda a escala');
+      const avisarBruno = a.getByRole('link', { name: 'Avisar Bruno no WhatsApp' });
+      assert.equal(await textoDoLink(avisarBruno), `Bruno, cancelei o pedido de ${diaCurto(dia)}.`);
+      await capturar(a, '08i-pedido-cancelado');
+
+      // A lista: os dois pedidos de Ana, e o acesso a ela em Mês.
+      await a.goto(`${base}#/pedidos`);
+      const meus = a.locator('section', { has: a.getByRole('heading', { name: 'Pedidos de Ana' }) });
+      await meus.waitFor();
+      assert.equal(await meus.locator('li').count(), 2);
+      await capturar(a, '08j-pedidos');
+      await a.goto(`${base}#/mes`);
+      await a.getByRole('link', { name: /Pedidos de troca/ }).getByText('Nenhum esperando você').waitFor();
+
+      // Os passos das ausências escolhem quem usa cada aparelho no próprio formulário: os dois voltam a "ninguém",
+      // com a mesma escala (chegando no meio deles, a troca mudaria os dias de Bruno).
+      await convergir('os dois aparelhos com a troca e os pedidos');
+      await usarComo(b, 'Ninguém em especial');
+      await usarComo(a, 'Ninguém em especial');
     });
 
     // ---- ausências: no aparelho B quem usa é Bruno, e no A é Ana. Cada um escolhe no formulário, ali mesmo.
@@ -697,6 +885,13 @@ async function principal() {
       await b.goto(base);
       await b.getByText('Você tem 2 dias de sobreaviso durante as suas ausências.').waitFor();
       await capturar(b, '12f-agora-com-conflito');
+      // O atalho do aviso abre Passar já com esses dias (sem pedir nada ainda).
+      await b.getByRole('link', { name: 'Pedir para passar esses dias' }).click();
+      await b.getByRole('heading', { level: 1, name: 'Passar dias para outra pessoa' }).waitFor();
+      assert.deepEqual(await b.locator('#passar-dias li > span:first-child').allInnerTexts(),
+        agruparDias(diasDeBruno.slice(0, 2)).map((bloco) => maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))), 'os dias do conflito vêm escolhidos');
+      await capturar(b, '12f2-passar-dias-da-ausencia');
+      await b.getByRole('link', { name: 'Cancelar' }).click();
 
       await sincronizar(b);
       await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'as férias subiram ao GitHub', 15_000);
@@ -837,6 +1032,9 @@ async function principal() {
         ['proposta/constructor', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
         ['proposta/__proto__', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
         ['proposta/2027-13', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
+        ['pedido/constructor', 'Pedido não encontrado', 'Este pedido não foi encontrado'],
+        ['pedido/__proto__', 'Pedido não encontrado', 'Este pedido não foi encontrado'],
+        ['pedido/com%20espa%C3%A7o', 'Pedido não encontrado', 'Este pedido não foi encontrado'],
       ]) {
         await a.goto(`${base}#/${rota}`);
         await a.getByRole('heading', { level: 1, name: titulo }).waitFor();
@@ -851,48 +1049,107 @@ async function principal() {
 
     await passo('um endereço mal codificado abre "Página não encontrada", sem exceção', async () => {
       const antes = problemas.length;
-      for (const rota of ['pessoas/%E0%A4%A', 'ausencias/%E0%A4%A', 'proposta/%E0%A4%A']) {
+      for (const rota of ['pessoas/%E0%A4%A', 'ausencias/%E0%A4%A', 'proposta/%E0%A4%A', 'pedido/%E0%A4%A']) {
         await a.goto(`${base}#/${rota}`);
         await a.getByText('Esta página não existe no app').waitFor({ timeout: 5000 });
       }
       assert.deepEqual(problemas.slice(antes).filter((texto) => texto.includes('exceção')), [], 'decodeURIComponent não pode lançar com o endereço');
     });
 
-    await passo('edições simultâneas nos dois aparelhos convergem', async () => {
-      const editarDia = async (pagina, indice, pessoa) => {
-        await pagina.goto(`${base}#/mes`);
-        await pagina.locator('.calendario-dia:not([data-fora])').nth(indice).click();
-        await pagina.locator('dialog.folha').getByRole('button', { name: new RegExp(pessoa) }).click();
+    await passo('edições simultâneas, com um pedido e uma ausência, convergem', async () => {
+      // A (Ana) pede para passar os dias da semana a Carla enquanto B (Bruno) marca uma ausência num dia dele, mais adiante.
+      const documento = await lerDoArmazem(a, 'documento');
+      const { ana, bruno, carla } = proposta;
+      const hoje = await hojeDe(a, documento);
+      const diaDeBruno = diasDe(documento, bruno, somarDias(hoje, 20))[0];
+      const pedirEmA = async () => {
+        await a.goto(`${base}#/passar`);
+        await a.getByLabel('Passam para').selectOption({ label: 'Carla Dias' });
+        await a.getByRole('button', { name: /^Pedir para passar \d+ dias?$/ }).click();
+        await a.getByRole('heading', { level: 1, name: 'Pedido para passar dias' }).waitFor();
+        return idDoPedido(a);
       };
-      await Promise.all([editarDia(a, 3, 'Bruno Reis'), editarDia(b, 4, 'Carla Dias')]);
-      // Cada um sincroniza depois da edição; uma segunda rodada traz a do outro.
-      await esperarAte(async () => {
-        await a.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
-        await b.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
-        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
-        return JSON.stringify(docA.dias) === JSON.stringify(docB.dias)
-          && Object.values(docA.dias).some((dia) => docA.pessoas[dia.p]?.nome === 'Bruno Reis')
-          && (await lerDoArmazem(a, 'sincronia')).pendente === false && (await lerDoArmazem(b, 'sincronia')).pendente === false;
-      }, 'os dois aparelhos com as duas edições', 20_000);
+      const marcarEmB = async () => {
+        await b.goto(`${base}#/ausencias/nova`);
+        await b.getByLabel('Indisponível').check();
+        await b.getByLabel('Início').fill(diaDeBruno);
+        await b.getByLabel('Fim', { exact: true }).fill(diaDeBruno);
+        await b.getByRole('button', { name: 'Salvar ausência' }).click();
+        await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      };
+      const [id] = await Promise.all([pedirEmA(), marcarEmB()]);
+      pedidos.paraCarla = id;
+      await convergir('os dois aparelhos com o pedido e a ausência');
+      const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+      assert.deepEqual(semCarimbo(docB.pedidos[id]), { de: ana, para: carla, entrega: docA.pedidos[id].entrega, recebe: [], estado: 'pendente' }, 'o pedido de A chegou a B');
+      assert.ok(Object.values(docA.ausencias).some((x) => x.pessoa === bruno && x.inicio === diaDeBruno && !x.removida), 'a ausência de B chegou a A');
+      assert.equal(canonico(docA.dias), canonico(documento.dias), 'nem o pedido nem a ausência mudam a escala aceita');
     });
 
-    await passo('sem rede, a edição espera; com rede, sobe e chega ao outro aparelho', async () => {
+    await passo('um pedido criado sem rede espera para subir, e B o vê "ainda não chegou" até ele subir; depois, em "Esperando você"', async () => {
+      const documento = await lerDoArmazem(a, 'documento');
+      const { ana } = proposta;
+      const hoje = await hojeDe(a, documento);
+      // Um dia de Ana fora do pedido para Carla, que ocupa a semana.
+      const dia = diasDe(documento, ana, somarDias(hoje, 7))[0];
+      await contextoA.setOffline(true);
+      await tocarNoDia(a, dia);
+      await a.locator('dialog.folha').getByRole('button', { name: 'Passar este dia' }).click();
+      await a.getByLabel('Passam para').selectOption({ label: 'Bruno Reis' });
+      await a.getByRole('button', { name: 'Pedir para passar 1 dia' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pedido para passar dias' }).waitFor();
+      const id = idDoPedido(a);
+      pedidos.semRede = { id, dia };
+      await a.getByText('Este pedido ainda não subiu: Bruno só o vê depois da próxima sincronia').waitFor();
+      assert.equal((await lerDoArmazem(a, 'sincronia')).pendente, true, 'o pedido espera para subir');
+      assert.equal((await noGitHub()).pedidos[id], undefined, 'e o GitHub ainda não o tem');
+      await capturar(a, '14a-pedido-sem-rede');
+
+      // B abre o link: a tela procura, e o pedido ainda não chegou.
+      await b.goto(`${base}#/pedido/${id}`);
+      await b.getByText('Este pedido ainda não chegou a este aparelho.').waitFor({ timeout: 15_000 });
+      await b.getByText('Ele aparece quando quem fez o pedido sincronizar; peça para essa pessoa abrir o app.').waitFor();
+      await capturar(b, '14b-pedido-ainda-nao-chegou');
+
+      // A volta à rede: o pedido sobe e, sincronizando, chega a B.
+      await contextoA.setOffline(false);
+      await a.evaluate(() => window.dispatchEvent(new Event('online')));
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'o pedido subiu', 15_000);
+      await b.locator('main').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await b.getByRole('button', { name: 'Aceitar o pedido' }).waitFor({ timeout: 15_000 });
+      await b.goto(base);
+      const esperando = b.locator('section', { has: b.getByRole('heading', { name: 'Esperando você' }) });
+      await esperando.getByRole('link', { name: new RegExp(`^Ana passa ${diaCurto(dia)} para você`) }).waitFor();
+      await capturar(b, '14c-agora-esperando-voce');
+      await esperando.getByRole('link', { name: new RegExp(`^Ana passa ${diaCurto(dia)} para você`) }).click();
+      await b.getByRole('heading', { level: 1, name: 'Pedido para passar dias' }).waitFor();
+      assert.equal(idDoPedido(b), id, '"Esperando você" leva ao pedido');
+    });
+
+    await passo('uma decisão sem rede não muda nada e diz isso; com rede, Bruno recusa e avisa Ana', async () => {
+      const { ana } = proposta;
+      const { id, dia } = pedidos.semRede;
+      const antes = await lerDoArmazem(b, 'documento');
       await contextoB.setOffline(true);
-      await b.goto(`${base}#/mes`).catch(() => {});
-      await b.locator('.calendario-dia:not([data-fora])').nth(10).click();
-      await b.locator('dialog.folha').getByRole('button', { name: /^Ninguém/ }).click();
-      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === true, 'a edição ficou pendente');
-      await b.goto(`${base}#/`).catch(() => {});
-      await b.getByText(/sem conexão|esperando para subir/i).first().waitFor();
-      await capturar(b, '13-sem-rede');
+      await b.getByRole('button', { name: 'Aceitar o pedido' }).click();
+      await b.locator('#pedido-avisos').getByText('Não deu para confirmar sem conexão. Tente de novo com rede.').waitFor();
+      const depois = await lerDoArmazem(b, 'documento');
+      assert.equal(depois.pedidos[id].estado, 'pendente', 'o pedido continua esperando');
+      assert.equal(canonico(depois.dias), canonico(antes.dias), 'e a escala não muda');
+      assert.equal((await noGitHub()).pedidos[id].estado, 'pendente', 'nem no GitHub');
+      assert.equal(await b.getByRole('button', { name: 'Aceitar o pedido' }).isEnabled(), true, 'o botão volta, para tentar de novo');
+      await capturar(b, '14d-decisao-sem-rede');
+
       await contextoB.setOffline(false);
       await b.evaluate(() => window.dispatchEvent(new Event('online')));
-      await esperarAte(async () => (await lerDoArmazem(b, 'sincronia')).pendente === false, 'a edição subiu', 15_000);
-      await a.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
-      await esperarAte(async () => {
-        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
-        return JSON.stringify(docA.dias) === JSON.stringify(docB.dias);
-      }, 'o aparelho A recebeu a edição feita sem rede');
+      await b.getByRole('button', { name: 'Recusar o pedido' }).click();
+      await b.getByText('Bruno recusou o pedido. A escala não mudou.').waitFor();
+      const docB = await lerDoArmazem(b, 'documento');
+      assert.equal(docB.pedidos[id].estado, 'recusado');
+      assert.equal(docB.dias[dia].p, ana, 'recusar não muda a escala');
+      assert.equal(await textoDoLink(b.getByRole('link', { name: 'Avisar Ana no WhatsApp' })), `Ana, recusei o pedido de ${diaCurto(dia)}.`);
+      await capturar(b, '14e-pedido-recusado');
+      await convergir('A recebeu a recusa');
     });
 
     await passo('o app abre sem rede, pelo service worker', async () => {
@@ -906,7 +1163,7 @@ async function principal() {
       await contextoA.setOffline(false);
     });
 
-    await passo('o modelo diz quem fica no lugar de quem está de férias; a folha da proposta desabilita quem está ausente; refazer mostra o choque', async () => {
+    await passo('o modelo diz quem fica no lugar de quem está de férias; a folha da proposta desabilita quem está ausente; Ana fica com um dia vazio, e a proposta que ficou para trás se refaz e mostra o choque', async () => {
       const { ana, bruno } = proposta;
       // O mês depois do seguinte: sem escala aceita, e as férias de Ana numa semana inteira dele (ela tem dia em toda semana).
       const mesC = mesSeguinte(proposta.mesB);
@@ -940,44 +1197,73 @@ async function principal() {
       await folha.getByRole('button', { name: 'Fechar' }).click();
       await folha.waitFor({ state: 'detached' });
 
-      // A escala aceita do mês muda por fora da proposta (a folha do dia do mês ainda grava direto): ela fica para trás.
-      const dia = `${mesC}-20`;
-      const naProposta = (await lerDoArmazem(a, 'documento')).propostas[mesC].dias[dia];
-      const outra = ['Bruno Reis', 'Carla Dias', 'Ana Lima'].find((nome) => idDe(documento, nome) !== naProposta);
-      await a.goto(`${base}#/mes/${mesC}`);
-      await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(dia)}"]`).click();
-      await a.locator('dialog.folha').getByRole('button', { name: new RegExp(outra) }).click();
-      await esperarAte(async () => (await lerDoArmazem(a, 'documento')).dias[dia]?.p === idDe(documento, outra), 'o dia mudou na escala aceita');
+      // A escala aceita do mês muda por fora da proposta: Ana fica com um dia vazio (uma decisão), que a proposta dá a outra
+      // pessoa. A folha do dia diz o que a proposta põe nele, e a proposta fica para trás.
+      const naPropostaDeC = (await lerDoArmazem(a, 'documento')).propostas[mesC].dias;
+      const dia = diasDoMes(mesC).find((chave) => chave > fim && naPropostaDeC[chave] !== null && naPropostaDeC[chave] !== ana);
+      const naProposta = naPropostaDeC[dia];
+      await tocarNoDia(a, dia);
+      const folhaDoDia = a.locator('dialog.folha');
+      await folhaDoDia.getByText(`Na proposta de ${nomeDoMes(mesC)}, que espera aceite: ${documento.pessoas[naProposta].nome}.`).waitFor();
+      assert.deepEqual(await regioesVivasEm(a, 'dialog.folha'), UMA_REGIAO_VIVA, 'a folha tem uma região viva só, para a falha da decisão');
+      await capturar(a, '15b2-folha-dia-vazio');
+      await folhaDoDia.getByRole('button', { name: 'Ficar com este dia' }).click();
+      await folhaDoDia.waitFor({ state: 'detached' });
+      await a.getByText(`Você ficou com ${diaCurto(dia)}.`).waitFor();
+      assert.equal((await lerDoArmazem(a, 'documento')).dias[dia]?.p, ana, 'Ana ficou com o dia na escala aceita');
+      assert.equal((await noGitHub()).dias[dia]?.p, ana, 'a decisão subiu pelo GitHub');
       await a.goto(`${base}#/proposta/${mesC}`);
       await a.getByText(`A escala de ${nomeDoMes(mesC)} mudou depois desta proposta.`).waitFor();
       assert.equal(await a.locator('button.calendario-dia').count(), 0, 'a proposta desatualizada não se edita');
       // Em destaque só o dia que muda de pessoa: os dias vazios na escala aceita que a proposta preenche não tiram o dia de ninguém.
       assert.deepEqual(await a.locator('.calendario-dia[data-muda] .sr-only').allInnerTexts(),
-        [`${rotuloDoDia(dia)}: ${naProposta === null ? 'ninguém' : documento.pessoas[naProposta].nome}. Na escala aceita: ${outra}`]);
+        [`${rotuloDoDia(dia)}: ${documento.pessoas[naProposta].nome}. Na escala aceita: Ana Lima`]);
       await capturar(a, '15c-proposta-desatualizada');
 
       await a.getByRole('button', { name: 'Refazer a proposta' }).click();
       const regiao = a.locator('#proposta-avisos');
       await regiao.getByText('Proposta refeita com a escala aceita de agora.').waitFor();
       const primeiro = (nome) => nome.split(' ')[0];
-      const nomeNaProposta = naProposta === null ? null : documento.pessoas[naProposta].nome;
-      const tinha = nomeNaProposta ? `a proposta tinha ${primeiro(nomeNaProposta)}` : 'a proposta não tinha ninguém';
-      await regiao.getByText(`${maiuscula(diaCurto(dia))} fica com ${primeiro(outra)}, como na escala aceita (${tinha}).`).waitFor();
+      await regiao.getByText(`${maiuscula(diaCurto(dia))} fica com Ana, como na escala aceita (a proposta tinha ${primeiro(documento.pessoas[naProposta].nome)}).`).waitFor();
       assert.deepEqual(await regioesDaProposta(a), UMA_REGIAO_VIVA, 'com o resultado na tela, ainda é uma região viva só');
       await capturar(a, '15d-proposta-refeita');
       const refeita = await lerDoArmazem(a, 'documento');
-      assert.equal(refeita.propostas[mesC].dias[dia], idDe(documento, outra), 'o dia mudado nos dois lados fica com a escala aceita');
+      assert.equal(refeita.propostas[mesC].dias[dia], ana, 'o dia mudado nos dois lados fica com a escala aceita');
       assert.equal(situacaoDaProposta(refeita, mesC, await agoraDe(a)).desatualizada, false, 'refeita, a proposta volta a estar em dia');
       assert.equal(await a.locator('.calendario-dia[data-muda]').count(), 0, 'refeita, nenhum dia muda de pessoa');
     });
 
+    await passo('tirar do revezamento é uma decisão: os dias de Carla que ainda vêm ficam sem ninguém, no aparelho e no GitHub', async () => {
+      const { carla } = proposta;
+      const antes = await lerDoArmazem(a, 'documento');
+      const agora = await agoraDe(a);
+      const futuros = Object.keys(antes.dias).filter((dia) => antes.dias[dia].p === carla && !diaEncerrado(dia, agora, ajustesDe(antes).horaPassagem));
+      assert.ok(futuros.length > 1, 'Carla tem dias pela frente');
+      await a.goto(`${base}#/pessoas/${carla}`);
+      await a.getByRole('button', { name: 'Tirar do revezamento' }).click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByText(`Os ${futuros.length} dias de Carla que ainda não passaram ficam sem ninguém, para outra pessoa assumir.`).waitFor();
+      await capturar(a, '16-tirar-do-revezamento');
+      await dialogo.getByRole('button', { name: 'Tirar do revezamento' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pessoas' }).waitFor();
+      await a.getByText('Carla Dias saiu do revezamento.').waitFor();
+      assert.equal(await a.locator('li.linha-pessoa', { hasText: 'Carla Dias' }).count(), 0, 'Carla sai da lista');
+      for (const [onde, documento] of [['no aparelho', await lerDoArmazem(a, 'documento')], ['no GitHub', await noGitHub()]]) {
+        assert.equal(documento.pessoas[carla].removida, true, `Carla saiu ${onde}`);
+        assert.deepEqual(futuros.filter((dia) => documento.dias[dia].p !== null), [], `os dias dela que ainda vêm ficaram sem ninguém ${onde}`);
+      }
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP', async () => {
       // Esperados: a falha de gravação que o passo das ausências provoca de propósito, os
-      // erros de rede do modo sem rede, e o 404 da primeira leitura do arquivo da escala,
-      // que ainda não existe quando se liga ao GitHub (o app trata como "escala nova"). O
-      // resto é defeito.
+      // erros de rede do modo sem rede, o 404 da primeira leitura do arquivo da escala,
+      // que ainda não existe quando se liga ao GitHub (o app trata como "escala nova"), e o
+      // 409 de duas rodadas que gravam o arquivo ao mesmo tempo: é o compare-and-swap, e a
+      // rodada que o leva lê de novo e grava (os passos conferem que os aparelhos
+      // convergem). O resto é defeito.
       const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
         || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
+        || /status of 409 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
         || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto)
         || /e2e: sem espaço no armazém/.test(texto);
       const reais = problemas.filter((texto) => !esperado(texto));

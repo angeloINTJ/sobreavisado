@@ -459,6 +459,8 @@ button.calendario-dia:hover { background: var(--superficie-2); }
 }
 /* O dia escolhido para trocar, enquanto se escolhe o outro. */
 .calendario-dia[data-troca] { background: var(--superficie-2); outline: 2px solid var(--acento); outline-offset: -2px; }
+/* Por que o dia tocado não serve para a troca: logo sob a instrução da faixa, em negrito (a ênfase do §7). Vazio, não ocupa nada. */
+.troca-motivo:not(:empty) { margin-top: var(--espaco-2); font-weight: 600; }
 /* Celular estreito: o nome não cabe; a foto e o número bastam, e o rótulo acessível diz o nome. */
 @media (max-width: 479px) { .calendario-nome { display: none; } .calendario-dia { min-height: 64px; } }
 

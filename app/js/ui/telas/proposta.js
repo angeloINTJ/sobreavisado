@@ -53,6 +53,7 @@ import {
 } from '../../dominio/propostas.js';
 import { agruparDias, diaCurto, diaLongo, intervaloDeDias, maiuscula, primeiroNome } from '../../dominio/textos.js';
 import { abrirFolha, avisar, botao, cabecalho, confirmar, estadoVazio, faixa, secao, selo } from '../componentes.js';
+import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
@@ -66,8 +67,6 @@ import { rotaDoMes } from './mes.js';
 const ID_DA_REGIAO = 'proposta-avisos';
 const FALHA_AO_GUARDAR = 'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira a proposta.';
-/** Os motivos de uma decisão recusada que são falha de conexão ou de acesso, e não a escala que mudou. */
-const FALHAS = new Set(['sem-rede', 'conflito', 'token', 'permissao', 'limite', 'nao-encontrado', 'inesperado', 'ErroDeCifra', 'ErroDeFormato']);
 
 /** O resultado da última ação, que volta a cada desenho da mesma rota: {rota, tom, blocos}. */
 let aviso = null;
@@ -79,23 +78,17 @@ window.addEventListener('hashchange', () => { aviso = null; });
 
 /**
  * O que dizer quando uma decisão é recusada (estado.decidir e o domínio): o
- * que houve e o que fazer.
+ * que houve e o que fazer. As falhas de conexão e de acesso são as de toda
+ * decisão (ui/decisao.js); os códigos de propostas.js são daqui.
  * @param {string|null} motivo null quando a falha foi neste aparelho (guardar)
  * @param {string} mes
  * @returns {string}
  */
 function fraseDoMotivo(motivo, mes) {
   const doMes = nomeDoMes(mes);
+  const falha = fraseDaFalha(motivo);
+  if (falha) return falha;
   const frases = {
-    'sem-rede': 'Não deu para confirmar sem conexão. Tente de novo com rede.',
-    conflito: 'Outro aparelho gravou a escala ao mesmo tempo, e não deu para confirmar. Tente de novo.',
-    token: 'O GitHub recusou o token da escala: ele venceu ou foi revogado. Troque o token em Ajustes e tente de novo.',
-    permissao: 'O token da escala não tem permissão para gravar. Troque o token em Ajustes e tente de novo.',
-    limite: 'O GitHub pediu uma pausa nos pedidos. Tente de novo em alguns minutos.',
-    'nao-encontrado': 'O GitHub não achou o repositório da escala. Confira a sincronia em Ajustes.',
-    inesperado: 'O GitHub respondeu com um erro. Tente de novo em alguns minutos.',
-    ErroDeCifra: 'A escala do GitHub não abre com a chave deste aparelho. Peça um convite novo a quem cuida da escala.',
-    ErroDeFormato: 'A escala foi gravada por uma versão mais nova do app. Atualize o app e tente de novo.',
     'mes-invalido': 'Este endereço não é de um mês. Abra a proposta pelo calendário.',
     'sem-proposta': `${maiuscula(doMes)} não tem proposta esperando aceite.`,
     efetiva: `A escala de ${doMes} já vale: todos aceitaram.`,
@@ -160,7 +153,7 @@ function marcarEmCurso(id, rotulo) {
  */
 function recusar(ctx, mes, motivo) {
   const frase = fraseDoMotivo(motivo, mes);
-  const tom = motivo === null || FALHAS.has(motivo) ? 'perigo' : 'alerta';
+  const tom = tomDaRecusa(motivo);
   let mostrada = false;
   if (naTela(mes)) {
     ctx.navegar(rotaDaProposta(mes));

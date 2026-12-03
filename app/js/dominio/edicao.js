@@ -1,7 +1,12 @@
 /**
- * edicao.js — as edições da escala: atribuir e trocar dias, passar dias de
- * uma pessoa para outra, ficar com um dia vazio, cadastrar, remover, tirar do
- * revezamento e reordenar pessoas, e gravar os ajustes e o modelo.
+ * edicao.js — as edições da escala: atribuir dias, ficar com um dia vazio,
+ * cadastrar, remover, tirar do revezamento e reordenar pessoas, e gravar os
+ * ajustes e o modelo.
+ *
+ * A escala aceita (`dias`) só muda por decisão (estado.decidir): ficarComDia
+ * e tirarDoRevezamento são decisões, e atribuirDias é a peça delas. Trocar e
+ * passar dias entre pessoas são pedidos (pedidos.js), que só mudam a escala
+ * quando a outra pessoa aceita.
  *
  * TRÊS REGRAS
  * -----------
@@ -24,7 +29,7 @@
  * o mesmo para a tela tratar as decisões de um jeito só.
  */
 import { motivoDaAusencia } from './ausencias.js';
-import { ehChave, somarDias } from './datas.js';
+import { ehChave } from './datas.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from './escala.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
@@ -63,50 +68,6 @@ export function atribuirDias(documento, chaves, pessoa, carimbo) {
     dias[chave] = { p: pessoa, t: carimbo.t, por: carimbo.por };
   }
   return { ...documento, dias };
-}
-
-/**
- * Troca as pessoas de dois dias. Sem diferença entre eles, nada é carimbado.
- * @param {object} documento
- * @param {string} a
- * @param {string} b
- * @param {{t: number, por: string}} carimbo
- * @returns {object} documento novo
- */
-export function trocarDias(documento, a, b, carimbo) {
-  const [pessoaA, pessoaB] = [pessoaDe(documento, a), pessoaDe(documento, b)];
-  if (a === b || pessoaA === pessoaB) return { ...documento };
-  return {
-    ...documento,
-    dias: {
-      ...documento.dias,
-      [a]: { p: pessoaB, t: carimbo.t, por: carimbo.por },
-      [b]: { p: pessoaA, t: carimbo.t, por: carimbo.por },
-    },
-  };
-}
-
-/**
- * Passa os dias de uma pessoa para outra num intervalo (férias, cobertura).
- * @param {object} documento
- * @param {string} de
- * @param {string|null} para
- * @param {string} inicio primeiro dia, inclusive
- * @param {string} fim último dia, inclusive
- * @param {{t: number, por: string}} carimbo
- * @returns {{documento: object, quantos: number}}
- */
-export function passarDias(documento, de, para, inicio, fim, carimbo) {
-  if (de === para) return { documento: { ...documento }, quantos: 0 };
-  const dias = { ...documento.dias };
-  let quantos = 0;
-  for (let chave = inicio; chave <= fim; chave = somarDias(chave, 1)) {
-    if (pessoaDe(documento, chave) === de) {
-      dias[chave] = { p: para, t: carimbo.t, por: carimbo.por };
-      quantos += 1;
-    }
-  }
-  return { documento: { ...documento, dias }, quantos };
 }
 
 /** A posição seguinte à última pessoa ativa, sem contar `id`. */
@@ -187,7 +148,8 @@ export function salvarAjustes(documento, { horaPassagem, primeiroDia }, carimbo)
 }
 
 /**
- * Grava o modelo de semana (sem aplicá-lo: isso é modelo.aplicarModelo).
+ * Grava o modelo de semana. Ele não muda a escala: quem o usa é a proposta
+ * do mês (propostas.propostaDoModelo).
  * @param {object} documento
  * @param {{semana: Array<string|null>, girar: boolean, ancora: string}} modelo
  * @param {{t: number, por: string}} carimbo

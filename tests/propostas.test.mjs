@@ -709,9 +709,13 @@ test('propostas: editar recusa mês ou dia inválido, autor de fora, mês sem pr
     ['proposta descartada', descartada, JAN, '2027-01-20', 'carla', 'carla', semPendente],
     ['proposta efetiva', efetiva, JAN, '2027-01-20', 'carla', 'carla', semPendente],
     ['dia encerrado', dezembro, DEZ, '2026-12-01', 'carla', 'carla', 'Ter, 1 de dez já passou.'],
-    ['pessoa ausente', comFerias, JAN, '2027-01-11', 'bruno', 'ana', 'Bruno está de férias em seg, 11 de jan.'],
-    ['pessoa fora do revezamento', doc, JAN, '2027-01-20', 'velho', 'ana', 'Velho não está no revezamento.'],
-    ['pessoa que não é do documento', doc, JAN, '2027-01-20', 'zeca', 'ana', 'Essa pessoa não está no revezamento.'],
+    // O fato sobre a outra pessoa leva o que fazer; o próprio ausente que se põe no dia lê na 2ª pessoa, com o conserto dele.
+    ['pessoa ausente', comFerias, JAN, '2027-01-11', 'bruno', 'ana', 'Bruno está de férias em seg, 11 de jan. Escolha outra pessoa para este dia.'],
+    ['o próprio ausente', comFerias, JAN, '2027-01-11', 'bruno', 'bruno',
+      'Você está de férias em seg, 11 de jan. Cancele a ausência ou escolha outra pessoa para este dia.'],
+    ['pessoa fora do revezamento', doc, JAN, '2027-01-20', 'velho', 'ana', 'Velho não está no revezamento. Escolha outra pessoa para este dia.'],
+    ['o próprio fora do revezamento', doc, JAN, '2027-01-20', 'velho', 'velho', 'Você não está no revezamento. Escolha outra pessoa para este dia.'],
+    ['pessoa que não é do documento', doc, JAN, '2027-01-20', 'zeca', 'ana', 'Essa pessoa não está no revezamento. Escolha outra pessoa para este dia.'],
   ];
   for (const [rotulo, documento, mes, dia, pessoa, autor, esperado] of casos) {
     const resultado = editarDiaDaProposta(documento, mes, dia, pessoa, autor, AGORA, carimbo(400));
@@ -777,7 +781,12 @@ test('propostas: validarDiaDaProposta diz por que a pessoa não pode ficar com o
   assert.equal(validarDiaDaProposta(doc, '2027-01-11', 'velho'), 'Velho não está no revezamento.');
   for (const estranho of ['zeca', 'constructor', '__proto__']) {
     assert.equal(validarDiaDaProposta(doc, '2027-01-11', estranho), 'Essa pessoa não está no revezamento.', estranho);
+    assert.equal(validarDiaDaProposta(doc, '2027-01-11', estranho, estranho), 'Essa pessoa não está no revezamento.', `${estranho} lendo a própria frase`);
   }
+  // Quem lê a frase sobre si mesmo lê na 2ª pessoa; a frase sobre outra pessoa continua na 3ª.
+  assert.equal(validarDiaDaProposta(doc, '2027-01-11', 'bruno', 'bruno'), 'Você está de férias em seg, 11 de jan.');
+  assert.equal(validarDiaDaProposta(doc, '2027-01-11', 'carla', 'carla'), 'Você está indisponível em seg, 11 de jan.');
+  assert.equal(validarDiaDaProposta(doc, '2027-01-11', 'bruno', 'ana'), 'Bruno está de férias em seg, 11 de jan.');
   assert.throws(() => validarDiaDaProposta(doc, '2027-02-30', 'ana'), TypeError);
 });
 

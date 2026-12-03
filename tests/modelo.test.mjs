@@ -1,5 +1,5 @@
 /**
- * Testes de app/js/dominio/modelo.js: a semana modelo que preenche a escala,
+ * Testes de app/js/dominio/modelo.js: quem a semana modelo põe em cada dia,
  * repetindo igual ou girando as pessoas a cada semana.
  *
  * O modelo de referência é o do pedido do dono do projeto: durante a semana
@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aplicarModelo, pessoaPeloModelo, previaDoModelo } from '../app/js/dominio/modelo.js';
+import { pessoaPeloModelo } from '../app/js/dominio/modelo.js';
 import { ancoraDoModelo, propostaDoModelo } from '../app/js/dominio/propostas.js';
 
 const ORDEM = ['ana', 'bruno', 'carla'];
@@ -76,58 +76,6 @@ test('modelo: com a semana começando no domingo, o fim de semana se divide ao g
   assert.equal(pessoaPeloModelo(MODELO, ORDEM, '2026-12-13', 0), 'ana');
   // Com a semana começando na segunda (padrão), os dois ficam juntos.
   assert.equal(pessoaPeloModelo(MODELO, ORDEM, '2026-12-13'), 'carla');
-});
-
-const C = { t: 100, por: 'eu' };
-
-function documento(dias) {
-  return { formato: 1, pessoas: {}, dias, ajustes: null, modelo: null };
-}
-
-test('modelo: a prévia lista só os dias que mudam, em ordem', () => {
-  const doc = documento({
-    '2026-12-06': { p: 'ana', t: 5, por: 'x' },
-    '2026-12-08': { p: 'bruno', t: 5, por: 'x' },
-    '2026-12-09': { p: 'ana', t: 5, por: 'x' },
-  });
-  assert.deepEqual(previaDoModelo(doc, MODELO, ORDEM, '2026-12-07', '2026-12-13'), [
-    { chave: '2026-12-07', antes: null, depois: 'ana' },
-    { chave: '2026-12-09', antes: 'ana', depois: 'carla' },
-    { chave: '2026-12-10', antes: null, depois: 'ana' },
-    { chave: '2026-12-11', antes: null, depois: 'bruno' },
-    { chave: '2026-12-12', antes: null, depois: 'carla' },
-    { chave: '2026-12-13', antes: null, depois: 'carla' },
-  ]);
-  assert.deepEqual(previaDoModelo(doc, MODELO, ORDEM, '2026-12-13', '2026-12-07'), [], 'intervalo invertido não tem dia');
-});
-
-test('modelo: aplicar grava só o que muda, com o carimbo, e não toca fora do intervalo', () => {
-  const doc = documento({
-    '2026-12-06': { p: 'ana', t: 5, por: 'x' },
-    '2026-12-08': { p: 'bruno', t: 5, por: 'x' },
-    '2026-12-09': { p: 'ana', t: 5, por: 'x' },
-  });
-  const antes = structuredClone(doc);
-  const novo = aplicarModelo(doc, MODELO, ORDEM, '2026-12-07', '2026-12-13', C);
-
-  assert.deepEqual(doc, antes, 'o documento recebido não muda');
-  assert.deepEqual(novo.dias['2026-12-06'], { p: 'ana', t: 5, por: 'x' }, 'fora do intervalo');
-  assert.deepEqual(novo.dias['2026-12-08'], { p: 'bruno', t: 5, por: 'x' }, 'já era o do modelo: nem o carimbo muda');
-  assert.deepEqual(novo.dias['2026-12-09'], { p: 'carla', t: 100, por: 'eu' });
-  assert.deepEqual(novo.dias['2026-12-07'], { p: 'ana', t: 100, por: 'eu' });
-  assert.deepEqual(
-    ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'].map((chave) => novo.dias[chave].p),
-    ['ana', 'bruno', 'carla', 'ana', 'bruno', 'carla', 'carla'],
-  );
-  assert.equal(novo.dias['2026-12-14'], undefined);
-});
-
-test('modelo: aplicar um dia sem ninguém limpa quem estava, e não cria registro onde não havia', () => {
-  const comFolga = { ...MODELO, semana: [null, 'ana', 'bruno', 'carla', 'ana', 'bruno', 'carla'] };
-  const doc = documento({ '2026-12-13': { p: 'ana', t: 5, por: 'x' } });
-  const novo = aplicarModelo(doc, comFolga, ORDEM, '2026-12-07', '2026-12-20', C);
-  assert.deepEqual(novo.dias['2026-12-13'], { p: null, t: 100, por: 'eu' });
-  assert.equal(novo.dias['2026-12-20'], undefined, 'domingo vazio no modelo e sem registro: nada a gravar');
 });
 
 // --- a proposta do mês feita pelo modelo ---

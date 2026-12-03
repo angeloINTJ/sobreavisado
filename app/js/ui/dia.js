@@ -1,38 +1,169 @@
 /**
- * dia.js — a folha de um dia: quem fica com o celular, a mensagem para essa
- * pessoa no WhatsApp, e as duas edições que se faz num dia só: trocar a
- * pessoa e trocar com outro dia.
+ * dia.js — a folha de um dia: quem fica com o celular, quem está ausente, o
+ * pedido que espera resposta e o que a proposta do mês põe no dia, e o que
+ * quem usa o aparelho pode fazer com ele.
  *
- * Escolher uma pessoa grava na hora e fecha a folha: é o toque mais comum do
- * app, e um botão "Salvar" a mais seria um passo sem decisão. O aviso diz o
- * que ficou gravado.
+ * O QUE SE FAZ NUM DIA
+ * --------------------
+ * A escala aceita só muda por decisão (estado.decidir), e o dia de uma pessoa
+ * só vai para outra quando a outra aceita no app dela. Por isso a folha
+ * oferece:
+ *   - no dia de quem usa o aparelho: "Passar este dia" (Passar dias, já com
+ *     ele) e "Trocar com outro dia" (o segundo toque, no mês, escolhe o dia da
+ *     outra pessoa), que criam pedidos (dominio/pedidos.js);
+ *   - no dia de outra pessoa: "Mandar mensagem", pelo WhatsApp;
+ *   - no dia sem ninguém: "Ficar com este dia", só para quem usa o aparelho,
+ *     por decisão (edicao.ficarComDia); quando o domínio recusaria (a pessoa
+ *     está ausente), a folha diz por quê no lugar do botão;
+ *   - no dia que já passou: só a leitura.
+ * Sem saber quem usa o aparelho, a folha pergunta ali mesmo e se redesenha com
+ * as ações da pessoa. O dia que já está num pedido esperando resposta mostra o
+ * pedido e não oferece outro: o domínio recusaria.
  *
- * Quem está ausente no dia aparece em texto ("Ausentes neste dia: Ana (férias)"):
- * a ausência não muda a escala, então a lista de quem pode ficar com o celular
- * continua inteira.
+ * Quem está ausente aparece em texto ("Ausentes neste dia: Ana (férias)"): a
+ * ausência não muda a escala. A proposta do mês que espera aceite aparece
+ * quando muda o dia: ela só vale com o aceite de todos.
+ *
+ * A falha de "Ficar com este dia" entra numa região viva só, no mesmo item da
+ * grade que o botão (o padrão de telas/ausencias.js).
  */
-import { atribuirDias } from '../dominio/edicao.js';
-import { nomeDe, pessoasAtivas } from '../dominio/escala.js';
-import { pessoaDoDia } from '../dominio/plantao.js';
-import { diaCurto, diaLongo, maiuscula, primeiroNome } from '../dominio/textos.js';
 import { linkDoWhatsApp } from '../dominio/contatos.js';
+import { ficarComDia } from '../dominio/edicao.js';
+import { ajustesDe, nomeDe, pessoasAtivas } from '../dominio/escala.js';
+import { diaEncerrado, pessoaDoDia } from '../dominio/plantao.js';
+import { diaCurto, diaLongo, maiuscula, primeiroNome } from '../dominio/textos.js';
 import { ausentesDoDia } from './ausencia.js';
-import { abrirFolha, avisar, botao } from './componentes.js';
-import { h } from './dom.js';
-import { avatar } from './pessoa.js';
+import { abrirFolha, avisar, botao, faixa } from './componentes.js';
+import { fraseDaFalha, tomDaRecusa } from './decisao.js';
+import { h, preencher } from './dom.js';
+import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
+import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
+import { nomeDoMes, rotaDaProposta } from './proposta.js';
+
+/** O carimbo das conferências que não gravam (a prévia de ficarComDia). */
+const SEM_GRAVAR = Object.freeze({ t: 0, por: '' });
+const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira o dia.';
+
+/** O pedido que ocupa o dia: a frase e o link para ele. */
+function pedidosNoDia(documento, pedidos, eu) {
+  if (!pedidos.length) return null;
+  return h('div', { class: 'pilha-curta' },
+    h('p', { class: 'corpo-texto' }, pedidos.length === 1 ? 'Este dia está num pedido esperando resposta:' : 'Este dia está em pedidos esperando resposta:'),
+    pedidos.map(({ id, pedido }) => h('a', { href: rotaDoPedido(id) }, resumoDoPedido(documento, pedido, eu))));
+}
+
+/** O que a proposta do mês, esperando aceite, põe no dia, quando é outra coisa que a escala aceita. */
+function propostaNoDia(documento, chave, dono) {
+  const mes = chave.slice(0, 7);
+  const proposta = Object.hasOwn(documento.propostas, mes) ? documento.propostas[mes] : null;
+  if (proposta?.estado !== 'pendente') return null;
+  const naProposta = Object.hasOwn(proposta.dias, chave) ? proposta.dias[chave] : null;
+  if (naProposta === dono) return null;
+  const doMes = nomeDoMes(mes);
+  return h('p', { class: 'corpo-texto' },
+    `Na proposta de ${doMes}, que espera aceite: ${naProposta === null ? 'ninguém' : nomeDe(documento, naProposta)}. `,
+    h('a', { href: rotaDaProposta(mes) }, `Ver a proposta de ${doMes}`));
+}
 
 /**
- * Uma opção da lista de pessoas da folha.
- * @returns {HTMLElement}
+ * "Ficar com este dia": a decisão e a região viva da falha. Com a decisão
+ * feita, a folha fecha e o aviso diz o que ficou gravado; recusada, a folha
+ * fica, com o motivo, e uma sincronia traz o que a decisão leu.
  */
-function opcao({ pessoa, rotulo, escolhida, aoEscolher }) {
-  return h('li', {},
-    h('button', { class: 'opcao-pessoa', type: 'button', 'aria-pressed': escolhida ? 'true' : 'false', onclick: aoEscolher },
-      avatar(pessoa, 40),
-      h('span', { class: 'opcao-pessoa-nome' }, rotulo),
-      escolhida && h('span', { class: 'opcao-pessoa-marca' }, 'Neste dia'),
-    ),
-  );
+function ficarComEsteDia(ctx, chave, eu, fechar) {
+  const { estado } = ctx;
+  const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
+  const rotulo = 'Ficar com este dia';
+  const ficar = botao({
+    rotulo, peso: 'primario', icone: 'pessoa', largo: true,
+    aoClicar: async () => {
+      if (ficar.disabled) return;
+      ficar.disabled = true;
+      ficar.lastChild.textContent = 'Ficando com o dia…';
+      regiao.replaceChildren();
+      let resultado;
+      try {
+        resultado = await estado.decidir((documento, carimbo, agora) => ficarComDia(documento, eu.id, chave, agora, carimbo));
+      } catch (erro) {
+        console.error(erro);
+        resultado = { feito: false, motivo: null };
+      }
+      if (resultado.feito) {
+        fechar();
+        avisar(`Você ficou com ${diaCurto(chave)}.`);
+        return;
+      }
+      const frase = resultado.motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+      // A folha pode ter sido fechada, ou redesenhada, durante a decisão: aí a frase vai no aviso passageiro.
+      if (regiao.isConnected) regiao.replaceChildren(faixa(frase, tomDaRecusa(resultado.motivo)));
+      else avisar(frase);
+      ficar.disabled = false;
+      ficar.lastChild.textContent = rotulo;
+      estado.sincronizarAgora();
+    },
+  });
+  // A região e o botão são UM item da grade: vazia, a região não abre uma folga a mais.
+  return h('div', {}, regiao, h('div', { class: 'acoes' }, ficar));
+}
+
+/**
+ * O seletor de "quem usa este aparelho" dentro da folha. Escolher redesenha a
+ * folha, e o foco vai para a primeira ação dela; sem ação (a pessoa está
+ * ausente no dia, por exemplo), para o botão de fechar: o título da tela fica
+ * atrás da folha, onde o foco não chega.
+ */
+function seletorDaFolha(ctx, corpo, explicacao) {
+  const foco = () => corpo.querySelector('.acoes :is(button, a)') ?? corpo.closest('dialog')?.querySelector('.folha-cabeca button') ?? null;
+  return seletorDeQuemUsa(ctx, { id: 'dia-eu', explicacao, foco });
+}
+
+/** O que quem usa o aparelho pode fazer num dia que ainda não acabou. */
+function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, corpo }) {
+  if (!pessoasAtivas(documento).length) return h('p', { class: 'apoio-texto' }, 'Cadastre as pessoas do revezamento em Pessoas.');
+
+  if (dono === null) {
+    if (!eu) return seletorDaFolha(ctx, corpo, 'Para ficar com este dia, diga quem usa este aparelho.');
+    const { motivo } = ficarComDia(documento, eu.id, chave, agora, SEM_GRAVAR);
+    return motivo ? h('p', { class: 'corpo-texto' }, motivo) : ficarComEsteDia(ctx, chave, eu, fechar);
+  }
+
+  if (eu?.id === dono) {
+    // O dia num pedido esperando resposta já mostra o pedido: um pedido novo com ele seria recusado.
+    if (pedidos.length) return null;
+    return h('div', { class: 'acoes' },
+      botao({ rotulo: 'Passar este dia', icone: 'passar', largo: true, aoClicar: () => { fechar(); ctx.navegar(rotaDePassar([chave])); } }),
+      botao({ rotulo: 'Trocar com outro dia', icone: 'trocar', largo: true, aoClicar: () => { fechar(); ctx.iniciarTroca(chave); } }));
+  }
+
+  const pessoa = Object.hasOwn(documento.pessoas, dono) ? documento.pessoas[dono] : null;
+  const conversa = pessoa?.telefone
+    ? linkDoWhatsApp(pessoa.telefone, `Oi, ${primeiroNome(pessoa.nome)}. Sobre o sobreaviso de ${diaLongo(chave)}: `)
+    : null;
+  return [
+    conversa && h('div', { class: 'acoes' },
+      botao({ rotulo: `Mandar mensagem para ${primeiroNome(pessoa.nome)}`, icone: 'mensagem', href: conversa, alvo: '_blank', largo: true })),
+    !eu && seletorDaFolha(ctx, corpo, 'Se este dia é seu, diga quem usa este aparelho para passar ou trocar o dia.'),
+  ];
+}
+
+/** O conteúdo da folha, lido do documento de agora. */
+function conteudoDoDia(ctx, chave, fechar, corpo) {
+  const { estado } = ctx;
+  const agora = new Date();
+  const documento = estado.documento;
+  const dono = pessoaDoDia(documento, chave);
+  const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
+  const eu = pessoaDoAparelho(estado);
+  const ausentes = ausentesDoDia(documento, chave);
+  const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
+  return [
+    h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
+    encerrado && h('p', { class: 'apoio-texto' }, 'Este dia já passou, e fica como está na escala.'),
+    ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
+    pedidosNoDia(documento, pedidos, eu?.id ?? null),
+    !encerrado && propostaNoDia(documento, chave, dono),
+    !encerrado && acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, corpo }),
+  ];
 }
 
 /**
@@ -42,46 +173,30 @@ function opcao({ pessoa, rotulo, escolhida, aoEscolher }) {
  */
 export function abrirDia(ctx, chave) {
   const { estado } = ctx;
+  const rotaAoAbrir = location.hash;
+  let mudouQuemUsa = false;
+  const corpo = h('div', { class: 'pilha' });
+  // Com a folha aberta, as telas não se redesenham (app.js): quem escolhe quem usa o aparelho aqui vê a folha nova na hora.
+  const aoMudar = ({ detail }) => {
+    if (detail !== 'aparelho') return;
+    mudouQuemUsa = true;
+    desenhar();
+  };
+  let fechar = () => {};
+  function desenhar() {
+    preencher(corpo, conteudoDoDia(ctx, chave, fechar, corpo));
+  }
+  estado.addEventListener('mudou', aoMudar);
   abrirFolha({
     titulo: maiuscula(diaLongo(chave)),
-    conteudo: (fechar) => {
-      const documento = estado.documento;
-      const atual = pessoaDoDia(documento, chave);
-      const pessoaAtual = atual ? documento.pessoas[atual] : null;
-      const conversa = pessoaAtual?.telefone
-        ? linkDoWhatsApp(pessoaAtual.telefone, `Oi, ${primeiroNome(pessoaAtual.nome)}! Sobre o sobreaviso de ${diaLongo(chave)}: `)
-        : null;
-
-      const escolher = async (pessoa) => {
-        fechar();
-        if (pessoa === atual) return;
-        await estado.editar((doc, carimbo) => atribuirDias(doc, [chave], pessoa, carimbo));
-        avisar(`${maiuscula(diaCurto(chave))}: ${pessoa ? nomeDe(estado.documento, pessoa) : 'ninguém'}.`);
-      };
-
-      const ativas = pessoasAtivas(documento);
-      const ausentes = ausentesDoDia(documento, chave);
-      return h('div', { class: 'pilha' },
-        h('p', { class: 'corpo-texto' }, atual ? `Neste dia: ${nomeDe(documento, atual)}.` : 'Ninguém escalado neste dia.'),
-        ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
-        conversa && botao({
-          rotulo: `Mandar mensagem para ${primeiroNome(pessoaAtual.nome)}`, icone: 'mensagem', href: conversa, alvo: '_blank', largo: true,
-        }),
-        h('section', { class: 'secao' },
-          h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular'),
-          ativas.length
-            ? h('ul', { class: 'lista-pessoas' },
-              ativas.map((pessoa) => opcao({
-                pessoa, rotulo: pessoa.nome, escolhida: pessoa.id === atual, aoEscolher: () => escolher(pessoa.id),
-              })),
-              opcao({ pessoa: null, rotulo: 'Ninguém', escolhida: atual === null, aoEscolher: () => escolher(null) }))
-            : h('p', { class: 'apoio-texto' }, 'Cadastre as pessoas do revezamento em Pessoas.'),
-        ),
-        botao({
-          rotulo: 'Trocar com outro dia', icone: 'trocar', largo: true,
-          aoClicar: () => { fechar(); ctx.iniciarTroca(chave); },
-        }),
-      );
+    conteudo: (fecharFolha) => {
+      fechar = fecharFolha;
+      desenhar();
+      return corpo;
     },
+  }).then(() => {
+    estado.removeEventListener('mudou', aoMudar);
+    // A tela de trás ficou com quem usava o aparelho antes: ela se redesenha, se a pessoa continua nela.
+    if (mudouQuemUsa && location.hash === rotaAoAbrir) ctx.navegar(rotaAoAbrir);
   });
 }

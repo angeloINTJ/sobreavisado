@@ -11,8 +11,12 @@
  * REMOVER
  * -------
  * Quem sai do revezamento continua na escala dos dias passados (com o nome),
- * e os dias dele de hoje em diante ficam sem ninguém, para alguém assumir no
- * mês. A confirmação diz quantos dias são.
+ * e os dias dele que ainda não acabaram ficam sem ninguém, para alguém
+ * assumir. A confirmação diz quantos dias são, e qual proposta do mês que
+ * espera aceite vai precisar ser refeita. Esvaziar os dias muda a escala
+ * aceita: tirar do revezamento é uma decisão (estado.decidir, com
+ * edicao.tirarDoRevezamento), que só vale com o PUT aceito pelo GitHub; sem
+ * rede, nada muda e a tela diz isso.
  *
  * AUSÊNCIAS
  * ----------
@@ -20,18 +24,46 @@
  * conta das que ainda vêm: quem mexe na escala olha as férias antes de montar o mês.
  *
  * O cadastro é um formulário: não é redesenhado quando a escala sincroniza.
+ * A falha da foto e a da decisão moram numa região viva só, junto das ações
+ * do formulário e no mesmo item da grade que elas (o padrão de
+ * telas/ausencias.js): vazia, ela não abre uma folga entre a foto e o Nome.
  */
 import { numeroParaWhatsApp, formatarTelefone } from '../../dominio/contatos.js';
-import { chaveDe } from '../../dominio/datas.js';
-import { atribuirDias, removerPessoa, reordenarPessoas, salvarPessoa } from '../../dominio/edicao.js';
-import { pessoasAtivas, validarPessoa } from '../../dominio/escala.js';
-import { primeiroNome } from '../../dominio/textos.js';
+import { reordenarPessoas, salvarPessoa, tirarDoRevezamento } from '../../dominio/edicao.js';
+import { ajustesDe, pessoasAtivas, validarPessoa } from '../../dominio/escala.js';
+import { diaEncerrado } from '../../dominio/plantao.js';
+import { situacaoDaProposta } from '../../dominio/propostas.js';
+import { listarNomes, primeiroNome } from '../../dominio/textos.js';
 import { novoId } from '../../estado.js';
 import { ausenciasDoRevezamento } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros } from '../componentes.js';
+import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h, icone, preencher } from '../dom.js';
 import { avatar, escolherContato, fotoDe, linkDaConversa, podeEscolherContato } from '../pessoa.js';
+import { nomeDoMes } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+
+const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira as pessoas.';
+
+/**
+ * O que a confirmação de "Tirar do revezamento" diz: quantos dias ficam sem
+ * ninguém e quais propostas que esperam aceite vão precisar ser refeitas (a
+ * escala aceita do mês muda, e a base delas deixa de bater).
+ */
+function consequenciaDeTirar(documento, id, nome, agora) {
+  const { horaPassagem } = ajustesDe(documento);
+  const futuros = Object.entries(documento.dias)
+    .filter(([dia, registro]) => registro.p === id && !diaEncerrado(dia, agora, horaPassagem))
+    .map(([dia]) => dia);
+  if (!futuros.length) return 'Os dias passados continuam com o nome. A foto e o número saem da escala.';
+  const meses = [...new Set(futuros.map((dia) => dia.slice(0, 7)))].sort()
+    .filter((mes) => situacaoDaProposta(documento, mes, agora).estado === 'pendente');
+  const dias = futuros.length === 1 ? `O dia de ${primeiroNome(nome)} que ainda não passou fica` : `Os ${futuros.length} dias de ${primeiroNome(nome)} que ainda não passaram ficam`;
+  let propostas = '';
+  if (meses.length === 1) propostas = ` A proposta de ${nomeDoMes(meses[0])}, que espera aceite, vai precisar ser refeita.`;
+  else if (meses.length > 1) propostas = ` As propostas de ${listarNomes(meses.map(nomeDoMes))}, que esperam aceite, vão precisar ser refeitas.`;
+  return `${dias} sem ninguém, para outra pessoa assumir. Os dias passados continuam com o nome.${propostas}`;
+}
 
 /** O acesso à lista de ausências, com quantas ainda vêm pela frente. */
 function acessoAAusencias(ctx) {
@@ -101,7 +133,7 @@ export function telaPessoas(ctx) {
  * @param {string} [id]
  */
 export function telaPessoa(ctx, id) {
-  const { estado, agora } = ctx;
+  const { estado } = ctx;
   // O id vem da barra de endereço: "constructor" ou "__proto__" não podem achar o que o objeto herda.
   const existente = id && Object.hasOwn(estado.documento.pessoas, id) ? estado.documento.pessoas[id] : null;
   if (id && (!existente || existente.removida)) {
@@ -122,7 +154,10 @@ export function telaPessoa(ctx, id) {
   });
   const arquivo = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'pessoa-arquivo', tabindex: '-1' });
   const vistaDaFoto = h('div', { class: 'foto-pessoa' });
-  const erroDaFoto = h('div', { 'aria-live': 'polite' });
+  // Dois espaços (a falha da foto e a da decisão de tirar do revezamento) numa região viva só; a faixa que entra neles não leva `role`.
+  const erroDaFoto = h('div');
+  const erroDaDecisao = h('div');
+  const avisos = h('div', { class: 'faixa-viva', 'aria-live': 'polite' }, erroDaFoto, erroDaDecisao);
 
   const desenharFoto = () => {
     preencher(vistaDaFoto,
@@ -136,13 +171,19 @@ export function telaPessoa(ctx, id) {
     );
   };
 
+  /** Mostra a falha da foto na região viva, que fica longe da foto: ela rola até ficar à vista. */
+  const falhaDaFoto = (mensagem) => {
+    preencher(erroDaFoto, faixa(mensagem, 'perigo'));
+    avisos.scrollIntoView({ block: 'nearest' });
+  };
+
   const usarImagem = async (imagem) => {
     preencher(erroDaFoto);
     try {
       foto = await fotoDe(imagem);
       desenharFoto();
     } catch (erro) {
-      preencher(erroDaFoto, faixa(erro.message, 'perigo'));
+      falhaDaFoto(erro.message);
     }
   };
 
@@ -164,7 +205,7 @@ export function telaPessoa(ctx, id) {
         else desenharFoto();
         avisar(contato.foto ? 'Nome, número e foto vieram do contato.' : 'Nome e número vieram do contato; ele não tem foto na agenda.');
       } catch (erro) {
-        preencher(erroDaFoto, faixa(erro.message, 'perigo'));
+        falhaDaFoto(erro.message);
       }
     },
   });
@@ -174,16 +215,16 @@ export function telaPessoa(ctx, id) {
       h('p', { class: 'apoio-texto' }, 'Traz o nome, o número e a foto da agenda do celular. A foto do perfil do WhatsApp não pode ser lida por outro app.')),
     vistaDaFoto,
     arquivo,
-    erroDaFoto,
     campo({ id: 'pessoa-nome', rotulo: 'Nome', controle: nome }),
     campo({
       id: 'pessoa-telefone', rotulo: 'WhatsApp', controle: telefone, opcional: true,
       ajuda: 'Com DDD. Tocar na foto da pessoa abre a conversa com ela no WhatsApp.',
     }),
-    h('div', { class: 'acoes' },
+    // A região viva e as ações são UM item da grade: vazia, a região não abre uma folga a mais.
+    h('div', {}, avisos, h('div', { class: 'acoes' },
       botao({ rotulo: 'Salvar pessoa', peso: 'primario', tipo: 'submit' }),
       botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/pessoas' }),
-    ),
+    )),
   );
 
   formulario.addEventListener('submit', async (evento) => {
@@ -199,23 +240,40 @@ export function telaPessoa(ctx, id) {
     ctx.navegar('#/pessoas');
   });
 
+  const rotuloDeRemover = 'Tirar do revezamento';
   const remover = existente && botao({
-    rotulo: 'Tirar do revezamento', peso: 'destrutivo', icone: 'excluir',
+    rotulo: rotuloDeRemover, peso: 'destrutivo', icone: 'excluir',
     aoClicar: async () => {
-      const hoje = chaveDe(agora);
-      const futuros = Object.entries(estado.documento.dias).filter(([chave, dia]) => chave >= hoje && dia.p === id).map(([chave]) => chave);
+      if (remover.disabled) return;
       const confirmado = await confirmar({
         titulo: `Tirar ${existente.nome} do revezamento?`,
-        texto: futuros.length
-          ? `${futuros.length === 1 ? 'O dia' : `Os ${futuros.length} dias`} de ${primeiroNome(existente.nome)} de hoje em diante ${futuros.length === 1 ? 'fica' : 'ficam'} sem ninguém, para outra pessoa assumir no mês. Os dias passados continuam com o nome.`
-          : 'Os dias passados continuam com o nome. A foto e o número saem da escala.',
-        rotulo: 'Tirar do revezamento',
+        texto: consequenciaDeTirar(estado.documento, id, existente.nome, new Date()),
+        rotulo: rotuloDeRemover,
         destrutivo: true,
       });
-      if (!confirmado) return;
-      await estado.editar((doc, carimbo) => removerPessoa(atribuirDias(doc, futuros, null, carimbo), id, carimbo));
-      avisar(`${existente.nome} saiu do revezamento.`);
-      ctx.navegar('#/pessoas');
+      if (!confirmado || remover.disabled) return;
+      preencher(erroDaDecisao);
+      remover.disabled = true;
+      remover.lastChild.textContent = 'Tirando do revezamento…';
+      let resultado;
+      try {
+        resultado = await estado.decidir((documento, carimbo, quando) => tirarDoRevezamento(documento, id, quando, carimbo));
+      } catch (erro) {
+        console.error(erro);
+        resultado = { feito: false, motivo: null };
+      }
+      if (resultado.feito) {
+        avisar(`${existente.nome} saiu do revezamento.`);
+        ctx.navegar('#/pessoas');
+        return;
+      }
+      const frase = resultado.motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+      preencher(erroDaDecisao, faixa(frase, tomDaRecusa(resultado.motivo)));
+      avisos.scrollIntoView({ block: 'nearest' });
+      remover.disabled = false;
+      remover.lastChild.textContent = rotuloDeRemover;
+      // A cópia local não se atualiza sozinha depois de uma decisão recusada.
+      estado.sincronizarAgora();
     },
   });
 
