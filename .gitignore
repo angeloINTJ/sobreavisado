@@ -1,0 +1,21 @@
+# Dependências de ferramenta (o app não tem nenhuma em tempo de execução)
+node_modules/
+
+# Saída dos testes de ponta a ponta: capturas de tela e arquivos baixados
+tests/e2e/saida/
+
+# Compilação do app Android do widget. A chave de assinatura nunca entra no
+# repositório: ela fica fora dele (veja android/LEIA-ME.md).
+android/build/
+android/dist/
+*.jks
+*.keystore
+
+# Um convite é uma senha: quem tem o link lê e edita a escala.
+convite*.txt
+
+# Editor e sistema
+.idea/
+.vscode/
+*.swp
+.DS_Store

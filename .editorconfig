@@ -1,0 +1,20 @@
+# Uma indentação só no projeto inteiro: dois espaços, fim de linha LF, UTF-8.
+root = true
+
+[*]
+indent_style = space
+indent_size = 2
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# Cópia byte a byte do simut-rx (ANGULO.md): o editor não a reformata. O sha256
+# dela está fixado em tools/check_angulo.mjs.
+[app/assets/angulo.css]
+indent_size = 4
+
+# Texto de licença é reproduzido como o pacote o entrega.
+[{LICENSES/*,app/assets/fonts/*.txt}]
+trim_trailing_whitespace = false
+insert_final_newline = unset

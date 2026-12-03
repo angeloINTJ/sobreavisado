@@ -1,0 +1,22 @@
+{
+  "name": "sobreavisado",
+  "version": "0.1.0",
+  "description": "Escala do celular do sobreaviso: quem está com ele agora, a semana e o mês, com foto, sincronizada entre os colegas e num widget Android.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "servir": "node tools/servir.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "angulo": "node tools/check_angulo.mjs",
+    "portoes": "npm test && npm run angulo",
+    "e2e": "node tests/e2e/fluxo.e2e.mjs",
+    "sprite": "node tools/gen_sprite.mjs",
+    "icones": "node tools/gen_icones.mjs",
+    "vetores": "node tools/gen_vetores.mjs",
+    "android": "bash android/compilar.sh",
+    "android:teste": "bash android/testar.sh"
+  }
+}
