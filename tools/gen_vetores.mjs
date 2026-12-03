@@ -125,9 +125,9 @@ const PROPOSTA_DE_DEZEMBRO = {
  * as coleções que o widget não lê (pedidos, propostas, aceites e ausências).
  * Diz `leitura: 1`, a menor versão de leitor capaz de ler pessoas, dias e
  * ajustes: o widget o lê e dá as mesmas respostas que dá ao DOCUMENTO. Não
- * passa por normalizarDocumento, que hoje o recusaria. Os registros seguem o
- * esquema do formato 2 e combinam com os dias: um pedido aceito já está
- * neles (a Ana ficou com o dia 30 e o Bruno com o 31).
+ * passa por normalizarDocumento, que hoje o recusaria. Os registros são de
+ * exemplo, no esquema planejado para o formato 2, e combinam com os dias: um
+ * pedido aceito já está neles (a Ana ficou com o dia 30 e o Bruno com o 31).
  */
 const DOCUMENTO_FORMATO_2 = {
   formato: 2,
@@ -251,6 +251,10 @@ function vetoresDeLeitura() {
     // Texto e número quebrado também não viram a leitura exigida: vale o formato.
     ['formato 1 com leitura em texto (string)', doc({ formato: 1, leitura: '2' })],
     ['formato 1 com leitura quebrada (1.5)', doc({ formato: 1, leitura: 1.5 })],
+    // Abaixo de 1 não conta: um documento corrompido não destrava um formato novo.
+    ['formato 99 com leitura 0', doc({ formato: 99, leitura: 0 })],
+    ['formato 2 com leitura negativa', doc({ formato: 2, leitura: -1 })],
+    ['formato 0 sem leitura', doc({ formato: 0 })],
   ].map(([motivo, documento]) => {
     const exigida = leituraExigida(documento);
     return { motivo, documento, exigida, aceito: exigida <= LEITURA_DO_WIDGET };

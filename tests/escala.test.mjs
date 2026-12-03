@@ -186,3 +186,13 @@ test('escala: leitura e formato só contam como inteiros seguros', () => {
   assert.equal(leituraExigida({ formato: '2' }), 1, 'o texto "2" não é o formato 2');
   assert.equal(leituraExigida({ formato: 2.5 }), 1, '2.5 não é inteiro');
 });
+
+test('escala: leitura e formato abaixo de 1 não contam', () => {
+  // Nenhuma versão é 0 ou negativa. Um documento corrompido com leitura 0 não
+  // pode destravar um formato que o widget não conhece.
+  assert.equal(leituraExigida({ formato: 99, leitura: 0 }), 99, 'leitura 0 não destrava o formato 99');
+  assert.equal(leituraExigida({ formato: 2, leitura: -1 }), 2, 'leitura negativa cai no formato');
+  assert.equal(leituraExigida({ leitura: 0 }), 1, 'leitura 0 sem formato: vale 1');
+  assert.equal(leituraExigida({ formato: 0 }), 1, 'formato 0 cai no 1');
+  assert.equal(leituraExigida({ formato: -5, leitura: -5 }), 1);
+});

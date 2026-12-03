@@ -151,6 +151,8 @@ final class TesteSincronia {
             Object[][] casos = {
                 {"formato mais novo", "{\"formato\":2,\"dias\":{}}", Resultado.FORMATO_NOVO},
                 {"formato muito mais novo", "{\"formato\":99,\"pessoas\":{}}", Resultado.FORMATO_NOVO},
+                {"formato 2 que exige a leitura 2", "{\"formato\":2,\"leitura\":2,\"dias\":{}}", Resultado.FORMATO_NOVO},
+                {"leitura 0 não destrava o formato 99", "{\"formato\":99,\"leitura\":0,\"dias\":{}}", Resultado.FORMATO_NOVO},
                 {"não é JSON", "isto não é json", Resultado.ARQUIVO_INVALIDO},
                 {"JSON que é uma lista", "[]", Resultado.ARQUIVO_INVALIDO},
                 {"JSON que é um texto", "\"escala\"", Resultado.ARQUIVO_INVALIDO},
@@ -168,11 +170,13 @@ final class TesteSincronia {
                 falhaSemTocarNaEscala("UTF-8 inválido", servidor, convite, Resultado.ARQUIVO_INVALIDO);
             }
         });
-        Teste.caso("formato igual ao atual ou sem formato é guardado", () -> {
+        Teste.caso("formato 1, sem formato, ou formato 2 com leitura 1 é guardado", () -> {
             byte[] chave = Cripto.chaveDe((String) vetor.get("chave"));
             Convite convite = convite((String) vetor.get("chave"));
             try (ServidorFalso servidor = new ServidorFalso()) {
-                for (String escala : new String[] {"{\"formato\":1}", "{}", "{\"dias\":{}}"}) {
+                // O formato 2 com leitura 1 é o que o PWA do aceite grava: este é o
+                // caminho que o widget percorre para guardá-lo, não só o Escala.ler.
+                for (String escala : new String[] {"{\"formato\":1}", "{}", "{\"dias\":{}}", "{\"formato\":2,\"leitura\":1,\"pessoas\":{},\"dias\":{}}"}) {
                     Map<String, Object> envelope = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escala.getBytes(StandardCharsets.UTF_8));
                     servidor.responder(200, Apoio.respostaDaApi(Apoio.envelopeJson(envelope), "abc123"));
                     ArmazemDeMemoria armazem = new ArmazemDeMemoria();

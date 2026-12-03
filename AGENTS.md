@@ -70,9 +70,10 @@ O que é seu: o checklist do §8 do guia, nos dois temas.
 
 O código fica em `android/`, compilado sem Gradle (`android/compilar.sh`). As regras que valem lá:
 
-- A lógica de "quem está agora" e a leitura do envelope e do convite existem em Java e em JavaScript. O JavaScript é a referência: `tools/gen_vetores.mjs` grava entradas e respostas em `tests/vetores/`, e `android/testar.sh` confere o Java contra elas no JVM. Mudou a regra no JavaScript, gere os vetores; o teste do Java falha até ele acompanhar.
+- A lógica de "quem está agora", a leitura do envelope e do convite e a regra da leitura exigida (`leituraExigida`) existem em Java e em JavaScript. O JavaScript é a referência: `tools/gen_vetores.mjs` grava entradas e respostas em `tests/vetores/`, e `android/testar.sh` confere o Java contra elas no JVM. Mudou a regra no JavaScript, gere os vetores; o teste do Java falha até ele acompanhar.
 - A chave de assinatura do APK nunca entra no repositório (veja `android/LEIA-ME.md`). Sem ela não há atualização do app instalado: guarde uma cópia.
 - O widget só lê. Ele nunca grava no GitHub e nunca apaga a última escala boa por causa de uma falha.
+- Formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` (docs/PLANO.md §3). Subir a `leitura` obriga cada celular a instalar o APK novo antes: só suba quando pessoas, dias ou ajustes mudarem de sentido.
 
 ## 6. O que vem depois
 

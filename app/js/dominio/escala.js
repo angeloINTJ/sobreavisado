@@ -138,9 +138,10 @@ export function normalizarDocumento(bruto) {
  * novo que acrescenta outras coleções não o impede de ler, desde que o
  * documento diga `leitura: 1`.
  *
- * Vale o campo `leitura`, se for um inteiro seguro; sem ele, o `formato` (a
- * regra de antes: quem não conhece o formato não o lê); sem nenhum dos dois, 1.
- * Texto ("1") e número quebrado (1.5) não são inteiros e não contam. O 1 do
+ * Vale o campo `leitura`, se for um inteiro seguro de 1 para cima; sem ele, o
+ * `formato` (a regra de antes: quem não conhece o formato não o lê); sem
+ * nenhum dos dois, 1. Texto ("1"), número quebrado (1.5), 0 e negativo não
+ * contam. O 1 do
  * fim não é FORMATO: um documento sem os dois campos é anterior a eles e pede
  * a leitura 1, mesmo depois que FORMATO subir. Nenhum valor lança exceção.
  *
@@ -152,8 +153,11 @@ export function normalizarDocumento(bruto) {
  */
 export function leituraExigida(bruto) {
   if (!ehObjeto(bruto)) return 1;
-  if (Number.isSafeInteger(bruto.leitura)) return bruto.leitura;
-  if (Number.isSafeInteger(bruto.formato)) return bruto.formato;
+  // Nenhuma versão é 0 ou negativa: um valor assim não conta, para um
+  // documento corrompido não destravar um formato que o leitor não conhece.
+  const versao = (valor) => Number.isSafeInteger(valor) && valor >= 1;
+  if (versao(bruto.leitura)) return bruto.leitura;
+  if (versao(bruto.formato)) return bruto.formato;
   return 1;
 }
 

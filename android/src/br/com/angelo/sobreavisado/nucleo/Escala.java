@@ -128,21 +128,23 @@ public final class Escala {
 
     /**
      * A menor versão de leitor capaz de ler as pessoas, os dias e os ajustes do documento
-     * (leituraExigida do PWA, a referência): o campo `leitura`, se for um inteiro seguro; sem ele,
-     * o `formato`, se for um inteiro seguro; sem nenhum dos dois, 1. Texto ("1") e número quebrado
-     * (1.5) não contam. O 1 do fim é o de um documento anterior aos dois campos, e não muda quando
+     * (leituraExigida do PWA, a referência): o campo `leitura`, se for um inteiro seguro de 1 para
+     * cima; sem ele, o `formato`, nas mesmas condições; sem nenhum dos dois, 1. Texto ("1"), número
+     * quebrado (1.5), 0 e negativo não contam. O 1 do fim é o de um documento anterior aos dois campos, e não muda quando
      * o formato subir. Nunca lança exceção.
      *
      * @param documento o documento lido (Json.objeto); null vale 1
      */
     public static long leituraExigida(Map<String, Object> documento) {
         if (documento != null) {
+            // Nenhuma versão é 0 ou negativa: um valor assim não conta, para um
+            // documento corrompido não destravar um formato que o widget não conhece.
             Long leitura = Json.inteiro(documento.get("leitura"));
-            if (leitura != null) {
+            if (leitura != null && leitura >= 1) {
                 return leitura;
             }
             Long formato = Json.inteiro(documento.get("formato"));
-            if (formato != null) {
+            if (formato != null && formato >= 1) {
                 return formato;
             }
         }

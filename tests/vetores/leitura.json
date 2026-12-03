@@ -106,6 +106,38 @@
       },
       "exigida": 1,
       "aceito": true
+    },
+    {
+      "motivo": "formato 99 com leitura 0",
+      "documento": {
+        "formato": 99,
+        "leitura": 0,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 99,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 2 com leitura negativa",
+      "documento": {
+        "formato": 2,
+        "leitura": -1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 2,
+      "aceito": false
+    },
+    {
+      "motivo": "formato 0 sem leitura",
+      "documento": {
+        "formato": 0,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
     }
   ]
 }

@@ -51,6 +51,12 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
 - `removida`: a pessoa nunca some do documento, para a mesclagem não a ressuscitar; removida, perde a foto e sai da ordem, mas o nome continua para os dias passados.
 - `dias` só existe onde alguém gravou. Dia sem registro é dia sem ninguém.
 
+### A leitura exigida
+
+`formato` diz o que é preciso para GRAVAR o documento: o PWA não grava um formato mais novo que o dele (a sincronia para e pede para atualizar). Quem só lê, como o widget, olha outra coisa: o campo `leitura`, a menor versão de leitor capaz de ler `pessoas`, `dias` e `ajustes`. Sem `leitura` vale o `formato` (a regra de antes), e sem os dois vale 1. Só conta um inteiro de 1 para cima (`leituraExigida` em `escala.js`, repetida em `Escala.java`).
+
+O widget é a leitura 1. Um formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` e não pede APK novo. A `leitura` só sobe quando pessoas, dias ou ajustes mudam de sentido.
+
 ### O dia de sobreaviso
 
 O dia `D` vai de `D` na hora da passagem até `D + 1` na hora da passagem. Com passagem às 08:00, quem está escalado na sexta fica com o celular de sexta 08:00 a sábado 08:00. Antes das 08:00 de sábado, quem responde ainda é o da sexta. Passagem às 00:00 faz o dia coincidir com o do calendário.

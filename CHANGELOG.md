@@ -1,5 +1,10 @@
 # Mudanças
 
+## 0.1.1 — 2026-12-03
+
+- O app do widget passa a ler a escala de um formato mais novo quando ela diz que basta a leitura 1 (campo `leitura`, docs/PLANO.md §3). É o preparo para a próxima versão do app, que muda o formato da escala: instale este app do widget por cima nos celulares antes dela. Sem isso, o widget antigo mostra "Atualize o app do widget." e fica na escala de antes.
+- Leitura 0 ou negativa não conta: um documento corrompido não destrava um formato que o widget não conhece.
+
 ## 0.1.0 — 2026-12-03
 
 Primeira versão.
