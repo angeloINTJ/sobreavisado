@@ -22,10 +22,18 @@
  * seletor de contatos do Chrome no Android, que traz nome, número e a foto
  * da agenda do celular, quando ela existe. Fora do Android ele não existe, e
  * o botão não aparece.
+ *
+ * QUEM USA ESTE APARELHO
+ * ----------------------
+ * Marcar ausência, montar e aceitar a proposta do mês são ações da própria
+ * pessoa, e a pessoa é quem usa o aparelho (Ajustes; só neste aparelho).
+ * Quem saiu do revezamento conta como ninguém. Sem saber quem é, a tela que
+ * precisa pergunta ali mesmo, com o mesmo campo de Ajustes.
  */
-import { LIMITE_DA_FOTO } from '../dominio/escala.js';
+import { LIMITE_DA_FOTO, nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { linkDoWhatsApp } from '../dominio/contatos.js';
 import { iniciais } from '../dominio/textos.js';
+import { avisar, campo } from './componentes.js';
 import { h } from './dom.js';
 
 /** Lado da foto guardada, em px. */
@@ -107,4 +115,47 @@ export async function escolherContato() {
   const [contato] = escolhidos ?? [];
   if (!contato) return null;
   return { nome: contato.name?.[0] ?? '', telefone: contato.tel?.[0] ?? '', foto: contato.icon?.[0] ?? null };
+}
+
+/**
+ * A pessoa que usa este aparelho (Ajustes), se ela ainda está no revezamento.
+ * Quem saiu do revezamento conta como "ninguém": não marca ausência nem
+ * aceita proposta.
+ * @param {{documento: object, aparelho: {eu: string|null}}} estado
+ * @returns {{id: string, nome: string, foto: string|null}|null}
+ */
+export function pessoaDoAparelho(estado) {
+  const { eu } = estado.aparelho;
+  return pessoasAtivas(estado.documento).find((pessoa) => pessoa.id === eu) ?? null;
+}
+
+/**
+ * O seletor de "quem usa este aparelho", para a tela que precisa saber quem é
+ * a pessoa e ainda não sabe (o mesmo campo de Ajustes). Escolher guarda a
+ * escolha e redesenha a tela (estado.definirEu avisa as telas), com as ações
+ * da pessoa no lugar do seletor.
+ *
+ * O redesenho tira o seletor do ar, e com ele o foco: sem um passo a mais ele
+ * cairia no <body>. Vai para o que `foco` achar na tela nova, ou para o título.
+ * @param {object} ctx o contexto do app
+ * @param {{id: string, explicacao: string, foco?: () => (HTMLElement|null)}} opcoes
+ *   `id` é o do campo; `explicacao`, a frase que diz por que a tela pergunta
+ * @returns {HTMLElement}
+ */
+export function seletorDeQuemUsa(ctx, { id, explicacao, foco }) {
+  const { estado } = ctx;
+  const escolha = h('select', {
+    name: 'eu',
+    onchange: async () => {
+      if (!escolha.value) return;
+      await estado.definirEu(escolha.value);
+      (foco?.() ?? document.querySelector('h1'))?.focus();
+      avisar(`Este aparelho é de ${nomeDe(estado.documento, escolha.value)} agora. Para mudar, abra Ajustes.`);
+    },
+  },
+  h('option', { value: '' }, 'Escolha uma pessoa'),
+  pessoasAtivas(estado.documento).map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
+  return h('div', { class: 'formulario' },
+    h('p', { class: 'corpo-texto' }, explicacao),
+    campo({ id, rotulo: 'Quem usa este aparelho', controle: escolha, ajuda: 'Só neste aparelho. Dá para mudar depois em Ajustes.' }));
 }

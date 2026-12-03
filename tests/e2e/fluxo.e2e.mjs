@@ -10,12 +10,25 @@
  *
  *   1. primeira abertura vazia; cadastro de três pessoas, uma com foto que
  *      chega com EXIF e é guardada sem ele;
- *   2. o modelo de semana preenche o mês; a tela Agora mostra quem o domínio
- *      diz que está de sobreaviso, com o link do WhatsApp;
- *   3. a folha do dia troca a pessoa; "Trocar com outro dia" troca dois dias;
- *   4. ligar ao GitHub: no arquivo só há cifra;
- *   5. o convite leva a escala ao aparelho B; edições simultâneas dos dois
- *      convergem; uma edição sem rede sobe quando a rede volta;
+ *   2. a proposta do mês: o aparelho A monta a escala deste mês e a do
+ *      próximo com a semana modelo (escolhendo quem usa o aparelho ali
+ *      mesmo), e os dias continuam sem ninguém na escala aceita; Mês e Agora
+ *      dizem quem falta aceitar; substituir a proposta pede confirmação; o
+ *      segundo mês continua o rodízio sem regravar o modelo;
+ *   3. ligar ao GitHub: no arquivo só há cifra; "Pedir aceite" abre o
+ *      WhatsApp de Bruno com o endereço da proposta e sem o convite, e diz
+ *      que Carla não tem WhatsApp;
+ *   4. o convite leva a escala ao aparelho B; B aceita como Bruno, com os
+ *      dias que a tela mostrou, e passa o aparelho a Carla; A edita um dia de
+ *      Bruno, e só o aceite dele cai; Carla aceita com a tela de antes da
+ *      edição e ouve que a proposta mudou, a tela se redesenha, ela aceita;
+ *      Bruno aceita de novo: as escalas dos dois meses passam a valer;
+ *   5. só então, com dias aceitos: a tela Agora mostra quem o domínio diz que
+ *      está de sobreaviso, com o link do WhatsApp; a folha do dia troca a
+ *      pessoa; "Trocar com outro dia" troca dois dias (as edições diretas
+ *      viram pedidos no passo 9 do plano);
+ *   5a. edições simultâneas dos dois aparelhos convergem; uma edição sem rede
+ *      sobe quando a rede volta;
  *   5b. ausências: no aparelho B, quem usa o aparelho é escolhido no próprio
  *      formulário (o foco vai para o primeiro campo) e cada campo erra por si;
  *      o formulário tem uma região viva só, a 24 px do último campo e do botão,
@@ -26,8 +39,12 @@
  *      a de outra pessoa abre só para leitura; cancelar pede confirmação, e o
  *      endereço da cancelada diz "cancelada"; as passadas ficam recolhidas e
  *      abrem só para leitura; "constructor" na URL, e a ausência de quem a
- *      escala não conhece, abrem "não encontrada"; um endereço mal codificado
- *      abre "Página não encontrada", sem exceção;
+ *      escala não conhece, abrem "não encontrada" (a proposta de um mês que
+ *      não existe também); um endereço mal codificado abre "Página não
+ *      encontrada", sem exceção;
+ *   5c. a prévia do modelo diz quem fica no lugar de quem está de férias; a
+ *      folha da proposta mostra quem está ausente desabilitado, com o motivo;
+ *      a proposta que a escala deixou para trás se refaz e mostra o choque;
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
  *
@@ -48,11 +65,17 @@ import { criarServidor } from '../../tools/servir.mjs';
 import { criarGitHubFalso } from '../apoio/github_falso.mjs';
 import { decifrar } from '../../app/js/dados/cripto.js';
 import { deBase64Url } from '../../app/js/dominio/base64.js';
+import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
-import { somarDias } from '../../app/js/dominio/datas.js';
-import { ajustesDe } from '../../app/js/dominio/escala.js';
-import { diaDePlantao, plantaoAgora } from '../../app/js/dominio/plantao.js';
-import { diaLongo, maiuscula } from '../../app/js/dominio/textos.js';
+import { chaveDe, diasDoMes, somarDias } from '../../app/js/dominio/datas.js';
+import { ajustesDe, ordemDoRodizio } from '../../app/js/dominio/escala.js';
+import { mensagemDoAceiteDoMes } from '../../app/js/dominio/mensagens.js';
+import { canonico } from '../../app/js/dominio/mesclagem.js';
+import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
+import { propostaDoModelo, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
+import {
+  agruparDias, diaCurto, diaLongo, fraseDeQuemFalta, intervaloDeDias, listarDias, maiuscula, tituloDoMes,
+} from '../../app/js/dominio/textos.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -173,6 +196,42 @@ async function principal() {
       }
       await pagina.evaluate(() => { document.documentElement.dataset.theme = 'claro'; });
     };
+    const rotuloDoDia = (chave) => maiuscula(diaLongo(chave));
+    const sincronizar = (pagina) => pagina.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
+    // O vão vertical, em px, entre o pé de um elemento e o topo de outro. A folga da grade do formulário é de 24.
+    const vaoEntre = async (pagina, acima, abaixo) => Math.round(await pagina.evaluate(([de, ate]) => (
+      document.querySelector(ate).getBoundingClientRect().top - document.querySelector(de).getBoundingClientRect().bottom
+    ), [acima, abaixo]));
+    // As regiões vivas de um trecho da tela, e se alguma está dentro de outra: região dentro de região é lida duas vezes.
+    const regioesVivasEm = (pagina, trecho) => pagina.evaluate((onde) => [...document.querySelectorAll(
+      [`${onde} [aria-live]`, `${onde} [role="alert"]`, `${onde} [role="status"]`].join(', '),
+    )].filter((regiao) => !regiao.matches('.linha-sincronia')).map((regiao) => ({
+      viva: regiao.getAttribute('aria-live') ?? regiao.getAttribute('role'),
+      dentroDeOutra: regiao.parentElement.closest('[aria-live], [role="alert"], [role="status"]') !== null,
+    })), trecho);
+    // As do formulário aberto; e as da tela da proposta, fora a linha de sincronia que toda tela principal tem.
+    const regioesVivas = (pagina) => regioesVivasEm(pagina, 'form');
+    const regioesDaProposta = (pagina) => regioesVivasEm(pagina, 'main');
+    const UMA_REGIAO_VIVA = [{ viva: 'polite', dentroDeOutra: false }];
+
+    // ---- a proposta do mês
+    const agoraDe = async (pagina) => new Date(await pagina.evaluate(() => Date.now()));
+    const mesSeguinte = (mes) => {
+      const [ano, numero] = mes.split('-').map(Number);
+      return numero === 12 ? `${ano + 1}-01` : `${ano}-${String(numero + 1).padStart(2, '0')}`;
+    };
+    const tituloDe = (mes) => tituloDoMes(...mes.split('-').map(Number));
+    const nomeDoMes = (mes) => tituloDe(mes).split(' ')[0].toLocaleLowerCase('pt-BR');
+    const idDe = (documento, nome) => Object.keys(documento.pessoas).find((id) => documento.pessoas[id].nome === nome);
+    const seloDe = (pagina, nome, texto) => pagina.locator('li.linha-aceite', { hasText: nome }).getByText(texto, { exact: true });
+    // Troca quem usa o aparelho em Ajustes, como a pessoa faz ao passar o celular para outra.
+    const usarComo = async (pagina, rotulo) => {
+      await pagina.goto(`${base}#/ajustes`);
+      await pagina.getByLabel('Quem usa este aparelho').selectOption({ label: rotulo });
+      const esperado = rotulo === 'Ninguém em especial' ? null : idDe(await lerDoArmazem(pagina, 'documento'), rotulo);
+      await esperarAte(async () => (await lerDoArmazem(pagina, 'aparelho')).eu === esperado, `${rotulo} usa o aparelho`);
+    };
+    const proposta = {};
 
     await passo('primeira abertura: estado vazio que diz o que fazer', async () => {
       await a.getByText('Ninguém no revezamento ainda').waitFor();
@@ -217,17 +276,294 @@ async function principal() {
       await a.getByRole('link', { name: 'Cancelar' }).click();
     });
 
-    await passo('o modelo de semana preenche o mês', async () => {
-      await a.goto(`${base}#/modelo`);
-      await a.getByText(/Mudam \d+ dias/).waitFor();
+    await passo('montar a escala do mês: quem usa o aparelho é escolhido ali mesmo, e a proposta não mexe na escala aceita', async () => {
+      // O mês do calendário (o da tela Mês) e o seguinte: aceitos os dois, há dias de sobra daqui para a frente.
+      const mesA = chaveDe(await agoraDe(a)).slice(0, 7);
+      const mesB = mesSeguinte(mesA);
+      Object.assign(proposta, { mesA, mesB });
+
+      await a.goto(`${base}#/mes`);
+      await a.getByText(`${maiuscula(nomeDoMes(mesA))} ainda não tem escala aceita.`).waitFor();
+      await a.getByRole('link', { name: 'Montar a escala do mês' }).click();
+      // Quem monta conta como tendo aceitado: sem saber quem usa o aparelho, a tela pergunta ali mesmo.
+      await a.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
+      const escolhaDoMes = a.getByLabel('Mês', { exact: true });
+      await escolhaDoMes.waitFor();
+      await esperarAte(() => a.evaluate(() => document.activeElement?.id === 'modelo-mes'), 'o foco foi para o Mês depois de escolher quem usa o aparelho');
+      assert.equal(await escolhaDoMes.inputValue(), mesA, 'o modelo abre no mês da tela Mês');
+      assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês');
+      assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'o formulário do modelo tem uma região viva só');
+      await a.getByText(/^Mudam \d+ dias em relação à escala aceita/).waitFor();
+      assert.equal(await a.locator('.previa .calendario-dia[data-muda]').count(), 0, 'num mês sem escala aceita, o destaque não pinta o mês inteiro');
       await capturar(a, '04-modelo');
-      await a.getByRole('button', { name: /^Preencher \d+ dias$/ }).click();
-      await a.getByText(/dias preenchidos/).waitFor();
-      await a.locator('.calendario').waitFor();
-      await capturar(a, '05-mes');
+
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesA).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const documento = await lerDoArmazem(a, 'documento');
-      assert.ok(Object.keys(documento.dias).length >= 28, 'pelo menos o resto do mês e o seguinte');
+      const [ana, bruno, carla] = ['Ana Lima', 'Bruno Reis', 'Carla Dias'].map((nome) => idDe(documento, nome));
+      Object.assign(proposta, { ana, bruno, carla });
+      assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'a escolha fica guardada neste aparelho');
+      assert.equal(documento.propostas[mesA].estado, 'pendente');
+      assert.equal(documento.propostas[mesA].autor, ana);
+      assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
+      assert.deepEqual(Object.keys(documento.dias).filter((dia) => dia.startsWith(mesA) && documento.dias[dia].p !== null), [],
+        'a proposta não grava na escala aceita: os dias continuam sem ninguém');
       assert.equal(documento.modelo.girar, true);
+      assert.equal(documento.modelo.ancora, `${mesA}-01`, 'sem modelo gravado, o rodízio começa no dia 1 do mês');
+
+      // A tela Mês continua com a escala aceita (ninguém) e diz quem falta aceitar.
+      const { faltam } = situacaoDaProposta(documento, mesA, await agoraDe(a));
+      await a.goto(`${base}#/mes`);
+      await a.getByText(fraseDeQuemFalta(faltam.map((id) => documento.pessoas[id].nome.split(' ')[0]), nomeDoMes(mesA))).waitFor();
+      const rotulos = await a.locator('.calendario-dia:not([data-fora])').evaluateAll((dias) => dias.map((dia) => dia.getAttribute('aria-label')));
+      assert.ok(rotulos.length >= 28 && rotulos.every((rotulo) => rotulo.endsWith(': ninguém')), 'no calendário, os dias do mês continuam sem ninguém');
+    });
+
+    await passo('substituir a proposta pede confirmação; a do mês seguinte continua o rodízio sem regravar o modelo; Mês e Agora dizem quem falta aceitar', async () => {
+      const { mesA, mesB } = proposta;
+      const antes = await lerDoArmazem(a, 'documento');
+      // Montar de novo um mês que já tem proposta esperando aceite: o aviso vem antes, a confirmação depois, e desistir não grava nada.
+      await a.goto(`${base}#/modelo/${mesA}`);
+      await a.getByText(`${maiuscula(nomeDoMes(mesA))} já tem uma proposta esperando aceite.`).waitFor();
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: `Substituir a proposta de ${nomeDoMes(mesA)}?` }).waitFor();
+      await capturar(a, '04b-modelo-substituir');
+      await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+      await dialogo.waitFor({ state: 'detached' });
+      assert.deepEqual(await lerDoArmazem(a, 'documento'), antes, 'desistir não grava nada');
+
+      await a.goto(`${base}#/modelo/${mesB}`);
+      assert.equal(await a.getByLabel('Mês', { exact: true }).inputValue(), mesB, 'o modelo abre no mês da rota');
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesB)}` }).click();
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
+      const depois = await lerDoArmazem(a, 'documento');
+      assert.deepEqual(depois.modelo, antes.modelo, 'a semana e a repetição não mudaram: o modelo, com a âncora, fica como estava');
+      assert.deepEqual(depois.propostas[mesB].dias, propostaDoModelo(antes, antes.modelo, ordemDoRodizio(antes), mesB).dias,
+        'os dias são os do modelo com a âncora gravada');
+
+      // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
+      for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
+        await seloDe(a, nome, texto).waitFor();
+      }
+      assert.equal(await a.getByRole('link', { name: /^Pedir aceite/ }).count(), 0, 'sem GitHub, não há como pedir o aceite');
+      await a.getByText('Para os colegas aceitarem do celular deles, ligue a escala ao GitHub.').waitFor();
+      assert.equal(await a.getByRole('button', { name: /^Aceitar a escala/ }).count(), 0, 'quem montou já aceitou');
+      assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês', 'a rota da proposta acende o destino Mês');
+      await capturar(a, '05-proposta');
+
+      await a.goto(`${base}#/mes/${mesB}`);
+      await a.getByText(`${maiuscula(nomeDoMes(mesB))} ainda não tem escala aceita.`).waitFor();
+      await a.getByText(`Falta Bruno e Carla aceitarem a escala de ${nomeDoMes(mesB)}.`).waitFor();
+      await capturar(a, '05b-mes-com-proposta');
+      await a.goto(base);
+      await a.getByText(`Falta Bruno e Carla aceitarem a escala de ${nomeDoMes(mesB)}.`).waitFor();
+      await a.getByRole('link', { name: `Ver a proposta de ${nomeDoMes(mesB)}` }).waitFor();
+      await capturar(a, '05c-agora-sem-escala');
+    });
+
+    let conexao;
+    await passo('ligar ao GitHub: no arquivo do repositório só há cifra', async () => {
+      await a.goto(`${base}#/conectar`);
+      await a.getByLabel('Dono do repositório').fill(github.dados.dono);
+      await a.getByLabel('Repositório', { exact: true }).fill(github.dados.repo);
+      await a.getByLabel('Token do GitHub').fill(github.dados.token);
+      await capturar(a, '09-conectar');
+      await a.getByRole('button', { name: 'Ligar ao GitHub' }).click();
+      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
+      await capturar(a, '10-convite');
+      conexao = await lerDoArmazem(a, 'conexao');
+      const bruto = github.arquivos.get('escala.json').conteudo;
+      // Nomes completos, com espaço: a cifra vai em base64, que não tem espaço, então
+      // só um vazamento os produz. "Ana" sozinho aparecia na cifra por acaso, em
+      // algumas rodadas, e o passo falhava sem defeito nenhum.
+      for (const segredo of ['Ana Lima', 'Bruno Reis', '5511999990001', '2026-']) assert.equal(bruto.includes(segredo), false, `"${segredo}" às claras no GitHub`);
+      const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
+      assert.equal(Object.keys(remoto.pessoas).length, 3);
+    });
+
+    await passo('o aparelho Android oferece o link do widget com o convite', async () => {
+      await a.goto(`${base}#/ajustes`);
+      const href = await a.getByRole('link', { name: 'Configurar o widget' }).getAttribute('href');
+      assert.match(href, /^intent:\/\/convite\/[A-Za-z0-9_-]+#Intent;scheme=sobreavisado;package=br\.com\.angelo\.sobreavisado;end$/);
+      await capturar(a, '11-ajustes');
+    });
+
+    await passo('"Trocar o token" confere o token novo, mantém a chave e leva ao convite', async () => {
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Trocar o token' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByLabel('Token novo do GitHub').fill('github_pat_ERRADO0123456789abcdefghij');
+      await folha.getByRole('button', { name: 'Salvar token' }).click();
+      await folha.getByText('O GitHub recusou o token').waitFor();
+      await capturar(a, '11b-trocar-token');
+      await folha.getByLabel('Token novo do GitHub').fill(github.dados.token);
+      await folha.getByRole('button', { name: 'Salvar token' }).click();
+      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
+      assert.equal((await lerDoArmazem(a, 'conexao')).chave, conexao.chave, 'a chave fica');
+    });
+
+    await passo('"Pedir aceite" abre o WhatsApp de quem falta, com o endereço da proposta e sem o convite', async () => {
+      const { mesB, bruno } = proposta;
+      await a.goto(`${base}#/proposta/${mesB}`);
+      const pedir = a.getByRole('link', { name: 'Pedir aceite a Bruno' });
+      await pedir.waitFor();
+      const documento = await lerDoArmazem(a, 'documento');
+      const href = await pedir.getAttribute('href');
+      assert.equal(href, linkDoWhatsApp(documento.pessoas[bruno].telefone, mensagemDoAceiteDoMes(documento, mesB, bruno, base)));
+      assert.equal(await pedir.getAttribute('target'), '_blank', 'o WhatsApp abre fora do app');
+      const texto = new URL(href).searchParams.get('text');
+      assert.ok(texto.endsWith(`: ${base}#/proposta/${mesB}`), 'a mensagem leva à proposta');
+      assert.equal(texto.includes('#convite='), false, 'a mensagem nunca leva o convite');
+      assert.equal(href.includes(conexao.chave), false, 'nem a chave da escala');
+      // Carla não tem WhatsApp: a tela diz isso no lugar do botão.
+      await a.getByText('Carla não tem WhatsApp cadastrado.').waitFor();
+      assert.equal(await a.getByRole('link', { name: 'Pedir aceite a Carla' }).count(), 0);
+      await capturar(a, '11c-proposta-pedir-aceite');
+    });
+
+    const { contexto: contextoB, pagina: b } = await abrirAparelho(navegador, base, problemas, { nome: 'B', tema: 'dark' });
+    await passo('o convite leva a escala ao aparelho B, e sai da barra de endereço', async () => {
+      await b.goto(linkDoConvite(conexao));
+      await b.getByRole('heading', { name: 'Entrar na escala' }).waitFor();
+      assert.equal(new URL(b.url()).hash, '#/entrar', 'o convite não fica na URL');
+      await capturar(b, '12-entrar');
+      await b.getByRole('button', { name: 'Entrar na escala' }).click();
+      await b.locator('.agora-nome').waitFor();
+      const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+      assert.deepEqual(docB.dias, docA.dias);
+      assert.deepEqual(docB.propostas, docA.propostas, 'as propostas chegam com a escala');
+    });
+
+    await passo('B abre a proposta, escolhe quem usa o aparelho ali mesmo, vê os dias de Bruno e aceita', async () => {
+      const { mesB, bruno, carla } = proposta;
+      await b.goto(`${base}#/proposta/${mesB}`);
+      await b.getByLabel('Quem usa este aparelho').selectOption({ label: 'Bruno Reis' });
+      const aceitar = b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` });
+      await aceitar.waitFor();
+      await esperarAte(() => b.evaluate(() => document.activeElement?.id === 'proposta-aceitar'), 'o foco foi para "Aceitar" depois de escolher quem usa o aparelho');
+      // Os dias que a tela mostra como de Bruno são os dele na proposta.
+      const documento = await lerDoArmazem(b, 'documento');
+      const dias = Object.keys(documento.propostas[mesB].dias).filter((dia) => documento.propostas[mesB].dias[dia] === bruno).sort();
+      assert.ok(dias.length > 0, 'o modelo dá dias a Bruno no mês');
+      assert.deepEqual(await b.locator('#proposta-meus-dias li > span:first-child').allInnerTexts(),
+        agruparDias(dias).map((bloco) => maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))));
+      // Uma região viva só, sem outra dentro, e fora da grade: vazia, ela não afasta o botão da lista.
+      assert.deepEqual(await regioesDaProposta(b), UMA_REGIAO_VIVA, 'a tela da proposta tem uma região viva só');
+      assert.equal(await vaoEntre(b, '#proposta-meus-dias', '#proposta-aceitar'), 12, 'sem aviso, da lista ao botão há só a folga da seção');
+      await capturar(b, '13a-proposta-aceitar');
+
+      await aceitar.click();
+      await b.getByText(`Você aceitou a escala de ${nomeDoMes(mesB)}.`).waitFor();
+      await seloDe(b, 'Bruno Reis', 'Aceitou').waitFor();
+      const depois = await lerDoArmazem(b, 'documento');
+      assert.deepEqual(depois.aceites[`${mesB}/${bruno}`].dias, dias, 'o aceite leva os dias que a tela mostrou');
+      assert.deepEqual(situacaoDaProposta(depois, mesB, await agoraDe(b)).faltam, [carla]);
+      assert.deepEqual(depois.dias, documento.dias, 'falta Carla: a escala aceita não muda');
+      await capturar(b, '13b-proposta-aceita');
+      await b.goto(`${base}#/mes/${mesB}`);
+      await b.getByText(`Falta Carla aceitar a escala de ${nomeDoMes(mesB)}.`).waitFor();
+
+      // B passa o aparelho a Carla, que abre a proposta e ainda não aceita: a tela dela fica com os dias de agora.
+      await usarComo(b, 'Carla Dias');
+      await b.goto(`${base}#/proposta/${mesB}`);
+      await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).waitFor();
+      proposta.diasQueCarlaViu = await b.locator('#proposta-meus-dias li > span:first-child').allInnerTexts();
+    });
+
+    await passo('editar um dia da proposta zera só o aceite de quem teve o dia mudado; quem aceita com a tela de antes ouve que a proposta mudou', async () => {
+      const { mesB, ana, bruno, carla } = proposta;
+      await a.goto(`${base}#/proposta/${mesB}`);
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return Boolean((await lerDoArmazem(a, 'documento')).aceites[`${mesB}/${bruno}`]);
+      }, 'o aceite de Bruno chegou ao aparelho A', 20_000);
+      await seloDe(a, 'Bruno Reis', 'Aceitou').waitFor();
+      const antes = await lerDoArmazem(a, 'documento');
+      const diaDeBruno = Object.keys(antes.propostas[mesB].dias).sort().find((dia) => antes.propostas[mesB].dias[dia] === bruno);
+      await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(diaDeBruno)}"]`).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByText('Na proposta: Bruno Reis. Na escala aceita: ninguém.').waitFor();
+      await capturar(a, '13c-folha-da-proposta');
+      await folha.getByRole('button', { name: /Carla Dias/ }).click();
+      await folha.waitFor({ state: 'detached' });
+      await esperarAte(async () => (await lerDoArmazem(a, 'documento')).propostas[mesB].dias[diaDeBruno] === carla, 'o dia passou para Carla na proposta');
+      const depois = await lerDoArmazem(a, 'documento');
+      const situacao = situacaoDaProposta(depois, mesB, await agoraDe(a));
+      assert.deepEqual(situacao.faltam, [bruno, carla], 'Bruno teve um dia mudado e volta a faltar');
+      assert.deepEqual(situacao.aceitaram, [ana], 'Ana não teve dia mudado e continua tendo aceitado');
+      assert.deepEqual(depois.aceites[`${mesB}/${ana}`], antes.aceites[`${mesB}/${ana}`], 'o aceite de Ana é o mesmo registro: a edição não o regravou');
+      assert.deepEqual(depois.dias, antes.dias, 'editar a proposta não muda a escala aceita');
+      await seloDe(a, 'Bruno Reis', 'Falta aceitar').waitFor();
+      await capturar(a, '13d-proposta-editada');
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'a edição subiu', 15_000);
+
+      // Carla aceita com a tela de antes da edição (B não sincronizou): os dias que ela viu não são mais os dela, e nada é gravado.
+      const diasDeCarla = Object.keys(depois.propostas[mesB].dias).filter((dia) => depois.propostas[mesB].dias[dia] === carla).sort();
+      const blocosDeCarla = agruparDias(diasDeCarla).map((bloco) => maiuscula(intervaloDeDias(bloco.inicio, bloco.fim)));
+      assert.notDeepEqual(proposta.diasQueCarlaViu, blocosDeCarla, 'a tela de B ainda mostra os dias de Carla de antes da edição');
+      await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).click();
+      const regiao = b.locator('#proposta-avisos');
+      await regiao.locator('.faixa-alerta').getByText('A proposta mudou desde que você abriu. Confira os seus dias de novo.').waitFor();
+      assert.equal((await lerDoArmazem(b, 'documento')).aceites[`${mesB}/${carla}`], undefined, 'o aceite recusado não fica guardado');
+      // A tela pede uma sincronia e se redesenha com os dias novos de Carla; o aviso continua.
+      await esperarAte(async () => JSON.stringify(await b.locator('#proposta-meus-dias li > span:first-child').allInnerTexts()) === JSON.stringify(blocosDeCarla),
+        'a tela de B mostra os dias novos de Carla', 15_000);
+      await regiao.getByText('A proposta mudou desde que você abriu.').waitFor();
+      assert.deepEqual(await regioesDaProposta(b), UMA_REGIAO_VIVA, 'com o aviso na tela, ainda é uma região viva só');
+      await capturar(b, '13d2-proposta-mudou');
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return (await lerDoArmazem(a, 'documento')).aceites[`${mesB}/${carla}`] === undefined && (await lerDoArmazem(a, 'sincronia')).pendente === false;
+      }, 'nem o GitHub recebeu o aceite recusado');
+    });
+
+    await passo('Carla aceita com os dias novos e, trocando quem usa o aparelho, Bruno aceita de novo: as escalas dos dois meses passam a valer', async () => {
+      const { mesA, mesB, bruno, carla } = proposta;
+      await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).click();
+      await b.getByText(`Você aceitou a escala de ${nomeDoMes(mesB)}.`).waitFor();
+      await seloDe(b, 'Carla Dias', 'Aceitou').waitFor();
+      assert.deepEqual(situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesB, await agoraDe(b)).faltam, [bruno], 'falta só Bruno, que teve o dia mudado');
+
+      await usarComo(b, 'Bruno Reis');
+      await b.goto(`${base}#/proposta/${mesB}`);
+      await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).click();
+      await b.getByText(`A escala de ${nomeDoMes(mesB)} passou a valer.`).waitFor();
+      await b.getByText(`A escala de ${nomeDoMes(mesB)} já vale: todos aceitaram a proposta.`).waitFor();
+      await capturar(b, '13e-proposta-efetiva');
+
+      // O mês de agora: cada um que ainda falta aceita com o aparelho na mão (no fim do mês, alguém pode não ter dia).
+      for (const [id, rotulo] of [[bruno, 'Bruno Reis'], [carla, 'Carla Dias']]) {
+        if (!situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesA, await agoraDe(b)).faltam.includes(id)) continue;
+        await usarComo(b, rotulo);
+        await b.goto(`${base}#/proposta/${mesA}`);
+        await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesA)}` }).click();
+        await esperarAte(async () => Boolean((await lerDoArmazem(b, 'documento')).aceites[`${mesA}/${id}`]), `o aceite de ${rotulo} ficou guardado`);
+      }
+
+      const documento = await lerDoArmazem(b, 'documento');
+      const agora = await agoraDe(b);
+      const { horaPassagem } = ajustesDe(documento);
+      for (const mes of [mesA, mesB]) {
+        assert.equal(documento.propostas[mes].estado, 'efetiva', `a proposta de ${mes} vale`);
+        for (const dia of diasDoMes(mes).filter((chave) => !diaEncerrado(chave, agora, horaPassagem))) {
+          assert.equal(documento.dias[dia]?.p ?? null, documento.propostas[mes].dias[dia], `${dia}: a escala aceita é a da proposta`);
+        }
+      }
+
+      // Os passos das ausências escolhem quem usa cada aparelho no próprio formulário: os dois voltam a "ninguém".
+      await usarComo(b, 'Ninguém em especial');
+      await usarComo(a, 'Ninguém em especial');
+      await esperarAte(async () => {
+        await sincronizar(a);
+        // Pelo conteúdo, e não pelo texto: a efetivação acrescenta os dias no fim, e a mesclagem os põe em ordem.
+        return canonico((await lerDoArmazem(a, 'documento')).dias) === canonico((await lerDoArmazem(b, 'documento')).dias);
+      }, 'a escala aceita chegou ao aparelho A', 20_000);
+      await a.goto(`${base}#/mes`);
+      await a.locator('.calendario').waitFor();
+      assert.equal(await a.getByText('ainda não tem escala aceita').count(), 0, 'o mês tem escala aceita');
+      assert.equal(await a.getByText(/^Falta .* aceitar/).count(), 0, 'e ninguém falta aceitar');
+      await capturar(a, '13f-mes-aceito');
     });
 
     await passo('a tela Agora mostra quem o domínio diz que está de sobreaviso, com o WhatsApp', async () => {
@@ -274,76 +610,18 @@ async function principal() {
       await a.locator('.calendario-dia:not([data-fora])').nth(primeiro + 1).click();
       await esperarAte(async () => (await dias.nth(primeiro).getAttribute('aria-label')).endsWith(antesB)
         && (await dias.nth(primeiro + 1).getAttribute('aria-label')).endsWith(antesA), 'os dois dias trocaram');
-    });
-
-    let conexao;
-    await passo('ligar ao GitHub: no arquivo do repositório só há cifra', async () => {
-      await a.goto(`${base}#/conectar`);
-      await a.getByLabel('Dono do repositório').fill(github.dados.dono);
-      await a.getByLabel('Repositório', { exact: true }).fill(github.dados.repo);
-      await a.getByLabel('Token do GitHub').fill(github.dados.token);
-      await capturar(a, '09-conectar');
-      await a.getByRole('button', { name: 'Ligar ao GitHub' }).click();
-      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
-      await capturar(a, '10-convite');
-      conexao = await lerDoArmazem(a, 'conexao');
-      const bruto = github.arquivos.get('escala.json').conteudo;
-      // Nomes completos, com espaço: a cifra vai em base64, que não tem espaço, então
-      // só um vazamento os produz. "Ana" sozinho aparecia na cifra por acaso, em
-      // algumas rodadas, e o passo falhava sem defeito nenhum.
-      for (const segredo of ['Ana Lima', 'Bruno Reis', '5511999990001', '2026-']) assert.equal(bruto.includes(segredo), false, `"${segredo}" às claras no GitHub`);
-      const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
-      assert.equal(Object.keys(remoto.pessoas).length, 3);
-    });
-
-    await passo('o aparelho Android oferece o link do widget com o convite', async () => {
-      await a.goto(`${base}#/ajustes`);
-      const href = await a.getByRole('link', { name: 'Configurar o widget' }).getAttribute('href');
-      assert.match(href, /^intent:\/\/convite\/[A-Za-z0-9_-]+#Intent;scheme=sobreavisado;package=br\.com\.angelo\.sobreavisado;end$/);
-      await capturar(a, '11-ajustes');
-    });
-
-    await passo('"Trocar o token" confere o token novo, mantém a chave e leva ao convite', async () => {
-      await a.goto(`${base}#/ajustes`);
-      await a.getByRole('button', { name: 'Trocar o token' }).click();
-      const folha = a.locator('dialog.folha');
-      await folha.getByLabel('Token novo do GitHub').fill('github_pat_ERRADO0123456789abcdefghij');
-      await folha.getByRole('button', { name: 'Salvar token' }).click();
-      await folha.getByText('O GitHub recusou o token').waitFor();
-      await capturar(a, '11b-trocar-token');
-      await folha.getByLabel('Token novo do GitHub').fill(github.dados.token);
-      await folha.getByRole('button', { name: 'Salvar token' }).click();
-      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
-      assert.equal((await lerDoArmazem(a, 'conexao')).chave, conexao.chave, 'a chave fica');
-    });
-
-    const { contexto: contextoB, pagina: b } = await abrirAparelho(navegador, base, problemas, { nome: 'B', tema: 'dark' });
-    await passo('o convite leva a escala ao aparelho B, e sai da barra de endereço', async () => {
-      await b.goto(linkDoConvite(conexao));
-      await b.getByRole('heading', { name: 'Entrar na escala' }).waitFor();
-      assert.equal(new URL(b.url()).hash, '#/entrar', 'o convite não fica na URL');
-      await capturar(b, '12-entrar');
-      await b.getByRole('button', { name: 'Entrar na escala' }).click();
-      await b.locator('.agora-nome').waitFor();
-      const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
-      assert.deepEqual(docB.dias, docA.dias);
+      // B recebe as duas edições antes dos passos dele: chegando no meio deles, mudariam os dias de Bruno.
+      await esperarAte(async () => {
+        await sincronizar(a);
+        await sincronizar(b);
+        const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
+        return canonico(docA.dias) === canonico(docB.dias) && (await lerDoArmazem(a, 'sincronia')).pendente === false;
+      }, 'os dois aparelhos com a mesma escala', 20_000);
     });
 
     // ---- ausências: no aparelho B quem usa é Bruno, e no A é Ana. Cada um escolhe no formulário, ali mesmo.
     const ferias = {};
-    const rotuloDoDia = (chave) => maiuscula(diaLongo(chave));
-    const sincronizar = (pagina) => pagina.evaluate(() => document.querySelector('[aria-label="Sincronizar agora"]')?.click());
     const ausenciasDe = async (pagina, pessoa) => Object.values((await lerDoArmazem(pagina, 'documento')).ausencias).filter((x) => x.pessoa === pessoa);
-    // O vão vertical, em px, entre o pé de um elemento e o topo de outro. A folga da grade do formulário é de 24.
-    const vaoEntre = async (pagina, acima, abaixo) => Math.round(await pagina.evaluate(([de, ate]) => (
-      document.querySelector(ate).getBoundingClientRect().top - document.querySelector(de).getBoundingClientRect().bottom
-    ), [acima, abaixo]));
-    // As regiões vivas do formulário aberto, e se alguma está dentro de outra: região dentro de região é lida duas vezes.
-    const regioesVivas = (pagina) => pagina.evaluate(() => [...document.querySelectorAll('form [aria-live], form [role="alert"], form [role="status"]')].map((regiao) => ({
-      viva: regiao.getAttribute('aria-live') ?? regiao.getAttribute('role'),
-      dentroDeOutra: regiao.parentElement.closest('[aria-live], [role="alert"], [role="status"]') !== null,
-    })));
-    const UMA_REGIAO_VIVA = [{ viva: 'polite', dentroDeOutra: false }];
 
     await passo('ausências, aparelho B: escolhe quem o usa no formulário, vê o erro de cada campo e marca férias', async () => {
       await b.goto(`${base}#/pessoas`);
@@ -556,6 +834,9 @@ async function principal() {
         ['pessoas/constructor', 'Pessoa não encontrada'], ['pessoas/__proto__', 'Pessoa não encontrada'],
         ['ausencias/constructor', 'Ausência não encontrada', 'Esta ausência não foi encontrada'],
         ['ausencias/__proto__', 'Ausência não encontrada', 'Esta ausência não foi encontrada'],
+        ['proposta/constructor', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
+        ['proposta/__proto__', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
+        ['proposta/2027-13', 'Proposta não encontrada', 'Esta proposta não foi encontrada'],
       ]) {
         await a.goto(`${base}#/${rota}`);
         await a.getByRole('heading', { level: 1, name: titulo }).waitFor();
@@ -570,7 +851,7 @@ async function principal() {
 
     await passo('um endereço mal codificado abre "Página não encontrada", sem exceção', async () => {
       const antes = problemas.length;
-      for (const rota of ['pessoas/%E0%A4%A', 'ausencias/%E0%A4%A']) {
+      for (const rota of ['pessoas/%E0%A4%A', 'ausencias/%E0%A4%A', 'proposta/%E0%A4%A']) {
         await a.goto(`${base}#/${rota}`);
         await a.getByText('Esta página não existe no app').waitFor({ timeout: 5000 });
       }
@@ -623,6 +904,71 @@ async function principal() {
       await a.reload();
       await a.locator('.agora-nome').waitFor();
       await contextoA.setOffline(false);
+    });
+
+    await passo('o modelo diz quem fica no lugar de quem está de férias; a folha da proposta desabilita quem está ausente; refazer mostra o choque', async () => {
+      const { ana, bruno } = proposta;
+      // O mês depois do seguinte: sem escala aceita, e as férias de Ana numa semana inteira dele (ela tem dia em toda semana).
+      const mesC = mesSeguinte(proposta.mesB);
+      const [inicio, fim] = [`${mesC}-08`, `${mesC}-14`];
+      assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'o aparelho A ficou com Ana no passo das ausências');
+      await a.goto(`${base}#/ausencias/nova`);
+      await a.getByLabel('Férias').check();
+      await a.getByLabel('Início').fill(inicio);
+      await a.getByLabel('Fim', { exact: true }).fill(fim);
+      await a.getByRole('button', { name: 'Salvar ausência' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+
+      // A prévia diz quem cede e quem fica, numa frase por par, com os dias juntos.
+      const documento = await lerDoArmazem(a, 'documento');
+      const { substituicoes } = propostaDoModelo(documento, documento.modelo, ordemDoRodizio(documento), mesC);
+      const cedidos = substituicoes.map((troca) => troca.dia);
+      assert.ok(cedidos.length > 0 && substituicoes.every((troca) => troca.de === ana && troca.para === bruno), 'Ana cede os dias dela a Bruno, o próximo da ordem');
+      await a.goto(`${base}#/modelo/${mesC}`);
+      await a.locator('.previa .faixa').getByText(`Ana está de férias: Bruno fica com ${listarDias(cedidos)}.`).waitFor();
+      await capturar(a, '15a-modelo-com-ferias');
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesC)}` }).click();
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesC).toLocaleLowerCase('pt-BR')}` }).waitFor();
+
+      // Num dia das férias, Ana aparece desabilitada, com o motivo.
+      await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(inicio)}"]`).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByText(`Ana Lima está de férias em ${diaCurto(inicio)}.`).waitFor();
+      assert.equal(await folha.getByRole('button', { name: /Ana Lima/ }).isDisabled(), true, 'quem está ausente não pode ser escolhido');
+      assert.equal(await folha.getByRole('button', { name: /Bruno Reis/ }).isDisabled(), false);
+      await capturar(a, '15b-folha-com-ausente');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // A escala aceita do mês muda por fora da proposta (a folha do dia do mês ainda grava direto): ela fica para trás.
+      const dia = `${mesC}-20`;
+      const naProposta = (await lerDoArmazem(a, 'documento')).propostas[mesC].dias[dia];
+      const outra = ['Bruno Reis', 'Carla Dias', 'Ana Lima'].find((nome) => idDe(documento, nome) !== naProposta);
+      await a.goto(`${base}#/mes/${mesC}`);
+      await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(dia)}"]`).click();
+      await a.locator('dialog.folha').getByRole('button', { name: new RegExp(outra) }).click();
+      await esperarAte(async () => (await lerDoArmazem(a, 'documento')).dias[dia]?.p === idDe(documento, outra), 'o dia mudou na escala aceita');
+      await a.goto(`${base}#/proposta/${mesC}`);
+      await a.getByText(`A escala de ${nomeDoMes(mesC)} mudou depois desta proposta.`).waitFor();
+      assert.equal(await a.locator('button.calendario-dia').count(), 0, 'a proposta desatualizada não se edita');
+      // Em destaque só o dia que muda de pessoa: os dias vazios na escala aceita que a proposta preenche não tiram o dia de ninguém.
+      assert.deepEqual(await a.locator('.calendario-dia[data-muda] .sr-only').allInnerTexts(),
+        [`${rotuloDoDia(dia)}: ${naProposta === null ? 'ninguém' : documento.pessoas[naProposta].nome}. Na escala aceita: ${outra}`]);
+      await capturar(a, '15c-proposta-desatualizada');
+
+      await a.getByRole('button', { name: 'Refazer a proposta' }).click();
+      const regiao = a.locator('#proposta-avisos');
+      await regiao.getByText('Proposta refeita com a escala aceita de agora.').waitFor();
+      const primeiro = (nome) => nome.split(' ')[0];
+      const nomeNaProposta = naProposta === null ? null : documento.pessoas[naProposta].nome;
+      const tinha = nomeNaProposta ? `a proposta tinha ${primeiro(nomeNaProposta)}` : 'a proposta não tinha ninguém';
+      await regiao.getByText(`${maiuscula(diaCurto(dia))} fica com ${primeiro(outra)}, como na escala aceita (${tinha}).`).waitFor();
+      assert.deepEqual(await regioesDaProposta(a), UMA_REGIAO_VIVA, 'com o resultado na tela, ainda é uma região viva só');
+      await capturar(a, '15d-proposta-refeita');
+      const refeita = await lerDoArmazem(a, 'documento');
+      assert.equal(refeita.propostas[mesC].dias[dia], idDe(documento, outra), 'o dia mudado nos dois lados fica com a escala aceita');
+      assert.equal(situacaoDaProposta(refeita, mesC, await agoraDe(a)).desatualizada, false, 'refeita, a proposta volta a estar em dia');
+      assert.equal(await a.locator('.calendario-dia[data-muda]').count(), 0, 'refeita, nenhum dia muda de pessoa');
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP', async () => {

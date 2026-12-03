@@ -29,9 +29,9 @@
  *
  * Domínio puro: nada aqui lê relógio nem rede.
  */
-import { ehMes, somarDias } from './datas.js';
+import { ehMes } from './datas.js';
 import { pedidoGravado } from './pedidos.js';
-import { intervaloDeDias, primeiroNome, tituloDoMes } from './textos.js';
+import { listarDias, primeiroNome, tituloDoMes } from './textos.js';
 
 /**
  * O endereço do app sem nada depois do "#" (o convite é uma senha) e sem os
@@ -50,31 +50,6 @@ function enderecoDoApp(app) {
 function nomeParaEscrever(documento, id) {
   if (typeof id !== 'string' || !Object.hasOwn(documento.pessoas, id)) return null;
   return primeiroNome(documento.pessoas[id].nome) || null;
-}
-
-/** Os dias, em ordem, repartidos em sequências de dias seguidos. */
-function sequencias(dias) {
-  const grupos = [];
-  for (const dia of dias) {
-    const atual = grupos.at(-1);
-    if (atual && somarDias(atual.at(-1), 1) === dia) atual.push(dia);
-    else grupos.push([dia]);
-  }
-  return grupos;
-}
-
-/**
- * Os dias numa frase. Os seguidos viram um intervalo ("sex, 4 a dom, 6 de dez");
- * o que não é seguido entra à parte: "sex, 4 de dez e dom, 6 de dez". A partir
- * de três, o ponto e vírgula separa, porque cada dia já tem uma vírgula:
- * "sex, 4 de dez; dom, 6 de dez e ter, 8 de dez".
- * @param {string[]} dias em ordem
- * @returns {string}
- */
-function listarDias(dias) {
-  const partes = sequencias(dias).map((grupo) => intervaloDeDias(grupo[0], grupo.at(-1)));
-  if (partes.length === 1) return partes[0];
-  return `${partes.slice(0, -1).join('; ')} e ${partes.at(-1)}`;
 }
 
 /** O singular para um dia só, o plural para vários. */

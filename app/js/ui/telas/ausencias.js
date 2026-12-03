@@ -43,10 +43,10 @@ import { diasEntre, ehChave } from '../../dominio/datas.js';
 import { LIMITE_DA_AUSENCIA, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { intervaloDeDias, maiuscula, primeiroNome, tipoDeAusencia } from '../../dominio/textos.js';
 import { novoId } from '../../estado.js';
-import { ausenciasDoRevezamento, avisoDeConflito, hojeDePlantao, pessoaDe, pessoaDoAparelho } from '../ausencia.js';
+import { ausenciasDoRevezamento, avisoDeConflito, hojeDePlantao, pessoaDe } from '../ausencia.js';
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, icone, preencher } from '../dom.js';
-import { avatar } from '../pessoa.js';
+import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
 const VOLTAR = { href: '#/ausencias', rotulo: 'Ausências' };
@@ -126,30 +126,13 @@ export function telaAusencias(ctx) {
 }
 
 /**
- * O seletor de "quem usa este aparelho", no lugar do formulário enquanto o
- * aparelho não sabe quem é a pessoa (o mesmo campo de Ajustes). Escolher
- * redesenha a tela, e o formulário aparece.
- *
- * O redesenho tira o seletor do ar, e com ele o foco: sem um passo a mais ele
- * cairia no <body>. Vai para o primeiro campo do formulário, ou para o título
+ * O seletor de "quem usa este aparelho" (ui/pessoa.js), no lugar do
+ * formulário enquanto o aparelho não sabe quem é a pessoa. Escolher redesenha
+ * a tela, e o foco vai para o primeiro campo do formulário, ou para o título
  * quando a tela que aparece é só de leitura (a ausência é de outra pessoa).
  */
-function seletorDeQuemUsa(ctx, explicacao) {
-  const { estado } = ctx;
-  const escolha = h('select', {
-    name: 'eu',
-    onchange: async () => {
-      if (!escolha.value) return;
-      await estado.definirEu(escolha.value);
-      (document.getElementById('ausencia-inicio') ?? document.querySelector('h1'))?.focus();
-      avisar(`Este aparelho é de ${nomeDe(estado.documento, escolha.value)} agora. Para mudar, abra Ajustes.`);
-    },
-  },
-  h('option', { value: '' }, 'Escolha uma pessoa'),
-  pessoasAtivas(estado.documento).map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
-  return h('div', { class: 'formulario' },
-    h('p', { class: 'corpo-texto' }, explicacao),
-    campo({ id: 'ausencia-eu', rotulo: 'Quem usa este aparelho', controle: escolha, ajuda: 'Só neste aparelho. Dá para mudar depois em Ajustes.' }));
+function seletorDaAusencia(ctx, explicacao) {
+  return seletorDeQuemUsa(ctx, { id: 'ausencia-eu', explicacao, foco: () => document.getElementById('ausencia-inicio') });
 }
 
 /** A faixa de aviso (não de bloqueio) de quem mais está ausente nas datas escolhidas. */
@@ -293,7 +276,7 @@ function leituraDaAusencia(ctx, registro, eu) {
   // `eu` só existe para quem está no revezamento: a ausência da própria pessoa chega aqui só depois de terminar.
   else if (eu?.id === registro.pessoa) nota = h('p', { class: 'apoio-texto' }, 'Esta ausência já terminou. Não dá mais para mudá-la nem cancelá-la.');
   else if (eu) nota = h('p', { class: 'apoio-texto' }, `Só ${primeiroNome(nome)} muda ou cancela esta ausência.`);
-  else nota = seletorDeQuemUsa(ctx, 'Se esta ausência é sua, diga quem usa este aparelho para mudá-la ou cancelá-la.');
+  else nota = seletorDaAusencia(ctx, 'Se esta ausência é sua, diga quem usa este aparelho para mudá-la ou cancelá-la.');
   return {
     titulo,
     formulario: ativa && !eu,
@@ -355,7 +338,7 @@ export function telaAusencia(ctx, id) {
         titulo,
         formulario: true,
         conteudo: [cabecalho({ titulo, voltar: VOLTAR }),
-          seletorDeQuemUsa(ctx, 'Só a própria pessoa marca as suas ausências. Diga quem usa este aparelho; dá para mudar depois em Ajustes.')],
+          seletorDaAusencia(ctx, 'Só a própria pessoa marca as suas ausências. Diga quem usa este aparelho; dá para mudar depois em Ajustes.')],
       };
     }
     return formularioDaAusencia(ctx, { id: undefined, registro: null, eu });

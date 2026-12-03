@@ -38,6 +38,7 @@ import { rotaDoMes, telaMes } from './ui/telas/mes.js';
 import { telaModelo } from './ui/telas/modelo.js';
 import { telaPassar } from './ui/telas/passar.js';
 import { telaPessoa, telaPessoas } from './ui/telas/pessoas.js';
+import { telaProposta } from './ui/telas/proposta.js';
 
 /** Os quatro destinos da navegação. `raiz` é o primeiro segmento da rota. */
 const DESTINOS = [
@@ -48,7 +49,7 @@ const DESTINOS = [
 ];
 
 /** Telas que pertencem a um destino sem começar com o nome dele. */
-const DESTINO_DE = { modelo: 'mes', passar: 'mes', ausencias: 'pessoas', conectar: 'ajustes', convite: 'ajustes', entrar: '' };
+const DESTINO_DE = { modelo: 'mes', passar: 'mes', proposta: 'mes', ausencias: 'pessoas', conectar: 'ajustes', convite: 'ajustes', entrar: '' };
 
 /** As rotas. ":x" captura o segmento. A ordem importa: "pessoas/nova" antes de "pessoas/:id", e "ausencias/nova" antes de "ausencias/:id". */
 const ROTAS = [
@@ -56,6 +57,8 @@ const ROTAS = [
   ['mes', (ctx) => telaMes(ctx)],
   ['mes/:mes', (ctx, mes) => telaMes(ctx, mes)],
   ['modelo', (ctx) => telaModelo(ctx)],
+  ['modelo/:mes', (ctx, mes) => telaModelo(ctx, mes)],
+  ['proposta/:mes', (ctx, mes) => telaProposta(ctx, mes)],
   ['passar', (ctx) => telaPassar(ctx)],
   ['pessoas', (ctx) => telaPessoas(ctx)],
   ['pessoas/nova', (ctx) => telaPessoa(ctx)],
