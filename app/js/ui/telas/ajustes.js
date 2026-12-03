@@ -9,10 +9,10 @@
 import { salvarAjustes } from '../../dominio/edicao.js';
 import { ajustesDe, pessoasAtivas } from '../../dominio/escala.js';
 import { ehHora } from '../../dominio/datas.js';
-import { linkParaWidget } from '../../dominio/convite.js';
+import { linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import { quandoSincronizou } from '../../dominio/textos.js';
 import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } from '../atualizacao.js';
-import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
+import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { TEMAS, escolherTema, temaEscolhido } from '../preferencias.js';
 
@@ -136,6 +136,42 @@ function grupoDaSincronia(ctx) {
     },
   });
 
+  const trocarToken = botao({
+    rotulo: 'Trocar o token', icone: 'chave',
+    aoClicar: () => abrirFolha({
+      titulo: 'Trocar o token',
+      conteudo: (fechar) => {
+        const token = h('input', { type: 'password', name: 'token', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+        const resultado = h('div', { 'aria-live': 'polite' });
+        const salvar = botao({ rotulo: 'Salvar token', peso: 'primario', tipo: 'submit' });
+        const formulario = h('form', { class: 'formulario', novalidate: true },
+          h('p', { class: 'corpo-texto' }, 'Use quando o token do GitHub venceu ou foi revogado. A chave e a escala continuam as mesmas; os colegas precisam do convite novo, que leva o token novo.'),
+          campo({ id: 'novo-token', rotulo: 'Token novo do GitHub', controle: token, ajuda: 'Refinado, só para o repositório da escala, com leitura e escrita em Contents.' }),
+          resultado,
+          h('div', { class: 'acoes' }, salvar));
+        formulario.addEventListener('submit', async (evento) => {
+          evento.preventDefault();
+          const valor = token.value.trim();
+          const { token: erro } = validarConexao({ ...estado.conexao, token: valor });
+          if (mostrarErros(formulario, erro ? { token: erro } : {})) return;
+          salvar.disabled = true;
+          salvar.lastChild.textContent = 'Conferindo…';
+          try {
+            await estado.trocarToken(valor);
+            fechar();
+            avisar('Token trocado. Mande o convite novo aos colegas.');
+            ctx.navegar('#/convite');
+          } catch (falha) {
+            preencher(resultado, faixa(falha.message, 'perigo', { role: 'alert' }));
+            salvar.disabled = false;
+            salvar.lastChild.textContent = 'Salvar token';
+          }
+        });
+        return formulario;
+      },
+    }),
+  });
+
   return secao('Sincronia',
     h('dl', { class: 'ficha' },
       h('div', {}, h('dt', {}, 'Repositório'), h('dd', { class: 'dado-texto' }, `${conexao.dono}/${conexao.repo}`)),
@@ -146,6 +182,7 @@ function grupoDaSincronia(ctx) {
     h('div', { class: 'acoes' },
       sincronizar,
       botao({ rotulo: 'Convidar colegas', icone: 'compartilhar', href: '#/convite' }),
+      trocarToken,
       trocar,
       sair,
     ),

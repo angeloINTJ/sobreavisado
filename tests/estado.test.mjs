@@ -172,3 +172,23 @@ test('estado: sair apaga a conexão e a cópia local, e mantém o id do aparelho
   assert.equal(await armazem.ler('documento'), undefined);
   assert.equal((await armazem.ler('aparelho')).id, id);
 });
+
+test('estado: trocar o token mantém a chave e a escala, e confere o token antes', async () => {
+  const github = criarGitHubFalso();
+  const a = await aparelho(github);
+  await a.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
+  await a.conectar(conexaoDo(github), APP);
+  const chave = a.conexao.chave;
+
+  await assert.rejects(a.trocarToken('github_pat_ERRADO0123456789abcdefghij'), (erro) => erro.tipo === 'token');
+  assert.equal(a.conexao.token, github.dados.token, 'token recusado não é guardado');
+
+  // O GitHub falso só conhece um token; "trocar" pelo mesmo valor percorre o caminho inteiro.
+  github.falharProxima({ status: 401 });
+  await a.sincronizarAgora();
+  assert.equal(a.sincronia.erro.tipo, 'token');
+  await a.trocarToken(github.dados.token);
+  assert.equal(a.conexao.chave, chave, 'a chave fica');
+  assert.equal(a.sincronia.erro, null);
+  assert.equal(a.documento.pessoas.ana.nome, 'Ana');
+});

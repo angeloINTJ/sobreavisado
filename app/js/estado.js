@@ -245,6 +245,23 @@ export class Estado extends EventTarget {
     await this.adotar(conexao, { documento: this.documento, sha });
   }
 
+  /**
+   * Troca só o token (o anterior venceu ou foi revogado), mantendo a chave e a
+   * escala. Confere o token novo antes de guardá-lo. Os colegas precisam do
+   * convite novo, que leva o token novo.
+   * @param {string} token
+   */
+  async trocarToken(token) {
+    const conexao = { ...this.conexao, token };
+    await this.cliente(conexao).conferir();
+    await this.armazem.gravar('conexao', conexao);
+    this.conexao = conexao;
+    this.sincronia = { ...this.sincronia, erro: null };
+    await this.guardarSincronia();
+    this.avisar('conexao');
+    await this.sincronizarAgora();
+  }
+
   /** Desliga este aparelho da escala e apaga a cópia local. */
   async sair() {
     clearTimeout(this.temporizador);

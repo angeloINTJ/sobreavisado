@@ -273,6 +273,20 @@ async function principal() {
       await capturar(a, '11-ajustes');
     });
 
+    await passo('"Trocar o token" confere o token novo, mantém a chave e leva ao convite', async () => {
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Trocar o token' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByLabel('Token novo do GitHub').fill('github_pat_ERRADO0123456789abcdefghij');
+      await folha.getByRole('button', { name: 'Salvar token' }).click();
+      await folha.getByText('O GitHub recusou o token').waitFor();
+      await capturar(a, '11b-trocar-token');
+      await folha.getByLabel('Token novo do GitHub').fill(github.dados.token);
+      await folha.getByRole('button', { name: 'Salvar token' }).click();
+      await a.getByRole('heading', { name: 'Convidar colegas' }).waitFor();
+      assert.equal((await lerDoArmazem(a, 'conexao')).chave, conexao.chave, 'a chave fica');
+    });
+
     const { contexto: contextoB, pagina: b } = await abrirAparelho(navegador, base, problemas, { nome: 'B', tema: 'dark' });
     await passo('o convite leva a escala ao aparelho B, e sai da barra de endereço', async () => {
       await b.goto(linkDoConvite(conexao));
@@ -338,7 +352,8 @@ async function principal() {
       // leitura do arquivo da escala, que ainda não existe quando se liga ao
       // GitHub (o app trata como "escala nova"). O resto é defeito.
       const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
-        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto);
+        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
+        || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto);
       const reais = problemas.filter((texto) => !esperado(texto));
       assert.deepEqual(reais, []);
     });
