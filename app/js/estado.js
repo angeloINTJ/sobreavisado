@@ -1,5 +1,5 @@
 /**
- * estado.js — a escala deste aparelho: carregar, editar, guardar e
+ * estado.js — a escala deste aparelho: carregar, editar, decidir, guardar e
  * sincronizar. É a única ponte entre as telas e os dados.
  *
  * O QUE FICA GUARDADO (dados/armazem.js)
@@ -16,28 +16,73 @@
  * (a promessa de "salvo" só vale depois de gravado), marca a sincronia como
  * pendente e agenda uma rodada para logo depois, juntando toques seguidos.
  *
+ * DECIDIR
+ * -------
+ * A escala aceita (`dias`) só muda numa rodada que termina num PUT aceito
+ * pelo `sha`: o 409 do GitHub para um `sha` velho é o compare-and-swap
+ * (dados/sincronia.js). Uma decisão (aceitar ou recusar um pedido, aceitar ou
+ * descartar uma proposta, ficar com um dia, tirar do revezamento) é um passo
+ * dessa rodada. Depois de mesclar, e de novo em cada tentativa, ela efetiva o
+ * que já estava pronto, aplica a transformação ao documento recém-lido, com
+ * o carimbo tirado dele, e efetiva o que a transformação deixou pronto: o
+ * último aceite de uma proposta a faz valer na mesma rodada. Só depois do PUT
+ * aceito a decisão é guardada e as telas são avisadas. Recusada pela
+ * transformação, sem rede ou com o conflito esgotado, nada muda (nem o
+ * documento, nem o armazém, nem as telas), e o motivo diz por quê. Sem GitHub
+ * ligado não há com quem disputar: a decisão vale no próprio aparelho.
+ *
  * SINCRONIZAR
  * -----------
- * Uma rodada por vez. Uma edição feita enquanto a rodada está no ar não se
- * perde: o resultado da rodada é mesclado com a cópia do momento (a mesclagem
- * é idempotente, então mesclar o que já estava lá não muda nada), e uma nova
- * rodada é agendada para subir a edição.
+ * Uma rodada por vez, comum ou de uma decisão; a decisão espera a que estiver
+ * no ar. Toda rodada efetiva as propostas prontas depois de mesclar. Uma
+ * edição feita enquanto a rodada está no ar não se perde: o resultado da
+ * rodada é mesclado com a cópia do momento (a mesclagem é idempotente, então
+ * mesclar o que já estava lá não muda nada), e uma nova rodada é agendada
+ * para subir a edição.
  *
- * Erros não derrubam nada: a cópia local continua valendo e o erro fica em
- * `sincronia.erro` para a tela explicar.
+ * Erros não derrubam nada: a cópia local continua valendo, o erro de uma
+ * rodada comum fica em `sincronia.erro` para a tela explicar, e o de uma
+ * decisão volta como o motivo dela.
  */
 import { ErroDeCifra, cifrar, gerarChave } from './dados/cripto.js';
-import { API_DO_GITHUB, criarClienteGitHub } from './dados/github.js';
+import { API_DO_GITHUB, ErroDoGitHub, criarClienteGitHub } from './dados/github.js';
 import { sincronizar } from './dados/sincronia.js';
 import { deBase64Url, paraBase64Url } from './dominio/base64.js';
 import { proximoCarimbo } from './dominio/edicao.js';
-import { documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
+import { ErroDeFormato, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
 import { mesclar } from './dominio/mesclagem.js';
+import { efetivarPropostas } from './dominio/propostas.js';
 
 /** Quanto esperar depois de uma edição antes de sincronizar: junta toques seguidos. */
 export const ESPERA_DEPOIS_DE_EDITAR = 1500;
 
 const SINCRONIA_INICIAL = Object.freeze({ sha: null, pendente: false, ultimaEm: null, erro: null });
+
+/** A transformação de uma decisão recusou: a rodada para sem gravar, e o motivo volta a quem decidiu. */
+class Recusa extends Error {
+  /** @param {string} motivo */
+  constructor(motivo) {
+    super(motivo);
+    this.name = 'Recusa';
+    this.motivo = motivo;
+  }
+}
+
+/**
+ * Por que uma decisão não foi feita, a partir do erro da rodada dela: o
+ * motivo da transformação, 'sem-rede', 'conflito' (o 409 em toda tentativa),
+ * o tipo de outro erro do GitHub, ou o nome de uma parada da sincronia
+ * (ErroDeCifra, ErroDeFormato). null para um erro que não é da rodada, um
+ * defeito, que sobe.
+ * @param {unknown} erro
+ * @returns {string|null}
+ */
+function motivoDaFalha(erro) {
+  if (erro instanceof Recusa) return erro.motivo;
+  if (erro instanceof ErroDoGitHub) return erro.tipo === 'rede' ? 'sem-rede' : erro.tipo;
+  if (erro instanceof ErroDeCifra || erro instanceof ErroDeFormato) return erro.name;
+  return null;
+}
 
 /** Um identificador aleatório curto, para o aparelho e para pessoas novas. */
 export function novoId() {
@@ -62,8 +107,10 @@ export class Estado extends EventTarget {
     this.conexao = null;
     this.sincronia = { ...SINCRONIA_INICIAL };
     this.aparelho = { id: '', eu: null };
-    /** A rodada de sincronia no ar, ou null. */
+    /** A espera da rodada no ar (comum ou de uma decisão), que nunca falha; null sem rodada. */
     this.rodada = null;
+    /** Uma rodada comum foi pedida com outra no ar: ela roda logo depois. */
+    this.outraRodada = false;
     this.temporizador = null;
   }
 
@@ -84,9 +131,45 @@ export class Estado extends EventTarget {
     this.dispatchEvent(new CustomEvent('mudou', { detail: motivo }));
   }
 
-  /** O carimbo da próxima gravação deste aparelho. */
+  /** O carimbo da próxima gravação deste aparelho sobre a cópia local. */
   carimbo() {
-    return proximoCarimbo(maiorCarimbo(this.documento), this.relogio().getTime(), this.aparelho.id);
+    return this.carimboPara(this.documento);
+  }
+
+  /**
+   * O carimbo de uma gravação sobre o documento dado: o relógio deste
+   * aparelho, mas nunca menor que o maior carimbo do documento mais um, com o
+   * id deste aparelho. Numa rodada, o documento é o recém-mesclado: o
+   * carimbo vence tudo o que a leitura trouxe.
+   * @param {object} documento
+   * @returns {{t: number, por: string}}
+   */
+  carimboPara(documento) {
+    return proximoCarimbo(maiorCarimbo(documento), this.relogio().getTime(), this.aparelho.id);
+  }
+
+  /** O documento com as propostas prontas efetivadas, com o carimbo tirado dele; o mesmo, se nada está pronto. */
+  efetivar(documento, agora) {
+    return efetivarPropostas(documento, agora, this.carimboPara(documento));
+  }
+
+  /**
+   * Uma decisão aplicada a um documento: efetiva o que já estava pronto (para
+   * a decisão não desfazer uma proposta que já valia), aplica a
+   * transformação e efetiva o que ela deixou pronto, cada passo com o
+   * carimbo tirado do documento que recebe.
+   * @param {object} documento
+   * @param {Function} transformar a de decidir
+   * @returns {object} o documento decidido
+   * @throws {Recusa} quando a transformação devolve um motivo
+   */
+  aplicarDecisao(documento, transformar) {
+    const agora = this.relogio();
+    const antes = this.efetivar(documento, agora);
+    const { documento: decidido, motivo } = transformar(antes, this.carimboPara(antes), agora);
+    // Sem motivo (null, ou ausente como em tirarDoRevezamento) é decisão feita.
+    if (motivo) throw new Recusa(motivo);
+    return this.efetivar(decidido, agora);
   }
 
   /** Diz se a escala está ligada a um repositório (há com quem sincronizar). */
@@ -113,6 +196,70 @@ export class Estado extends EventTarget {
       this.agendarSincronia(ESPERA_DEPOIS_DE_EDITAR);
     }
     this.avisar('edicao');
+  }
+
+  /**
+   * Uma decisão, gravada por compare-and-swap (veja DECIDIR no topo): espera
+   * a rodada no ar e faz uma rodada própria em que, a cada tentativa, a
+   * transformação é aplicada ao documento recém-mesclado, entre duas
+   * efetivações das propostas prontas. Só guarda e avisa as telas depois do
+   * PUT aceito. Sem GitHub ligado, aplica no aparelho e guarda.
+   *
+   * Com `feito` false nada mudou, e o motivo é: o da transformação;
+   * 'sem-rede'; 'conflito' (o 409 em toda tentativa); o tipo de outro erro do
+   * GitHub ('token', 'permissao', 'limite', 'nao-encontrado', 'inesperado'),
+   * como em `sincronia.erro`; ou 'ErroDeCifra' e 'ErroDeFormato', as paradas
+   * da sincronia. Outro erro é defeito, e sobe.
+   * @param {(documento: object, carimbo: {t: number, por: string}, agora: Date) => {documento: object, motivo?: string|null}} transformar
+   *   uma decisão do domínio; sem motivo (null ou ausente), a decisão vale
+   * @returns {Promise<{feito: boolean, motivo: string|null}>}
+   */
+  async decidir(transformar) {
+    while (this.rodada) await this.rodada;
+    // Daqui até pôr a decisão no ar não há espera: outra decisão que acorde
+    // junto encontra esta no ar e a espera, com ou sem GitHub ligado.
+    return this.noAr(this.ligada ? this.rodarDecisao(transformar) : this.decidirNoAparelho(transformar));
+  }
+
+  /** A decisão numa escala que não está ligada ao GitHub: vale no próprio aparelho. */
+  async decidirNoAparelho(transformar) {
+    let documento;
+    try {
+      documento = this.aplicarDecisao(this.documento, transformar);
+    } catch (erro) {
+      if (erro instanceof Recusa) return { feito: false, motivo: erro.motivo };
+      throw erro;
+    }
+    await this.armazem.gravar('documento', documento);
+    this.documento = documento;
+    this.avisar('edicao');
+    return { feito: true, motivo: null };
+  }
+
+  /** A rodada de uma decisão: só guarda e avisa depois do PUT aceito. */
+  async rodarDecisao(transformar) {
+    const enviado = this.documento;
+    const conexao = this.conexao;
+    let resultado;
+    try {
+      resultado = await sincronizar({
+        documento: enviado,
+        cliente: this.cliente(conexao),
+        chave: deBase64Url(conexao.chave),
+        aposMesclar: (mesclado) => this.aplicarDecisao(mesclado, transformar),
+      });
+    } catch (erro) {
+      const motivo = motivoDaFalha(erro);
+      if (motivo === null) throw erro;
+      return { feito: false, motivo };
+    }
+    // Se a conexão mudou no meio (outro convite, "Sair"), a decisão ficou na
+    // escala de antes, e a cópia local já é de outra: não há o que guardar.
+    if (this.conexao === conexao) {
+      await this.guardarRodada(enviado, resultado);
+      this.avisar('edicao');
+    }
+    return { feito: true, motivo: null };
   }
 
   /** Marca quem usa este aparelho (só neste aparelho; não vai para a escala). */
@@ -148,32 +295,61 @@ export class Estado extends EventTarget {
       this.outraRodada = true;
       return this.rodada;
     }
-    this.rodada = this.rodar().finally(() => {
+    return this.noAr(this.rodar());
+  }
+
+  /**
+   * Põe uma rodada no ar: uma por vez, e a comum pedida no meio dela roda
+   * logo depois. `this.rodada` é a espera de quem chega no meio
+   * (sincronizarAgora, decidir) e nunca falha; quem pôs a rodada no ar
+   * recebe o resultado dela.
+   * @template T
+   * @param {Promise<T>} trabalho
+   * @returns {Promise<T>}
+   */
+  noAr(trabalho) {
+    const fim = trabalho.finally(() => {
       this.rodada = null;
       if (this.outraRodada) {
         this.outraRodada = false;
         this.agendarSincronia(0);
       }
     });
-    return this.rodada;
+    this.rodada = fim.then(() => {}, () => {});
+    return fim;
   }
 
-  /** O trabalho de uma rodada. */
+  /**
+   * Guarda o resultado de uma rodada. Uma edição feita enquanto ela estava no
+   * ar entra por mesclagem e fica pendente, com outra rodada pedida.
+   * @param {object} enviado a cópia local que a rodada levou
+   * @param {{documento: object, sha: string}} resultado o de sincronizar
+   */
+  async guardarRodada(enviado, resultado) {
+    const editouNoMeio = this.documento !== enviado;
+    const documento = editouNoMeio ? mesclar(normalizarDocumento(this.documento), resultado.documento) : resultado.documento;
+    await this.armazem.gravar('documento', documento);
+    this.documento = documento;
+    this.sincronia = { sha: resultado.sha, pendente: editouNoMeio, ultimaEm: this.relogio().toISOString(), erro: null };
+    await this.guardarSincronia();
+    if (editouNoMeio) this.outraRodada = true;
+  }
+
+  /** O trabalho de uma rodada comum, que também efetiva as propostas prontas. */
   async rodar() {
     const enviado = this.documento;
     const conexao = this.conexao;
     this.avisar('sincronizando');
     try {
-      const resultado = await sincronizar({ documento: enviado, cliente: this.cliente(conexao), chave: deBase64Url(conexao.chave) });
+      const resultado = await sincronizar({
+        documento: enviado,
+        cliente: this.cliente(conexao),
+        chave: deBase64Url(conexao.chave),
+        aposMesclar: (mesclado) => this.efetivar(mesclado, this.relogio()),
+      });
       // Se a conexão mudou no meio (outro convite, "Sair"), o resultado é de outra escala.
       if (this.conexao !== conexao) return;
-      const editouNoMeio = this.documento !== enviado;
-      const documento = editouNoMeio ? mesclar(normalizarDocumento(this.documento), resultado.documento) : resultado.documento;
-      await this.armazem.gravar('documento', documento);
-      this.documento = documento;
-      this.sincronia = { sha: resultado.sha, pendente: editouNoMeio, ultimaEm: this.relogio().toISOString(), erro: null };
-      await this.guardarSincronia();
-      if (editouNoMeio) this.outraRodada = true;
+      await this.guardarRodada(enviado, resultado);
       this.avisar(resultado.recebido ? 'recebido' : 'sincronizado');
     } catch (erro) {
       if (this.conexao !== conexao) return;

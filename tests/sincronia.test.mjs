@@ -5,6 +5,9 @@
  * Os casos que mais importam são os de falha: com a chave errada, um formato
  * mais novo ou um arquivo ilegível, a sincronia PARA sem gravar nada, porque
  * gravar ali seria apagar a escala de todos com a cópia de um aparelho só.
+ *
+ * O `aposMesclar` (a efetivação das propostas e as decisões de estado.js) roda
+ * em cada tentativa, sobre a mescla recém-lida; se ele lança, nada é gravado.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -12,11 +15,16 @@ import { test } from 'node:test';
 import { cifrar, decifrar, ErroDeCifra, gerarChave } from '../app/js/dados/cripto.js';
 import { ErroDoGitHub, criarClienteGitHub } from '../app/js/dados/github.js';
 import { sincronizar } from '../app/js/dados/sincronia.js';
-import { ErroDeFormato, documentoVazio, leituraExigida } from '../app/js/dominio/escala.js';
+import { diasDoMes } from '../app/js/dominio/datas.js';
+import { ErroDeFormato, documentoVazio, leituraExigida, maiorCarimbo } from '../app/js/dominio/escala.js';
 import { mesmoConteudo } from '../app/js/dominio/mesclagem.js';
+import { aceitarProposta, efetivarPropostas, salvarProposta } from '../app/js/dominio/propostas.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
 const CAMINHO = 'escala.json';
+/** Quinta, 03/12/2026, ao meio-dia: janeiro inteiro está pela frente. */
+const AGORA = new Date(2026, 11, 3, 12, 0);
+const JAN = '2027-01';
 
 /** Um aparelho: a cópia local e o cliente apontando para o mesmo GitHub falso. */
 function aparelho(github, chave) {
@@ -44,6 +52,23 @@ async function escalaNoGitHub(github, chave) {
 }
 
 const puts = (github) => github.pedidos.filter((p) => p.metodo === 'PUT').length;
+
+/**
+ * Janeiro em rodízio diário (Ana, Bruno, Carla), com a proposta da Ana que
+ * troca o 04 e o 05 entre ela e o Bruno. A Ana conta como tendo aceitado;
+ * faltam o Bruno e a Carla.
+ */
+function comProposta() {
+  const ordem = ['ana', 'bruno', 'carla'];
+  const cadastro = (nome, posicao) => ({ nome, telefone: '', foto: null, ordem: posicao, removida: false, t: 1, por: 'x' });
+  const documento = {
+    ...documentoVazio(),
+    pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2) },
+    dias: Object.fromEntries(diasDoMes(JAN).map((dia, indice) => [dia, { p: ordem[indice % 3], t: 1, por: 'x' }])),
+  };
+  const aceita = Object.fromEntries(diasDoMes(JAN).map((dia) => [dia, documento.dias[dia].p]));
+  return salvarProposta(documento, JAN, { ...aceita, '2027-01-04': 'bruno', '2027-01-05': 'ana' }, 'ana', AGORA, { t: 2, por: 'cel-ana' });
+}
 
 test('sincronia: a primeira sincronia cria o arquivo cifrado', async () => {
   const github = criarGitHubFalso();
@@ -143,6 +168,47 @@ test('sincronia: conflito que não passa depois das tentativas vira erro', async
     sincronizar({ documento: a.documento, cliente, chave, tentativas: 3 }),
     (erro) => erro instanceof ErroDoGitHub && erro.tipo === 'conflito',
   );
+});
+
+test('sincronia: o aposMesclar roda em toda tentativa: um aceite gravado no meio faz a proposta sair efetiva', async () => {
+  // O aceite do Bruno está neste aparelho; o da Carla chega ao GitHub por
+  // outro aparelho entre a leitura e o PUT. Só a mescla da segunda tentativa
+  // tem os dois, e é sobre ela que a efetivação tem de rodar.
+  // Controle negativo: aplicar o aposMesclar uma vez só, antes do laço de
+  // tentativas, grava a proposta ainda pendente.
+  const github = criarGitHubFalso();
+  const chave = gerarChave();
+  const base = comProposta();
+  github.gravarDireto(CAMINHO, JSON.stringify(await cifrar(chave, base)));
+  const comCarla = aceitarProposta(base, JAN, 'carla', AGORA, { t: 3, por: 'cel-carla' }).documento;
+  const envelopeDaCarla = JSON.stringify(await cifrar(chave, comCarla));
+  github.antesDaProximaGravacao(() => github.gravarDireto(CAMINHO, envelopeDaCarla));
+
+  const a = aparelho(github, chave);
+  a.documento = aceitarProposta(base, JAN, 'bruno', AGORA, { t: 3, por: 'cel-bruno' }).documento;
+  const efetivar = (mesclado) => efetivarPropostas(mesclado, AGORA, { t: maiorCarimbo(mesclado) + 1, por: 'cel-bruno' });
+  const resultado = await sincronizar({ documento: a.documento, cliente: a.cliente, chave, aposMesclar: efetivar });
+
+  assert.equal(github.pedidos.filter((p) => p.status === 409).length, 1, 'a primeira gravação levou o 409');
+  const remoto = await escalaNoGitHub(github, chave);
+  assert.equal(remoto.propostas[JAN].estado, 'efetiva');
+  assert.deepEqual([remoto.dias['2027-01-04'].p, remoto.dias['2027-01-05'].p], ['bruno', 'ana']);
+  assert.deepEqual(Object.keys(remoto.aceites).sort(), ['2027-01/ana', '2027-01/bruno', '2027-01/carla']);
+  assert.equal(mesmoConteudo(resultado.documento, remoto), true, 'o que volta é o que foi gravado');
+});
+
+test('sincronia: um aposMesclar que lança para a rodada sem gravar, e o erro sobe', async () => {
+  // É assim que uma decisão recusada desiste da rodada (estado.decidir).
+  // Controle negativo: seguir com a mescla quando o aposMesclar lança grava.
+  const github = criarGitHubFalso();
+  const a = aparelho(github, gerarChave());
+  marcarDia(a, '2026-12-01', 'ana', 10, 'cel-a');
+  class Recusa extends Error {}
+  await assert.rejects(
+    sincronizar({ documento: a.documento, cliente: a.cliente, chave: a.chave, aposMesclar: () => { throw new Recusa('recusada'); } }),
+    Recusa,
+  );
+  assert.equal(puts(github), 0);
 });
 
 test('sincronia: com a chave errada, para sem gravar nada', async () => {
