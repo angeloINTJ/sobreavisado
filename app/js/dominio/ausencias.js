@@ -176,16 +176,21 @@ export function estaAusente(documento, pessoa, dia) {
  * dia que ela receberia: "Bruno marcou férias em sáb, 5 de dez." Vale a regra
  * de estaAusente. Com duas ausências da pessoa no dia, conta a de menor id
  * (ausentesNoDia ordena por pessoa e id): a frase de um dia tem uma resposta só.
+ *
+ * Quando quem lê a frase é a própria pessoa (`quemLe`), ela fala com ela:
+ * "Você marcou férias em sáb, 5 de dez." É o caso de quem age e está
+ * ausente, e quem chama acrescenta o que fazer.
  * @param {object} documento
  * @param {string} pessoa
  * @param {string} dia a chave do dia
+ * @param {string} [quemLe] o "eu" do aparelho, se a frase é para ele
  * @returns {string|null} null quando a pessoa não está ausente nesse dia
  */
-export function motivoDaAusencia(documento, pessoa, dia) {
+export function motivoDaAusencia(documento, pessoa, dia, quemLe) {
   const ausente = ausentesNoDia(documento, dia).find((registro) => registro.pessoa === pessoa);
   if (!ausente) return null;
   const marcou = ausente.tipo === 'ferias' ? 'marcou férias' : 'marcou que está indisponível';
-  return `${nomeDe(documento, pessoa)} ${marcou} em ${diaCurto(dia)}.`;
+  return `${pessoa === quemLe ? 'Você' : nomeDe(documento, pessoa)} ${marcou} em ${diaCurto(dia)}.`;
 }
 
 /**

@@ -75,7 +75,7 @@ export function ehChave(valor) {
  * @returns {boolean}
  */
 export function ehMes(valor) {
-  // O typeof vem antes porque FORMATO_DO_MES.test converte o valor em texto: null viraria "null".
+  // O typeof vem antes porque FORMATO_DO_MES.test converte o valor em texto: a lista ['2027-01'] viraria "2027-01" e passaria.
   return typeof valor === 'string' && FORMATO_DO_MES.test(valor) && ehChave(`${valor}-01`);
 }
 

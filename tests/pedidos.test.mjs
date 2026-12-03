@@ -199,9 +199,9 @@ test('pedidos: ninguém recebe dia em que está ausente na criação, e quem ent
   // Bruno recebe o 04 da Ana: as férias dele no 04 impedem.
   const bruno = comAusencia('f1', ausencia('bruno', '2026-12-04', '2026-12-04'));
   assertRecusa(criar(bruno), bruno, 'Bruno marcou férias em sex, 4 de dez.', 'quem recebe o dia que entra');
-  // Ana recebe o 05 do Bruno: ser indisponível no 05 impede.
+  // Ana recebe o 05 do Bruno: ser indisponível no 05 impede. Quem cria o pedido é ela, e a frase fala com ela.
   const ana = comAusencia('i1', ausencia('ana', '2026-12-05', '2026-12-06', 'indisponivel'));
-  assertRecusa(criar(ana), ana, 'Ana marcou que está indisponível em sáb, 5 de dez.', 'quem recebe o dia de volta');
+  assertRecusa(criar(ana), ana, 'Você marcou que está indisponível em sáb, 5 de dez. Cancele a ausência ou escolha outro dia.', 'quem recebe o dia de volta');
   // Quem entrega o dia pode estar ausente nele: passar o dia das férias é o jeito de resolver.
   assert.equal(criar(comAusencia('f2', ausencia('ana', '2026-12-04', '2026-12-04'))).motivo, null, 'Ana ausente no dia que passa');
   assert.equal(criar(comAusencia('f3', ausencia('bruno', '2026-12-05', '2026-12-05'))).motivo, null, 'Bruno ausente no dia que dá');
@@ -298,6 +298,63 @@ test('pedidos: pedido pendente cujo dono de um dia mudou está desatualizado, e 
   assert.equal(situacaoDoPedido(aceito, 'troca', AGORA).estado, 'aceito');
 });
 
+test('pedidos: o pedido cujo dia mudou depois dele fica desatualizado para sempre, mesmo que o dia volte ao dono', () => {
+  // A ressurreição: o 04 vai da Ana para a Carla e volta para a Ana, e o link velho do pedido valeria de novo.
+  // Controle: sem comparar o carimbo do dia com o do pedido, o pedido volta a ficar pendente e o aceite troca os dias.
+  const foi = com(docComTroca(), (d) => { d.dias['2026-12-04'] = { p: 'carla', t: 20, por: 'x' }; });
+  assert.equal(situacaoDoPedido(foi, 'troca', AGORA).estado, 'desatualizado', 'o arnês: com o dia na Carla');
+  const voltou = com(foi, (d) => { d.dias['2026-12-04'] = { p: 'ana', t: 30, por: 'x' }; });
+  const motivo = 'Sex, 4 de dez mudou depois deste pedido.';
+  assert.deepEqual(situacaoDoPedido(voltou, 'troca', AGORA), { estado: 'desatualizado', pedido: voltou.pedidos.troca, motivo });
+  assertRecusa(aceitarPedido(voltou, 'troca', 'bruno', AGORA, C), voltou, motivo, 'aceitar o pedido que voltou');
+  assert.deepEqual(pedidosPara(voltou, 'bruno', AGORA).map(({ estado }) => estado), ['desatualizado']);
+  // O dia de recebe conta do mesmo jeito; um carimbo igual ao do pedido não é mudança depois dele.
+  const recebe = com(docComTroca(), (d) => { d.dias['2026-12-05'] = { p: 'bruno', t: 11, por: 'x' }; });
+  assert.equal(situacaoDoPedido(recebe, 'troca', AGORA).motivo, 'Sáb, 5 de dez mudou depois deste pedido.');
+  const mesmo = com(docComTroca(), (d) => { d.dias['2026-12-04'] = { p: 'ana', t: 10, por: 'x' }; });
+  assert.equal(situacaoDoPedido(mesmo, 'troca', AGORA).estado, 'pendente');
+  // Desatualizado, o pedido não ocupa mais o dia, e ainda se recusa e se cancela.
+  assert.equal(criarPedido(voltou, 'p2', { de: 'ana', para: 'carla', entrega: ['2026-12-04'], recebe: [] }, AGORA, C).motivo, null);
+  assert.equal(recusarPedido(voltou, 'troca', 'bruno', AGORA, C).motivo, null);
+  assert.equal(cancelarPedido(voltou, 'troca', 'ana', AGORA, C).motivo, null);
+});
+
+test('pedidos: o pendente que não pode ser aceito continua pendente, com o motivo do aceite, e sem carimbar nada', () => {
+  // O documento vai congelado: uma leitura que gravasse lançaria TypeError. Controle: sem a validação do aceite na
+  // leitura, a situação viria sem motivo e a tela ofereceria Aceitar.
+  const casos = [
+    ['quem recebe saiu do revezamento', (d) => { d.pessoas.bruno = cadastro('Bruno', 1, true); }, 'Bruno não está no revezamento.'],
+    ['quem pediu saiu do revezamento', (d) => { d.pessoas.ana = cadastro('Ana', 0, true); }, 'Ana não está no revezamento.'],
+    ['quem recebe está ausente num dia de entrega', (d) => { d.ausencias.f1 = ausencia('bruno', '2026-12-04', '2026-12-04'); },
+      'Bruno marcou férias em sex, 4 de dez.'],
+    ['quem pediu está ausente num dia de recebe', (d) => { d.ausencias.i1 = ausencia('ana', '2026-12-05', '2026-12-05', 'indisponivel'); },
+      'Ana marcou que está indisponível em sáb, 5 de dez.'],
+  ];
+  for (const [rotulo, editar, motivo] of casos) {
+    const doc = com(docComTroca(), editar);
+    assert.deepEqual(situacaoDoPedido(doc, 'troca', AGORA), { estado: 'pendente', pedido: doc.pedidos.troca, motivo }, rotulo);
+    const aceite = aceitarPedido(doc, 'troca', 'bruno', AGORA, C);
+    assert.equal(aceite.documento, doc, `${rotulo}: o aceite também recusa`);
+  }
+  // Quem entrega pode estar ausente no dia que entrega: não é motivo.
+  const anaNoDia = com(docComTroca(), (d) => { d.ausencias.f2 = ausencia('ana', '2026-12-04', '2026-12-04'); });
+  assert.deepEqual(situacaoDoPedido(anaNoDia, 'troca', AGORA).motivo, null);
+});
+
+test('pedidos: a frase da ausência fala com quem lê quando é a própria pessoa, e diz o que fazer', () => {
+  // Controles: sem saber quem lê, o Bruno leria a própria ausência na 3ª pessoa; com o "você" para todos, a Ana leria
+  // "você" sobre as férias do Bruno.
+  const brunoAusente = com(docComTroca(), (d) => { d.ausencias.f1 = ausencia('bruno', '2026-12-04', '2026-12-04'); });
+  const anaAusente = com(docComTroca(), (d) => { d.ausencias.i1 = ausencia('ana', '2026-12-05', '2026-12-05', 'indisponivel'); });
+  const paraBruno = 'Você marcou férias em sex, 4 de dez. Cancele a ausência ou recuse o pedido.';
+  assert.deepEqual(pedidosPara(brunoAusente, 'bruno', AGORA).map(({ estado, motivo }) => [estado, motivo]), [['pendente', paraBruno]]);
+  assert.equal(situacaoDoPedido(brunoAusente, 'troca', AGORA, 'bruno').motivo, paraBruno);
+  assert.equal(pedidosDe(brunoAusente, 'ana', AGORA)[0].motivo, 'Bruno marcou férias em sex, 4 de dez.');
+  assert.equal(pedidosDe(anaAusente, 'ana', AGORA)[0].motivo, 'Você marcou que está indisponível em sáb, 5 de dez. Cancele a ausência ou o pedido.');
+  assert.equal(pedidosPara(anaAusente, 'bruno', AGORA)[0].motivo, 'Ana marcou que está indisponível em sáb, 5 de dez.');
+  assert.equal(situacaoDoPedido(anaAusente, 'troca', AGORA, 'carla').motivo, 'Ana marcou que está indisponível em sáb, 5 de dez.', 'um terceiro');
+});
+
 // --- aceitarPedido ---
 
 test('pedidos: aceitar põe os dias de entrega com quem recebe e os de recebe com quem entrega, e carimba só o pedido e esses dias', () => {
@@ -365,8 +422,12 @@ test('pedidos: só quem recebe aceita, e só um pedido pendente', () => {
 test('pedidos: ninguém recebe dia em que está ausente no aceite, e quem entrega pode estar ausente', () => {
   const comAusencia = (id, registro) => com(docComTroca(), (d) => { d.ausencias[id] = registro; });
   const aceitar = (doc) => aceitarPedido(doc, 'troca', 'bruno', AGORA, C);
+  // Quem aceita é o Bruno: a ausência dele fala com ele e diz o que fazer; a da Ana fica na 3ª pessoa.
   const bruno = comAusencia('f1', ausencia('bruno', '2026-12-04', '2026-12-04'));
-  assertRecusa(aceitar(bruno), bruno, 'Bruno marcou férias em sex, 4 de dez.', 'quem recebe o dia que entra');
+  assertRecusa(aceitar(bruno), bruno, 'Você marcou férias em sex, 4 de dez. Cancele a ausência ou recuse o pedido.', 'quem recebe o dia que entra');
+  const brunoIndisponivel = comAusencia('i2', ausencia('bruno', '2026-12-04', '2026-12-04', 'indisponivel'));
+  assertRecusa(aceitar(brunoIndisponivel), brunoIndisponivel,
+    'Você marcou que está indisponível em sex, 4 de dez. Cancele a ausência ou recuse o pedido.', 'quem recebe, indisponível');
   const ana = comAusencia('i1', ausencia('ana', '2026-12-05', '2026-12-06', 'indisponivel'));
   assertRecusa(aceitar(ana), ana, 'Ana marcou que está indisponível em sáb, 5 de dez.', 'quem recebe o dia de volta');
   assert.equal(aceitar(comAusencia('f2', ausencia('ana', '2026-12-04', '2026-12-04'))).motivo, null, 'Ana ausente no dia que passa');

@@ -10,15 +10,39 @@
  * efetiva ou descartada. Enquanto ela espera, vale a escala aceita
  * (`documento.dias`): nada aqui grava em `dias`, fora efetivarPropostas.
  *
+ * EDITAR UM DIA E SUBSTITUIR O MÊS
+ * --------------------------------
+ * A proposta muda de dois jeitos, e a tela escolhe pelo que a pessoa fez:
+ *   - editarDiaDaProposta muda UM dia sobre a versão pendente gravada no
+ *     documento que recebe, que é sempre a mais nova (um toque num dia), e
+ *     recusa a proposta desatualizada, que precisa ser refeita antes;
+ *   - salvarProposta substitui o mês inteiro, de propósito: o modelo
+ *     (propostaDoModelo) e o Refazer (rebasearProposta). Quem substitui o mês
+ *     assume o mês inteiro: os dias são gravados como vêm, sem olhar a versão
+ *     anterior.
+ * São dois porque a tela que manda o mês inteiro para mudar um dia pode estar
+ * velha (aberta antes da sincronia, o toque duplo, outro aparelho), e o mês
+ * velho gravado com a base de agora desfaria, calado, uma troca aceita depois.
+ * Editar não leva o resto do mês da tela; o modelo e o Refazer calculam o mês
+ * no documento que vão gravar.
+ *
  * QUEM ACEITA, E ATÉ QUANDO O ACEITE VALE
  * ---------------------------------------
  * Precisa aceitar quem está no revezamento e tem algum dia no mês, na escala
  * aceita ou na proposta pendente (envolvidos). O aceite é um registro por
  * pessoa e mês (`aceites["AAAA-MM/<id>"]`) com os dias dela na versão que ela
- * aceitou, e vale enquanto os dias dela na proposta forem esses: editar a
- * proposta faz voltar a faltar só quem teve dia mudado. Nada é apagado: o
- * aceite velho continua gravado e só deixa de contar. Quem salva uma versão
- * conta como tendo aceitado.
+ * aceitou, e vale enquanto as duas coisas valem:
+ *   - os dias dela na proposta são esses: editar a proposta faz voltar a
+ *     faltar só quem teve dia mudado;
+ *   - nenhum dia dela mudou na escala aceita depois do aceite: um dia do mês
+ *     que é dela na escala aceita, ou que está nos dias que ela aceitou, não
+ *     tem carimbo maior que o do aceite. Sem isso, o aceite dado antes de uma
+ *     troca voltaria a valer para a versão que a desfaz (o mês substituído
+ *     com os dias de antes), e a troca seria desfeita sem quem trocou ver.
+ * Nada é apagado: o aceite velho continua gravado e só deixa de contar. Quem
+ * salva ou edita uma versão conta como tendo aceitado. Quem aceita pode
+ * mandar os dias que a tela mostrou (`diasVistos`): se a proposta mudou desde
+ * então, nada é gravado.
  *
  * QUANDO A PROPOSTA VIRA A ESCALA
  * -------------------------------
@@ -33,26 +57,28 @@
  * A BASE
  * ------
  * Uma troca aceita depois da proposta muda a escala aceita e a base deixa de
- * bater: a proposta fica desatualizada e não é efetivada, para não desfazer a
- * troca calada. Refazer (rebasearProposta) é a fusão de três vias: o dia
- * mudado só na escala leva a mudança, o mudado só na proposta fica, e o
- * mudado nas duas fica com a escala e entra nos choques. salvarProposta
- * aplica a mesma fusão ao dia que a gravação não mexeu (veja lá por quê).
+ * bater: a proposta fica desatualizada, não é efetivada, para não desfazer a
+ * troca calada, e não se edita. Refazer (rebasearProposta) é a fusão de três
+ * vias: o dia mudado só na escala leva a mudança, o mudado só na proposta
+ * fica, e o mudado nas duas fica com a escala e entra nos choques. O Refazer
+ * da tela é rebasearProposta e salvarProposta com a saída, no mesmo
+ * documento: o gravado é o que a tela mostrou.
  *
  * DIA ENCERRADO
  * -------------
  * Um dia cuja passagem seguinte já aconteceu (plantao.diaEncerrado) nunca
- * muda: salvar e refazer copiam o da escala aceita, efetivar não o grava, e
- * uma ausência nele não é conflito.
+ * muda: salvar e refazer copiam o da escala aceita, editar o recusa, efetivar
+ * não o grava, e uma ausência nele não é conflito.
  *
  * O MÊS QUE VEM DE FORA
  * ---------------------
  * O mês chega da barra de endereço (#/proposta/AAAA-MM). Um mês que não
- * existe é recusado: as decisões (aceitar, descartar) devolvem o motivo
- * 'mes-invalido'; quem pergunta ou grava lança TypeError, porque a tela
- * confere o mês (datas.ehMes) antes de chegar aqui. Os mapas são lidos só por
- * chave própria (Object.hasOwn), para "constructor" não achar a função que
- * todo objeto herda.
+ * existe é recusado: aceitar e descartar devolvem o motivo 'mes-invalido', e
+ * editar, a frase da tela (as recusas dela são frases, como as de
+ * pedidos.js); quem pergunta ou grava o mês inteiro lança TypeError, porque a
+ * tela confere o mês (datas.ehMes) antes de chegar aqui. Os mapas são lidos
+ * só por chave própria (Object.hasOwn), para "constructor" não achar a função
+ * que todo objeto herda.
  *
  * Domínio puro: o "agora" chega por parâmetro e o carimbo chega pronto
  * (edicao.js, proximoCarimbo). Como em toda edição, só o registro que muda é
@@ -60,11 +86,11 @@
  */
 import { ausentesNoDia, estaAusente } from './ausencias.js';
 import { diasDoMes, ehChave, ehMes } from './datas.js';
-import { ajustesDe, ordemDoRodizio } from './escala.js';
+import { ajustesDe, listaDeDias, ordemDoRodizio } from './escala.js';
 import { mesmoConteudo } from './mesclagem.js';
 import { pessoaPeloModelo } from './modelo.js';
 import { diaEncerrado } from './plantao.js';
-import { diaCurto } from './textos.js';
+import { diaCurto, maiuscula, tituloDoMes } from './textos.js';
 
 /** O valor de uma chave própria do mapa, ou undefined. */
 function proprio(mapa, chave) {
@@ -116,10 +142,41 @@ function chaveDoAceite(mes, pessoa) {
   return `${mes}/${pessoa}`;
 }
 
-/** Diz se o aceite gravado da pessoa vale para a versão atual da proposta: os dias dela são os que ela aceitou. */
+/**
+ * Diz se o aceite gravado da pessoa vale para uma versão da proposta (os dias
+ * de `proposta.dias`). Vale com os dias que ela aceitou iguais aos dela nessa
+ * versão, e sem nenhum dia dela mudado na escala aceita depois do aceite: um
+ * dia do mês que é dela agora, ou que está nos dias que ela aceitou, com
+ * carimbo maior que o do aceite (uma troca, um dia passado, uma efetivação).
+ * O carimbo é o relógio lógico (edicao.proximoCarimbo): quem aceita depois de
+ * ver a mudança carimba acima dela, e o aceite dele vale.
+ */
 function aceitou(documento, mes, proposta, pessoa) {
   const aceite = proprio(documento.aceites, chaveDoAceite(mes, pessoa));
-  return aceite !== undefined && mesmoConteudo(aceite.dias, diasDaPessoa(proposta.dias, pessoa));
+  if (aceite === undefined || !mesmoConteudo(aceite.dias, diasDaPessoa(proposta.dias, pessoa))) return false;
+  const aceitos = new Set(aceite.dias);
+  return !diasDoMes(mes).some((dia) => {
+    const registro = proprio(documento.dias, dia);
+    return registro !== undefined && registro.t > aceite.t && (registro.p === pessoa || aceitos.has(dia));
+  });
+}
+
+/**
+ * Grava a versão `dias` da proposta do mês (null: a versão gravada fica) e o
+ * aceite do autor a ela, se o dele ainda não vale. Só o que muda é carimbado:
+ * sem nada a gravar, devolve o próprio documento.
+ */
+function gravarVersao(documento, mes, dias, base, autor, carimbo) {
+  const { t, por } = carimbo;
+  const propostas = dias === null
+    ? documento.propostas
+    : { ...documento.propostas, [mes]: { autor, dias, base, estado: 'pendente', t, por } };
+  const versao = propostas[mes];
+  const aceites = aceitou(documento, mes, versao, autor)
+    ? documento.aceites
+    : { ...documento.aceites, [chaveDoAceite(mes, autor)]: { dias: diasDaPessoa(versao.dias, autor), t, por } };
+  if (propostas === documento.propostas && aceites === documento.aceites) return documento;
+  return { ...documento, propostas, aceites };
 }
 
 /**
@@ -199,31 +256,24 @@ export function envolvidos(documento, mes) {
 }
 
 /**
- * Grava uma versão da proposta do mês e o aceite do autor. A base passa a ser
- * a escala aceita do mês agora. Os dias encerrados vêm da escala aceita, seja
- * o que for que veio em `dias`.
+ * Substitui o mês inteiro da proposta por `dias` e grava o aceite do autor: é
+ * o que o modelo (propostaDoModelo) e o Refazer (rebasearProposta) gravam.
+ * Quem substitui o mês assume o mês inteiro: os dias são gravados como vêm,
+ * sem olhar a versão anterior (pendente, descartada ou efetiva), e cada
+ * envolvido aceita de novo o que mudou para ele (veja "até quando o aceite
+ * vale", no começo do arquivo). Os dias encerrados vêm da escala aceita, seja
+ * o que for que veio em `dias`, e a base passa a ser a escala aceita do mês
+ * agora.
  *
- * O DIA QUE A GRAVAÇÃO NÃO MEXEU
- * Um dia não encerrado em que `dias` traz o mesmo valor da versão gravada
- * passa pela fusão de três vias contra a base dela: se a escala aceita mudou
- * nesse dia desde então (uma troca aceita), fica o valor da escala. Sem isso,
- * editar um dia de uma proposta desatualizada partindo dos dias gravados nela
- * (ou só salvá-la de novo) daria à versão nova a base de agora com o valor de
- * antes da troca: a proposta deixaria de parecer desatualizada, e efetivar
- * desfaria a troca calada. Numa proposta em dia a fusão não muda nada.
+ * Os dias têm de ser calculados no documento que vai ser gravado, na mesma
+ * transformação: um mês calculado num documento mais velho leva a escala de
+ * antes de uma troca, e a base de agora a esconderia. Para mudar um dia, a
+ * tela usa editarDiaDaProposta, e não o mês que ela mostra.
  *
- * A exceção é a versão refeita, gravada como rebasearProposta a devolve: ela
- * já passou pela fusão, e um dia em que a substituição devolve o dia a quem a
- * proposta já tinha nele (o Bruno, ausente no dia que ganhou numa troca, cede
- * à Carla, que o tinha antes) pareceria não mexido e voltaria ao ausente.
- *
- * Com o mesmo conteúdo da versão pendente gravada (dias e base), a proposta
+ * Com o mesmo conteúdo da versão pendente e em dia (dias e base), a proposta
  * não é carimbada de novo e o autor dela continua o mesmo; só o aceite de
- * quem salva é gravado, se ainda não valia. Sem mudança nenhuma, devolve o
- * próprio documento.
- *
- * Os dias vêm de propostaDoModelo, de rebasearProposta ou da versão gravada
- * com um dia mudado.
+ * quem salva é gravado, se o dele ainda não vale. Sem mudança nenhuma (o
+ * toque duplo), devolve o próprio documento.
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Record<string, string|null>} dias cada dia do mês, e só eles: id de uma pessoa do documento, ou null
@@ -243,45 +293,80 @@ export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
 
   const { horaPassagem } = ajustesDe(documento);
   const aceita = escalaAceita(documento, mes);
-  const anterior = propostaDe(documento, mes);
-  const refeita = rebasearProposta(documento, mes, agora);
-  const ehRefeita = refeita !== null && mesmoConteudo(refeita.dias, dias);
   const proposto = {};
   for (const dia of doMes) {
     const pessoa = dias[dia];
-    if (diaEncerrado(dia, agora, horaPassagem)) {
-      proposto[dia] = aceita[dia];
-    } else if (anterior && !ehRefeita && pessoa === noMapa(anterior.dias, dia)) {
-      proposto[dia] = fundir(noMapa(anterior.base, dia), pessoa, aceita[dia]);
-    } else if (pessoa === null || pessoaConhecida(documento, pessoa)) {
-      proposto[dia] = pessoa;
-    } else {
-      throw new TypeError(`Pessoa desconhecida em ${dia}: ${String(pessoa)}`);
-    }
+    if (diaEncerrado(dia, agora, horaPassagem)) proposto[dia] = aceita[dia];
+    else if (pessoa === null || pessoaConhecida(documento, pessoa)) proposto[dia] = pessoa;
+    else throw new TypeError(`Pessoa desconhecida em ${dia}: ${String(pessoa)}`);
   }
 
+  const anterior = propostaDe(documento, mes);
   const mesmaVersao = anterior?.estado === 'pendente'
     && mesmoConteudo(anterior.dias, proposto) && mesmoConteudo(anterior.base, aceita);
-  const chave = chaveDoAceite(mes, autor);
-  const diasDoAutor = diasDaPessoa(proposto, autor);
-  const aceiteAnterior = proprio(documento.aceites, chave);
-  const mesmoAceite = aceiteAnterior !== undefined && mesmoConteudo(aceiteAnterior.dias, diasDoAutor);
-  if (mesmaVersao && mesmoAceite) return documento;
+  return gravarVersao(documento, mes, mesmaVersao ? null : proposto, aceita, autor, carimbo);
+}
 
-  const { t, por } = carimbo;
-  return {
-    ...documento,
-    propostas: mesmaVersao
-      ? documento.propostas
-      : { ...documento.propostas, [mes]: { autor, dias: proposto, base: aceita, estado: 'pendente', t, por } },
-    aceites: mesmoAceite ? documento.aceites : { ...documento.aceites, [chave]: { dias: diasDoAutor, t, por } },
-  };
+/**
+ * Edita um dia da proposta pendente: põe `pessoa` (ou ninguém, null) em `dia`
+ * sobre a versão gravada no documento recebido, que é a mais nova, e grava o
+ * autor, o carimbo e o aceite do autor. Só esse dia muda; o resto do mês não
+ * vem da tela. O aceite dos outros cai sozinho, porque é por dias: só quem
+ * teve o dia mudado volta a faltar. Com o valor que o dia já tem, devolve o
+ * próprio documento.
+ *
+ * A proposta desatualizada (a base difere da escala aceita de agora) não se
+ * edita: a versão editada levaria a base de agora com os dias de antes da
+ * mudança da escala, pareceria em dia, e efetivar desfaria a troca. A tela
+ * refaz a proposta antes (rebasearProposta e salvarProposta).
+ *
+ * As recusas são frases da tela, como as de pedidos.js, com o documento
+ * recebido: mês que não existe; dia que não existe ou de outro mês; autor que
+ * não é do documento; mês sem proposta pendente; proposta desatualizada; dia
+ * encerrado; pessoa ausente ou fora do revezamento (validarDiaDaProposta).
+ * @param {object} documento
+ * @param {string} mes "AAAA-MM", da barra de endereço
+ * @param {string} dia a chave do dia
+ * @param {string|null} pessoa quem fica com o dia, ou null para ninguém
+ * @param {string} autor quem edita: o "eu" do aparelho
+ * @param {Date} agora
+ * @param {{t: number, por: string}} carimbo
+ * @returns {{documento: object, motivo: string|null}} motivo null quando a edição vale (gravada, ou sem nada a mudar)
+ */
+export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, carimbo) {
+  const recusa = (motivo) => ({ documento, motivo });
+  if (!ehMes(mes)) return recusa('Escolha um mês do calendário.');
+  const [ano, numero] = mes.split('-').map(Number);
+  const titulo = tituloDoMes(ano, numero);
+  const doMes = titulo.toLocaleLowerCase('pt-BR');
+  if (!ehChave(dia) || !dia.startsWith(`${mes}-`)) return recusa(`Escolha um dia de ${doMes}.`);
+  if (!pessoaConhecida(documento, autor)) return recusa('Escolha quem usa este aparelho.');
+  const proposta = propostaDe(documento, mes);
+  if (proposta?.estado !== 'pendente') return recusa(`${titulo} não tem proposta esperando aceite.`);
+  const aceita = escalaAceita(documento, mes);
+  if (!mesmoConteudo(proposta.base, aceita)) {
+    return recusa(`A escala de ${doMes} mudou depois desta proposta. Refaça a proposta antes de editar.`);
+  }
+  if (diaEncerrado(dia, agora, ajustesDe(documento).horaPassagem)) return recusa(`${maiuscula(diaCurto(dia))} já passou.`);
+  const impedido = validarDiaDaProposta(documento, dia, pessoa);
+  if (impedido) return recusa(impedido);
+  if (noMapa(proposta.dias, dia) === pessoa) return { documento, motivo: null };
+  return { documento: gravarVersao(documento, mes, { ...proposta.dias, [dia]: pessoa }, aceita, autor, carimbo), motivo: null };
 }
 
 /**
  * Grava o aceite de uma pessoa à proposta pendente do mês, com os dias dela
  * nessa versão. Só a pessoa aceita por si: quem chama passa o "eu" do
- * aparelho. Quem já aceitou esta versão não é carimbado de novo.
+ * aparelho. Quem já aceitou esta versão (e o aceite ainda vale) não é
+ * carimbado de novo.
+ *
+ * A versão no documento que chega pode ser mais nova que a que a tela mostrou
+ * (outra versão chegou por sincronia antes do toque). Com `diasVistos`, os
+ * dias da pessoa que a tela mostrou, o aceite só é gravado se forem os dela na
+ * versão atual, em qualquer ordem; senão o motivo é 'mudou', e a tela diz "A
+ * proposta mudou desde que você abriu. Confira os seus dias de novo." Só a
+ * falta do argumento (undefined) dispensa a conferência: uma lista que não é
+ * de dias não confere com nada.
  *
  * `agora` não entra na conta, porque o aceite vale pelos dias e não pela
  * hora; está na assinatura para ela ser a das outras decisões.
@@ -289,22 +374,26 @@ export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
  * Motivos (com o documento recebido, sem mudança): 'mes-invalido';
  * 'sem-proposta'; 'efetiva' ou 'descartada', o estado da proposta que não está
  * pendente; 'nao-envolvida', para quem não está no revezamento ou não tem dia
- * no mês em nenhuma das versões.
+ * no mês em nenhuma das versões; 'mudou', para os dias vistos que não são os
+ * da versão atual.
  * @param {object} documento
  * @param {string} mes "AAAA-MM", da barra de endereço
  * @param {string} pessoa
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {string[]} [diasVistos] os dias da pessoa que a tela mostrou
  * @returns {{documento: object, motivo: string|null}} motivo null quando o aceite vale
  */
-export function aceitarProposta(documento, mes, pessoa, agora, carimbo) {
+export function aceitarProposta(documento, mes, pessoa, agora, carimbo, diasVistos) {
   if (!ehMes(mes)) return { documento, motivo: 'mes-invalido' };
   const proposta = propostaDe(documento, mes);
   if (!proposta) return { documento, motivo: 'sem-proposta' };
   if (proposta.estado !== 'pendente') return { documento, motivo: proposta.estado };
   if (!envolvidos(documento, mes).includes(pessoa)) return { documento, motivo: 'nao-envolvida' };
+  const seus = diasDaPessoa(proposta.dias, pessoa);
+  if (diasVistos !== undefined && !mesmoConteudo(listaDeDias(diasVistos), seus)) return { documento, motivo: 'mudou' };
   if (aceitou(documento, mes, proposta, pessoa)) return { documento, motivo: null };
-  const aceite = { dias: diasDaPessoa(proposta.dias, pessoa), t: carimbo.t, por: carimbo.por };
+  const aceite = { dias: seus, t: carimbo.t, por: carimbo.por };
   return { documento: { ...documento, aceites: { ...documento.aceites, [chaveDoAceite(mes, pessoa)]: aceite } }, motivo: null };
 }
 

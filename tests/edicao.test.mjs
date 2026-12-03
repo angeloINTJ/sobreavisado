@@ -251,12 +251,15 @@ test('edição: ficarComDia recusa um dia encerrado, que acaba na passagem segui
   assertRecusa(ficarComDia(doc, 'bruno', '2026-12-06', fim, C), doc, 'Dom, 6 de dez já passou.');
 });
 
-test('edição: ficarComDia recusa quem está ausente nesse dia', () => {
+test('edição: ficarComDia recusa quem está ausente nesse dia, falando com a própria pessoa', () => {
+  // Quem fica com o dia é o "eu" do aparelho: a frase fala com ele e diz o que fazer.
   const comAusencia = (registro) => base2Com((d) => { d.ausencias.a1 = registro; });
   const ausente = comAusencia(ausenciaDe('bruno', '2026-12-06', '2026-12-06'));
-  assertRecusa(ficarComDia(ausente, 'bruno', '2026-12-06', AGORA, C), ausente, 'Bruno marcou férias em dom, 6 de dez.');
+  assertRecusa(ficarComDia(ausente, 'bruno', '2026-12-06', AGORA, C), ausente,
+    'Você marcou férias em dom, 6 de dez. Cancele a ausência para ficar com o dia.');
   const indisponivel = comAusencia(ausenciaDe('bruno', '2026-12-05', '2026-12-06', 'indisponivel'));
-  assertRecusa(ficarComDia(indisponivel, 'bruno', '2026-12-06', AGORA, C), indisponivel, 'Bruno marcou que está indisponível em dom, 6 de dez.');
+  assertRecusa(ficarComDia(indisponivel, 'bruno', '2026-12-06', AGORA, C), indisponivel,
+    'Você marcou que está indisponível em dom, 6 de dez. Cancele a ausência para ficar com o dia.');
   // A ausência cancelada, a de outra pessoa e a de outros dias não impedem.
   for (const registro of [
     ausenciaDe('bruno', '2026-12-06', '2026-12-06', 'ferias', true),
@@ -278,7 +281,9 @@ test('edição: ficarComDia recusa pessoa fora do revezamento e dia que não exi
 test('edição: tirarDoRevezamento esvazia os dias da pessoa que ainda não acabaram e a marca como removida', () => {
   const doc = congelar(base2());
   const resultado = tirarDoRevezamento(doc, 'ana', AGORA, C);
-  assert.deepEqual(Object.keys(resultado), ['documento']);
+  // O mesmo formato de ficarComDia e das decisões de pedidos.js: as duas vão pela mesma decisão na tela.
+  assert.deepEqual(Object.keys(resultado), ['documento', 'motivo']);
+  assert.equal(resultado.motivo, null);
   const { documento } = resultado;
   assert.deepEqual(documento.dias['2026-12-03'], { p: null, t: 200, por: 'eu' }, 'o dia em curso esvazia');
   assert.deepEqual(documento.dias['2026-12-07'], { p: null, t: 200, por: 'eu' });
@@ -305,8 +310,10 @@ test('edição: tirarDoRevezamento de quem não existe, ou de quem já saiu sem 
   // O id vem da barra de endereço (#/pessoas/<id>): "constructor" existe em todo objeto.
   for (const id of ['fantasma', 'constructor', '__proto__', 'toString']) {
     assert.equal(tirarDoRevezamento(doc, id, AGORA, C).documento, doc, id);
+    assert.equal(tirarDoRevezamento(doc, id, AGORA, C).motivo, null, `${id}: nada a recusar`);
   }
-  assert.equal(tirarDoRevezamento(doc, 'velho', AGORA, C).documento, doc, 'já tinha saído');
+  assert.deepEqual(tirarDoRevezamento(doc, 'velho', AGORA, C), { documento: doc, motivo: null }, 'já tinha saído');
+  assert.equal(tirarDoRevezamento(doc, 'velho', AGORA, C).documento, doc, 'já tinha saído: o mesmo documento');
   // Já tinha saído, mas ficou com um dia que não acabou: o dia esvazia, e o cadastro não é carimbado de novo.
   const comDia = base2Com((d) => { d.dias['2026-12-09'] = { p: 'velho', t: 1, por: 'x' }; });
   const { documento } = tirarDoRevezamento(comDia, 'velho', AGORA, C);

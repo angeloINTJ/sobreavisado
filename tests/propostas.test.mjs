@@ -22,10 +22,14 @@ import { test } from 'node:test';
 import { somarDias } from '../app/js/dominio/datas.js';
 import { normalizarDocumento } from '../app/js/dominio/escala.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
-import {
-  aceitarProposta, descartarProposta, efetivarPropostas, envolvidos, propostaDoModelo, rebasearProposta, salvarProposta,
-  situacaoDaProposta, validarDiaDaProposta,
-} from '../app/js/dominio/propostas.js';
+import * as propostas from '../app/js/dominio/propostas.js';
+
+// Os nomes saem do módulo inteiro, e não de um import com nome: uma função que falta falha só no teste que a chama, e
+// não no arquivo inteiro. Assim a reprodução de cada defeito roda, e falha pelo motivo dela, antes da correção.
+const {
+  aceitarProposta, descartarProposta, editarDiaDaProposta, efetivarPropostas, envolvidos, propostaDoModelo, rebasearProposta,
+  salvarProposta, situacaoDaProposta, validarDiaDaProposta,
+} = propostas;
 
 const AGORA = new Date(2026, 11, 3, 12, 0);
 const DEPOIS = new Date(2026, 11, 10, 12, 0);
@@ -111,6 +115,18 @@ function comTroca(documento, a, b, t) {
 /** A situação sem proposta pendente: nada a esperar. */
 const NADA_A_ESPERAR = { desatualizada: false, conflitos: [], aceitaram: [], faltam: [], pronta: false };
 
+/** Congela o valor por dentro: uma gravação nele lança TypeError, e o teste conhece quem mexeu na entrada. */
+function congelar(valor) {
+  if (valor && typeof valor === 'object' && !Object.isFrozen(valor)) {
+    Object.freeze(valor);
+    Object.values(valor).forEach(congelar);
+  }
+  return valor;
+}
+
+/** Quem tem o 13 e o 14/01 na escala aceita: a troca que os testes de corrida não podem deixar desfazer. */
+const treze = (documento) => [documento.dias['2027-01-13'].p, documento.dias['2027-01-14'].p];
+
 test('propostas: o documento de referência é um documento válido', () => {
   // Confere o arnês: se a referência não atravessasse a normalização, a ida e volta mais abaixo não provaria nada.
   assert.deepEqual(normalizarDocumento(base()), base());
@@ -195,23 +211,66 @@ test('propostas: salvar recusa dias que não cobrem o mês e pessoa ou autor des
   }
 });
 
-test('propostas: salvar por cima de uma proposta desatualizada não desfaz a troca: o dia que a gravação não mexeu acompanha a escala', () => {
-  // Controle: gravando os dias como vieram, a base nova esconderia a troca, e efetivar devolveria o 13/01 à Ana.
-  const trocado = comTroca(pronta(), '2027-01-13', '2027-01-14', 200);
-  // A Carla edita o 20/01 a partir dos dias gravados na proposta, que não têm a troca.
-  const entrada = { ...trocado.propostas[JAN].dias, '2027-01-20': 'carla' };
-  const editado = salvarProposta(trocado, JAN, entrada, 'carla', AGORA, carimbo(201, 'cel-carla'));
-  assert.deepEqual(editado.propostas[JAN].dias, { ...PROPOSTA, '2027-01-13': 'bruno', '2027-01-14': 'ana', '2027-01-20': 'carla' });
+// Salvar substitui o mês inteiro (o modelo e o Refazer): grava os dias que recebe, sem olhar a versão anterior. Quem
+// muda um dia edita (editarDiaDaProposta, mais abaixo). Os casos S1 a S5 são os da revisão do passo 5 (ataques 1 a 3).
 
-  const situacao = situacaoDaProposta(editado, JAN, AGORA);
-  assert.equal(situacao.desatualizada, false);
-  assert.deepEqual(situacao.faltam, ['ana', 'bruno'], 'a troca mudou os dias da Ana e do Bruno na proposta');
-  let doc = editado;
-  for (const pessoa of situacao.faltam) doc = aceitarProposta(doc, JAN, pessoa, AGORA, carimbo(202)).documento;
-  const efetivado = efetivarPropostas(doc, AGORA, carimbo(300));
-  assert.equal(efetivado.propostas[JAN].estado, 'efetiva');
-  assert.deepEqual([efetivado.dias['2027-01-13'].p, efetivado.dias['2027-01-14'].p], ['bruno', 'ana'], 'a troca continua');
-  assert.equal(efetivado.dias['2027-01-20'].p, 'carla', 'e a edição da Carla vale');
+test('propostas: substituir o mês grava os dias recebidos, haja ou não uma proposta descartada antes (S1)', () => {
+  // Controles: com a fusão de três vias de volta em salvarProposta, a proposta descartada faria o 13 e o 14/01
+  // seguirem a troca; sem o aceite perder a validade quando um dia da pessoa muda na escala aceita, o aceite que a
+  // Ana deu antes da troca valeria para a versão que a desfaz.
+  const trocado = comTroca(comProposta(), '2027-01-13', '2027-01-14', 200);
+  const descartada = descartarProposta(trocado, JAN, carimbo(210)).documento;
+  const comDescartada = salvarProposta(descartada, JAN, { ...PROPOSTA }, 'carla', AGORA, carimbo(220, 'cel-carla'));
+  const semProposta = salvarProposta({ ...trocado, propostas: {}, aceites: {} }, JAN, { ...PROPOSTA }, 'carla', AGORA, carimbo(220, 'cel-carla'));
+  assert.deepEqual(comDescartada.propostas[JAN].dias, PROPOSTA);
+  assert.deepEqual(semProposta.propostas[JAN].dias, PROPOSTA);
+  assert.deepEqual(situacaoDaProposta(comDescartada, JAN, AGORA).faltam, ['ana', 'bruno'], 'desfazer a troca espera quem trocou');
+});
+
+test('propostas: substituir o mês depois de uma proposta efetiva e de uma troca grava os dias recebidos, e quem trocou aceita de novo (S2)', () => {
+  // Controles: com a fusão de volta, a proposta efetiva faria o 13 e o 14/01 seguirem a troca; sem o aceite perder a
+  // validade, os aceites à proposta efetiva valeriam para esta, e efetivar desfaria a troca sem o Bruno ver.
+  const trocado = comTroca(efetivarPropostas(pronta(), AGORA, carimbo(300)), '2027-01-13', '2027-01-14', 400);
+  const comEfetiva = salvarProposta(trocado, JAN, { ...PROPOSTA }, 'ana', AGORA, carimbo(500, 'cel-ana'));
+  const semProposta = salvarProposta({ ...trocado, propostas: {}, aceites: {} }, JAN, { ...PROPOSTA }, 'ana', AGORA, carimbo(500, 'cel-ana'));
+  assert.deepEqual(comEfetiva.propostas[JAN].dias, PROPOSTA);
+  assert.deepEqual(semProposta.propostas[JAN].dias, PROPOSTA);
+  const situacao = situacaoDaProposta(comEfetiva, JAN, AGORA);
+  // A efetivação mexeu no 04/01 do Bruno, e a troca no 13 e no 14/01; nos dias da Carla, nada mexeu desde o aceite dela.
+  assert.deepEqual([situacao.aceitaram, situacao.faltam], [['ana', 'carla'], ['bruno']]);
+  assert.equal(efetivarPropostas(comEfetiva, AGORA, carimbo(600)), comEfetiva, 'a troca fica até o Bruno aceitar');
+});
+
+test('propostas: substituir o mês duas vezes com os dias de antes de uma troca não a desfaz sem o aceite de quem trocou (S5)', () => {
+  // A tela de antes da troca manda o mesmo mês duas vezes (ataque3). Controles: sem comparar com a versão gravada, a
+  // segunda gravação carimbaria a proposta de novo; sem o aceite perder a validade, o aceite que o Bruno deu antes da
+  // troca voltaria a valer e efetivar desfaria a troca.
+  const trocado = comTroca(pronta(), '2027-01-13', '2027-01-14', 200);
+  const um = salvarProposta(trocado, JAN, { ...PROPOSTA }, 'ana', AGORA, carimbo(210, 'cel-ana'));
+  const dois = salvarProposta(um, JAN, { ...PROPOSTA }, 'ana', AGORA, carimbo(211, 'cel-ana'));
+  assert.equal(dois, um, 'a segunda gravação dos mesmos dias não muda nada');
+  assert.deepEqual(um.propostas[JAN].dias, PROPOSTA, 'quem substitui o mês assume o mês inteiro');
+  const situacao = situacaoDaProposta(um, JAN, AGORA);
+  assert.deepEqual([situacao.desatualizada, situacao.faltam], [false, ['bruno']]);
+  assert.equal(efetivarPropostas(um, AGORA, carimbo(300)), um, 'a troca fica até o Bruno aceitar');
+  // Visto e aceito pelo Bruno, desfazer a troca passa a ser a escala de todos.
+  const aceito = aceitarProposta(um, JAN, 'bruno', AGORA, carimbo(301, 'cel-bruno'), diasDe(PROPOSTA, 'bruno')).documento;
+  assert.deepEqual(treze(efetivarPropostas(aceito, AGORA, carimbo(302))), ['ana', 'bruno']);
+});
+
+test('propostas: o aceite de antes de um dia mudar de mãos na escala aceita não vale para quem ganhou nem para quem perdeu o dia', () => {
+  // Controles: sem olhar os dias que a pessoa tem na escala aceita, o aceite velho da Carla, que ganhou o 08/01,
+  // continuaria valendo; sem olhar os dias que ela aceitou, o do Bruno, que o passou, também.
+  const doc = pronta();
+  // O Bruno passa o 08/01 à Carla (um pedido aceito), e a Ana substitui o mês pela proposta de antes.
+  const passado = { ...doc, dias: { ...doc.dias, '2027-01-08': { p: 'carla', t: 200, por: 'cel-carla' } } };
+  const substituido = salvarProposta(passado, JAN, { ...PROPOSTA }, 'ana', AGORA, carimbo(210, 'cel-ana'));
+  const situacao = situacaoDaProposta(substituido, JAN, AGORA);
+  assert.deepEqual([situacao.desatualizada, situacao.aceitaram, situacao.faltam], [false, ['ana'], ['bruno', 'carla']]);
+  // O aceite feito depois da mudança vale.
+  let aceito = substituido;
+  for (const pessoa of ['bruno', 'carla']) aceito = aceitarProposta(aceito, JAN, pessoa, AGORA, carimbo(220)).documento;
+  assert.equal(situacaoDaProposta(aceito, JAN, AGORA).pronta, true);
 });
 
 // --- aceitarProposta ---
@@ -262,18 +321,46 @@ test('propostas: aceitar recusa sem proposta pendente e de quem não é envolvid
   }
 });
 
-test('propostas: editar o dia do Bruno zera só o aceite do Bruno', () => {
+test('propostas: aceitar confere os dias que a pessoa viu: se a proposta mudou desde então, nada é gravado', () => {
+  // ataque5, item 2: o Bruno abre a proposta com 10 dias; a Ana grava uma versão que passa o 08 e o 11/01 dele à
+  // Carla, ela chega por sincronia, e ele toca em Aceitar. Controle: sem conferir os dias vistos, o aceite gravaria os
+  // 8 dias que a tela nunca mostrou.
+  const v1 = comProposta();
+  const vistos = diasDe(v1.propostas[JAN].dias, 'bruno');
+  const nova = { ...PROPOSTA, '2027-01-08': 'carla', '2027-01-11': 'carla' };
+  const v2 = congelar(salvarProposta(v1, JAN, nova, 'ana', AGORA, carimbo(150, 'cel-ana')));
+  const atuais = diasDe(v2.propostas[JAN].dias, 'bruno');
+  assert.deepEqual([vistos.length, atuais.length], [10, 8], 'o arnês: a versão nova tirou dois dias do Bruno');
+  assert.deepEqual(aceitarProposta(v2, JAN, 'bruno', AGORA, carimbo(160, 'cel-bruno'), vistos), { documento: v2, motivo: 'mudou' });
+  assert.equal(aceitarProposta(v2, JAN, 'bruno', AGORA, carimbo(160), vistos).documento, v2, 'o mesmo documento');
+  // Com os dias da versão atual, em qualquer ordem, o aceite vale; sem os dias vistos, vale como antes.
+  for (const [rotulo, dias] of [['os dias atuais', atuais], ['em outra ordem', [...atuais].reverse()], ['sem os dias vistos', undefined]]) {
+    const { documento, motivo } = aceitarProposta(v2, JAN, 'bruno', AGORA, carimbo(160, 'cel-bruno'), dias);
+    assert.equal(motivo, null, rotulo);
+    assert.deepEqual(documento.aceites['2027-01/bruno'], { dias: atuais, t: 160, por: 'cel-bruno' }, rotulo);
+  }
+  // Uma lista que não é de dias não confere com nada, e quem já aceitou a versão atual também é avisado.
+  for (const ruim of [null, '2027-01-02', [...atuais, '2027-02-30'], [...atuais, undefined]]) {
+    assert.equal(aceitarProposta(v2, JAN, 'bruno', AGORA, carimbo(160), ruim).motivo, 'mudou', String(ruim));
+  }
+  const jaAceitou = aceitarProposta(v2, JAN, 'bruno', AGORA, carimbo(160), atuais).documento;
+  assert.deepEqual(aceitarProposta(jaAceitou, JAN, 'bruno', AGORA, carimbo(161), vistos), { documento: jaAceitou, motivo: 'mudou' });
+});
+
+test('propostas: editar ou substituir o mês com o dia do Bruno mudado zera só o aceite do Bruno', () => {
   // Controle: com o aceite preso à versão inteira (vale se for mais novo que a proposta), o da Carla também cairia.
   const doc = pronta();
   assert.equal(situacaoDaProposta(doc, JAN, AGORA).pronta, true, 'antes da edição, todos aceitaram');
-  // A Ana fica com o 08/01, que era do Bruno.
-  const editado = salvarProposta(doc, JAN, { ...PROPOSTA, '2027-01-08': 'ana' }, 'ana', AGORA, carimbo(103, 'cel-ana'));
-  const situacao = situacaoDaProposta(editado, JAN, AGORA);
-  assert.deepEqual(situacao.aceitaram, ['ana', 'carla']);
-  assert.deepEqual(situacao.faltam, ['bruno']);
-  assert.equal(situacao.pronta, false);
-  assert.equal(editado.aceites['2027-01/carla'], doc.aceites['2027-01/carla'], 'o aceite da Carla não foi regravado');
-  assert.equal(editado.aceites['2027-01/bruno'], doc.aceites['2027-01/bruno'], 'nem o do Bruno, que só deixou de valer');
+  // A Ana fica com o 08/01, que era do Bruno: editando o dia, ou gravando o mês inteiro com ele mudado.
+  const editado = editarDiaDaProposta(doc, JAN, '2027-01-08', 'ana', 'ana', AGORA, carimbo(103, 'cel-ana')).documento;
+  const substituido = salvarProposta(doc, JAN, { ...PROPOSTA, '2027-01-08': 'ana' }, 'ana', AGORA, carimbo(103, 'cel-ana'));
+  for (const [rotulo, novo] of [['editado', editado], ['substituído', substituido]]) {
+    assert.deepEqual(novo.propostas[JAN].dias, { ...PROPOSTA, '2027-01-08': 'ana' }, rotulo);
+    const situacao = situacaoDaProposta(novo, JAN, AGORA);
+    assert.deepEqual([situacao.aceitaram, situacao.faltam, situacao.pronta], [['ana', 'carla'], ['bruno'], false], rotulo);
+    assert.equal(novo.aceites['2027-01/carla'], doc.aceites['2027-01/carla'], `${rotulo}: o aceite da Carla não foi regravado`);
+    assert.equal(novo.aceites['2027-01/bruno'], doc.aceites['2027-01/bruno'], `${rotulo}: nem o do Bruno, que só deixou de valer`);
+  }
 });
 
 // --- descartarProposta ---
@@ -313,15 +400,20 @@ test('propostas: sem proposta pendente, a situação não espera nada', () => {
 });
 
 test('propostas: uma troca aceita no mês deixa a proposta desatualizada, e efetivar não desfaz a troca', () => {
-  // Controle: sem a base (desatualizada sempre falsa), efetivar devolveria o 13/01 à Ana e o 14/01 ao Bruno.
+  // Controle: sem a base (desatualizada sempre falsa), efetivar devolveria o 13/01 à Ana e o 14/01 ao Bruno depois
+  // que os dois aceitassem de novo.
   const doc = pronta();
   assert.notEqual(efetivarPropostas(doc, AGORA, carimbo(300)), doc, 'sem a troca, a proposta estava pronta');
   const trocado = comTroca(doc, '2027-01-13', '2027-01-14', 200);
   const situacao = situacaoDaProposta(trocado, JAN, AGORA);
   assert.equal(situacao.desatualizada, true);
-  assert.deepEqual(situacao.faltam, [], 'os dias de cada um na proposta não mudaram: ninguém deixou de aceitar');
+  assert.deepEqual(situacao.faltam, ['ana', 'bruno'], 'o aceite de quem trocou é de antes da troca');
   assert.equal(situacao.pronta, false);
   assert.equal(efetivarPropostas(trocado, AGORA, carimbo(300)), trocado, 'nada muda: a troca fica');
+  let aceito = trocado;
+  for (const pessoa of ['ana', 'bruno']) aceito = aceitarProposta(aceito, JAN, pessoa, AGORA, carimbo(210)).documento;
+  assert.equal(situacaoDaProposta(aceito, JAN, AGORA).faltam.length, 0, 'o arnês: os dois aceitaram de novo');
+  assert.equal(efetivarPropostas(aceito, AGORA, carimbo(300)), aceito, 'desatualizada, a proposta não vira escala');
 });
 
 test('propostas: uma ausência num dia não encerrado da proposta bloqueia a efetivação', () => {
@@ -490,8 +582,8 @@ test('propostas: refazer passa o dia de quem ficou ausente à próxima pessoa di
 });
 
 test('propostas: salvar o que foi refeito resolve numa vez só, mesmo quando a substituta é quem a proposta já tinha', () => {
-  // Controle: com a fusão do dia não mexido valendo também para a versão refeita, o 03/01 voltaria ao Bruno,
-  // ausente, e a proposta continuaria em conflito até um segundo "Refazer".
+  // Controle: com a fusão de três vias de volta em salvarProposta, o 03/01, igual ao da versão gravada, voltaria ao
+  // Bruno, ausente, e a proposta continuaria em conflito até um segundo "Refazer".
   // O Bruno ganha da Carla o 03/01 numa troca (ela fica com o 02/01) e depois marca férias nesse dia.
   const trocado = comTroca(comProposta(), '2027-01-02', '2027-01-03', 200);
   const mudado = { ...trocado, ausencias: { 'ferias-bruno': ausencia('bruno', '2027-01-03', '2027-01-03', 'ferias', 201) } };
@@ -512,6 +604,145 @@ test('propostas: refazer devolve a escala aceita nos dias que se encerraram', ()
   const doc = salvarProposta(base(), DEZ, outra, 'ana', AGORA, carimbo(100));
   const { dias } = rebasearProposta(doc, DEZ, DEPOIS);
   for (const dia of DEZEMBRO) assert.equal(dias[dia], dia < '2026-12-10' ? ACEITA_DEZ[dia] : outra[dia], dia);
+});
+
+test('propostas: o que a tela mostra depois de refazer, com mais uma edição, é o que fica gravado (S3)', () => {
+  // O Bruno ganha da Carla o 03/01 numa troca e marca férias nesse dia; refazer passa o 03/01 à Carla, que a proposta
+  // já tinha nele. Controle: com a fusão do dia não mexido de volta, a edição do 20/01 tiraria a gravação da exceção
+  // da versão refeita, e o 03/01 voltaria ao Bruno, ausente.
+  const trocado = comTroca(comProposta(), '2027-01-02', '2027-01-03', 200);
+  const mudado = { ...trocado, ausencias: { 'ferias-bruno': ausencia('bruno', '2027-01-03', '2027-01-03', 'ferias', 201) } };
+  const refeita = rebasearProposta(mudado, JAN, AGORA);
+  const naTela = { ...refeita.dias, '2027-01-20': 'carla' };
+  const confere = (doc, rotulo) => {
+    assert.deepEqual(doc.propostas[JAN].dias, naTela, rotulo);
+    assert.deepEqual(situacaoDaProposta(doc, JAN, AGORA).conflitos, [], `${rotulo}: sem conflito`);
+  };
+  // Refazer e editar o 20/01 numa gravação só, ou refazer, gravar e editar o dia: o gravado é o que a tela mostra.
+  confere(salvarProposta(mudado, JAN, naTela, 'ana', AGORA, carimbo(202)), 'de uma vez');
+  const refeitoSalvo = salvarProposta(mudado, JAN, refeita.dias, 'ana', AGORA, carimbo(202));
+  confere(editarDiaDaProposta(refeitoSalvo, JAN, '2027-01-20', 'carla', 'ana', AGORA, carimbo(203)).documento, 'refeito e editado');
+});
+
+test('propostas: depois de refazer, quem põe de volta num dia trocado o valor de antes tem a escolha gravada (S4)', () => {
+  // Controles: com a fusão de volta, o 13 e o 14/01 iguais aos da versão gravada seriam tomados por "não mexidos" e
+  // seguiriam a troca, calando a escolha; sem o aceite perder a validade, o aceite que o Bruno deu antes da troca
+  // valeria para a versão que a desfaz.
+  const trocado = comTroca(pronta(), '2027-01-13', '2027-01-14', 200);
+  const refeita = rebasearProposta(trocado, JAN, AGORA);
+  assert.deepEqual([refeita.dias['2027-01-13'], refeita.dias['2027-01-14']], ['bruno', 'ana'], 'refazer leva a troca');
+  const escolha = { ...refeita.dias, '2027-01-13': 'ana', '2027-01-14': 'bruno' };
+  const confere = (doc, rotulo) => {
+    assert.deepEqual(doc.propostas[JAN].dias, escolha, rotulo);
+    assert.deepEqual(situacaoDaProposta(doc, JAN, AGORA).faltam, ['bruno'], `${rotulo}: desfazer a troca espera o Bruno`);
+  };
+  confere(salvarProposta(trocado, JAN, escolha, 'ana', AGORA, carimbo(210)), 'de uma vez');
+  let diaADia = salvarProposta(trocado, JAN, refeita.dias, 'ana', AGORA, carimbo(210));
+  diaADia = editarDiaDaProposta(diaADia, JAN, '2027-01-13', 'ana', 'ana', AGORA, carimbo(211)).documento;
+  diaADia = editarDiaDaProposta(diaADia, JAN, '2027-01-14', 'bruno', 'ana', AGORA, carimbo(212)).documento;
+  confere(diaADia, 'dia a dia');
+});
+
+// --- editarDiaDaProposta ---
+
+test('propostas: editar um dia grava só esse dia sobre a versão gravada, com o autor e o aceite dele', () => {
+  // Controle: sem gravar o aceite de quem edita, a Carla ficaria em `faltam`.
+  const doc = congelar(comProposta());
+  const { documento, motivo } = editarDiaDaProposta(doc, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(200, 'cel-carla'));
+  assert.equal(motivo, null);
+  assert.deepEqual(documento.propostas, {
+    [JAN]: { autor: 'carla', dias: { ...PROPOSTA, '2027-01-20': 'carla' }, base: ACEITA_JAN, estado: 'pendente', t: 200, por: 'cel-carla' },
+  });
+  assert.deepEqual(documento.aceites, {
+    '2027-01/ana': doc.aceites['2027-01/ana'],
+    '2027-01/carla': { dias: [...diasDe(PROPOSTA, 'carla'), '2027-01-20'].sort(), t: 200, por: 'cel-carla' },
+  });
+  assert.equal(documento.aceites['2027-01/ana'], doc.aceites['2027-01/ana'], 'o aceite da Ana, que não teve dia mudado, não é regravado');
+  for (const parte of ['pessoas', 'dias', 'ajustes', 'modelo', 'pedidos', 'ausencias']) assert.equal(documento[parte], doc[parte], `${parte} não muda`);
+  const situacao = situacaoDaProposta(documento, JAN, AGORA);
+  assert.deepEqual([situacao.aceitaram, situacao.faltam], [['ana', 'carla'], ['bruno']]);
+  assert.deepEqual(normalizarDocumento(documento), documento, 'a versão editada atravessa a normalização');
+  // O dia vazio vale: ninguém sempre pode.
+  const vazio = editarDiaDaProposta(doc, JAN, '2027-01-20', null, 'ana', AGORA, carimbo(201));
+  assert.equal(vazio.motivo, null);
+  assert.equal(vazio.documento.propostas[JAN].dias['2027-01-20'], null);
+});
+
+test('propostas: editar com o valor que o dia já tem, como no toque duplo, devolve o mesmo documento', () => {
+  // Controle: sem comparar com o valor gravado, o segundo toque carimbaria a proposta e o aceite de novo.
+  const doc = comProposta();
+  const um = editarDiaDaProposta(doc, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(200)).documento;
+  assert.deepEqual(editarDiaDaProposta(um, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(201)), { documento: um, motivo: null });
+  assert.equal(editarDiaDaProposta(um, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(201)).documento, um);
+  assert.equal(editarDiaDaProposta(doc, JAN, '2027-01-01', 'ana', 'bruno', AGORA, carimbo(202)).documento, doc, 'o 01/01 já era da Ana');
+});
+
+test('propostas: editar recusa mês ou dia inválido, autor de fora, mês sem proposta pendente, dia encerrado e pessoa que não pode', () => {
+  // Controle de cada caso: tirar a conferência dele faz a edição gravar.
+  const doc = congelar(comProposta());
+  const comFerias = congelar({ ...comProposta(), ausencias: { ferias: ausencia('bruno', '2027-01-10', '2027-01-12', 'ferias') } });
+  const dezembro = congelar(salvarProposta(base(), DEZ, rodizio(DEZEMBRO, 1), 'ana', AGORA, carimbo(100)));
+  const descartada = congelar(descartarProposta(comProposta(), JAN, carimbo(200)).documento);
+  const efetiva = congelar(efetivarPropostas(pronta(), AGORA, carimbo(300)));
+  const semPendente = 'Janeiro de 2027 não tem proposta esperando aceite.';
+  const casos = [
+    ['mês que não existe', doc, '2027-13', '2027-01-20', 'carla', 'carla', 'Escolha um mês do calendário.'],
+    ['mês herdado de Object.prototype', doc, 'constructor', '2027-01-20', 'carla', 'carla', 'Escolha um mês do calendário.'],
+    ['dia que não existe', doc, JAN, '2027-01-32', 'carla', 'carla', 'Escolha um dia de janeiro de 2027.'],
+    ['dia de outro mês', doc, JAN, '2027-02-01', 'carla', 'carla', 'Escolha um dia de janeiro de 2027.'],
+    ['dia herdado de Object.prototype', doc, JAN, '__proto__', 'carla', 'carla', 'Escolha um dia de janeiro de 2027.'],
+    ['autor que não é do documento', doc, JAN, '2027-01-20', 'carla', 'zeca', 'Escolha quem usa este aparelho.'],
+    ['autor herdado de Object.prototype', doc, JAN, '2027-01-20', 'carla', 'constructor', 'Escolha quem usa este aparelho.'],
+    ['mês sem proposta', doc, '2027-02', '2027-02-01', 'carla', 'carla', 'Fevereiro de 2027 não tem proposta esperando aceite.'],
+    ['proposta descartada', descartada, JAN, '2027-01-20', 'carla', 'carla', semPendente],
+    ['proposta efetiva', efetiva, JAN, '2027-01-20', 'carla', 'carla', semPendente],
+    ['dia encerrado', dezembro, DEZ, '2026-12-01', 'carla', 'carla', 'Ter, 1 de dez já passou.'],
+    ['pessoa ausente', comFerias, JAN, '2027-01-11', 'bruno', 'ana', 'Bruno está de férias em seg, 11 de jan.'],
+    ['pessoa fora do revezamento', doc, JAN, '2027-01-20', 'velho', 'ana', 'Velho não está no revezamento.'],
+    ['pessoa que não é do documento', doc, JAN, '2027-01-20', 'zeca', 'ana', 'Essa pessoa não está no revezamento.'],
+  ];
+  for (const [rotulo, documento, mes, dia, pessoa, autor, esperado] of casos) {
+    const resultado = editarDiaDaProposta(documento, mes, dia, pessoa, autor, AGORA, carimbo(400));
+    assert.equal(resultado.motivo, esperado, rotulo);
+    assert.equal(resultado.documento, documento, `${rotulo}: nada é gravado`);
+  }
+});
+
+test('propostas: a tela de antes de uma troca não a desfaz editando a proposta desatualizada (S5)', () => {
+  // A tela abriu antes da troca e, no toque duplo, manda duas vezes o mesmo dia; depois a Ana e o Bruno aceitam os
+  // dias que a tela mostra. Controle: editando sem conferir se a proposta está desatualizada, a edição grava a base de
+  // agora com os dias de antes da troca, a proposta parece em dia, e efetivar devolve o 13/01 à Ana.
+  const trocado = congelar(comTroca(pronta(), '2027-01-13', '2027-01-14', 200));
+  let doc = trocado;
+  const motivos = [];
+  for (const t of [210, 211]) {
+    const resultado = editarDiaDaProposta(doc, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(t, 'cel-carla'));
+    motivos.push(resultado.motivo);
+    doc = resultado.documento;
+  }
+  for (const pessoa of ['ana', 'bruno']) {
+    doc = aceitarProposta(doc, JAN, pessoa, AGORA, carimbo(220), diasDe(doc.propostas[JAN].dias, pessoa)).documento;
+  }
+  assert.deepEqual(treze(efetivarPropostas(doc, AGORA, carimbo(300))), ['bruno', 'ana'], 'a troca continua');
+  const recusa = 'A escala de janeiro de 2027 mudou depois desta proposta. Refaça a proposta antes de editar.';
+  assert.deepEqual(motivos, [recusa, recusa]);
+  assert.deepEqual(doc.propostas, trocado.propostas, 'nenhuma das duas edições foi gravada');
+  assert.equal(situacaoDaProposta(doc, JAN, AGORA).desatualizada, true);
+});
+
+test('propostas: refazer leva a troca para a proposta, e daí em diante a edição vale e a troca sobrevive à efetivação', () => {
+  // Controle: refazendo sem a fusão de três vias (os dias da proposta como estavam), a efetivação desfaria a troca.
+  const trocado = comTroca(pronta(), '2027-01-13', '2027-01-14', 200);
+  let doc = salvarProposta(trocado, JAN, rebasearProposta(trocado, JAN, AGORA).dias, 'carla', AGORA, carimbo(210, 'cel-carla'));
+  doc = editarDiaDaProposta(doc, JAN, '2027-01-20', 'carla', 'carla', AGORA, carimbo(211, 'cel-carla')).documento;
+  assert.deepEqual(doc.propostas[JAN].dias, { ...PROPOSTA, '2027-01-13': 'bruno', '2027-01-14': 'ana', '2027-01-20': 'carla' });
+  const situacao = situacaoDaProposta(doc, JAN, AGORA);
+  assert.deepEqual([situacao.desatualizada, situacao.faltam], [false, ['ana', 'bruno']], 'a troca mudou os dias da Ana e do Bruno');
+  for (const pessoa of situacao.faltam) doc = aceitarProposta(doc, JAN, pessoa, AGORA, carimbo(212)).documento;
+  const efetivado = efetivarPropostas(doc, AGORA, carimbo(300));
+  assert.equal(efetivado.propostas[JAN].estado, 'efetiva');
+  assert.deepEqual(treze(efetivado), ['bruno', 'ana'], 'a troca continua');
+  assert.equal(efetivado.dias['2027-01-20'].p, 'carla', 'e a edição da Carla vale');
 });
 
 // --- validarDiaDaProposta ---
@@ -544,23 +775,26 @@ test('propostas: o mês "constructor" ou inválido vindo de fora é recusado', (
   // Controle: sem a conferência do mês, aceitar e descartar respondem 'sem-proposta', e a situação, estado null.
   const doc = pronta();
   const modelo = { semana: ['carla', 'ana', 'bruno', 'carla', 'ana', 'bruno', 'carla'], girar: true };
+  // ['2027-01'] vira o texto "2027-01": só o typeof de datas.ehMes o recusa.
   const ruins = [
     'constructor', '__proto__', 'toString', 'hasOwnProperty', '2027-13', '2027-00', '2027-1', '27-01', '2027-01-01',
-    ' 2027-01', 'janeiro', '', null, undefined, 202701,
+    ' 2027-01', 'janeiro', '', null, undefined, 202701, ['2027-01'],
   ];
   for (const mes of ruins) {
-    const nome = String(mes);
+    const nome = JSON.stringify(mes) ?? String(mes);
     assert.throws(() => envolvidos(doc, mes), TypeError, `envolvidos ${nome}`);
     assert.throws(() => situacaoDaProposta(doc, mes, AGORA), TypeError, `situação ${nome}`);
     assert.throws(() => rebasearProposta(doc, mes, AGORA), TypeError, `refazer ${nome}`);
     assert.throws(() => salvarProposta(doc, mes, PROPOSTA, 'ana', AGORA, carimbo(400)), TypeError, `salvar ${nome}`);
     assert.throws(() => propostaDoModelo(doc, modelo, ORDEM, mes, 1), TypeError, `modelo ${nome}`);
-    for (const [acao, decidir] of [
-      ['aceitar', () => aceitarProposta(doc, mes, 'ana', AGORA, carimbo(400))],
-      ['descartar', () => descartarProposta(doc, mes, carimbo(400))],
+    for (const [acao, decidir, esperado] of [
+      ['aceitar', () => aceitarProposta(doc, mes, 'ana', AGORA, carimbo(400)), 'mes-invalido'],
+      ['aceitar com os dias vistos', () => aceitarProposta(doc, mes, 'ana', AGORA, carimbo(400), []), 'mes-invalido'],
+      ['descartar', () => descartarProposta(doc, mes, carimbo(400)), 'mes-invalido'],
+      ['editar', () => editarDiaDaProposta(doc, mes, '2027-01-20', 'carla', 'ana', AGORA, carimbo(400)), 'Escolha um mês do calendário.'],
     ]) {
       const resultado = decidir();
-      assert.equal(resultado.motivo, 'mes-invalido', `${acao} ${nome}`);
+      assert.equal(resultado.motivo, esperado, `${acao} ${nome}`);
       assert.equal(resultado.documento, doc, `${acao} ${nome}: nada muda`);
     }
   }

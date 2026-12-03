@@ -29,13 +29,34 @@
  * VENCIDO E DESATUALIZADO
  * -----------------------
  * São calculados na leitura (situacaoDoPedido), nunca gravados. Um pedido com
- * um dia encerrado está vencido; um pedido pendente cujo dono de algum dia
- * mudou desde que foi feito (alguém ficou com o dia, a pessoa saiu do
- * revezamento) está desatualizado. Só o pedido que espera resposta vence ou
+ * um dia encerrado está vencido. Um pedido pendente está desatualizado quando
+ * o dono de algum dia não é mais o que ele espera (alguém ficou com o dia, a
+ * pessoa saiu do revezamento) ou quando algum dia dele foi gravado depois dele
+ * (o carimbo do dia é maior que o do pedido). A segunda regra fecha a
+ * "ressurreição": o dia vai para outra pessoa e volta ao dono, e sem ela o
+ * pedido voltaria a esperar resposta e o link velho valeria de novo. Por ela,
+ * desatualizado é para sempre. Só o pedido que espera resposta vence ou
  * desatualiza: o decidido (aceito, recusado ou cancelado) fica como foi, porque
  * foi o que valeu. Recusar e cancelar só mudam o estado e não olham os dias, e
  * por isso o pedido vencido ou desatualizado ainda se encerra por quem o
  * recebeu ou o fez; só aceitar revalida.
+ *
+ * PENDENTE COM MOTIVO
+ * -------------------
+ * O pedido pendente que o aceite recusaria agora (quem recebe saiu do
+ * revezamento ou está ausente num dia de entrega, quem pediu está ausente num
+ * dia de recebe) continua pendente, porque pode voltar a valer (a ausência é
+ * cancelada), mas a situação traz o motivo, o mesmo do aceite: a tela esconde
+ * "Aceitar" e mostra a frase. Ele continua ocupando os dias dele na criação de
+ * outro pedido; quem quer pedir o mesmo dia a outra pessoa cancela este antes.
+ *
+ * A FRASE NA PESSOA CERTA
+ * -----------------------
+ * Quando quem age ou lê é o ausente, a frase fala com ele e diz o que fazer
+ * ("Você marcou férias em sex, 4 de dez. Cancele a ausência ou recuse o
+ * pedido."); quando é a outra pessoa, fica na 3ª pessoa ("Bruno marcou férias
+ * em sex, 4 de dez."). Por isso a situação recebe quem lê, e as listas passam
+ * a pessoa delas.
  *
  * O QUE SE CARIMBA
  * ----------------
@@ -58,13 +79,23 @@
  * (edicao.js, proximoCarimbo).
  */
 import { motivoDaAusencia } from './ausencias.js';
-import { ehChave } from './datas.js';
-import { LIMITE_DO_PEDIDO, ajustesDe, ehId, nomeDe, pessoasAtivas } from './escala.js';
+import { LIMITE_DO_PEDIDO, ajustesDe, ehId, listaDeDias, nomeDe, pessoasAtivas } from './escala.js';
 import { diaEncerrado, pessoaDoDia } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
 
 /** O que a tela diz de um pedido que não está neste aparelho: o link chegou antes do pedido, ou o id é inventado. */
 const SEM_PEDIDO = 'Este pedido ainda não chegou a este aparelho. Sincronize e tente de novo.';
+
+/**
+ * O que fazer, dito a quem está ausente num dia do pedido, conforme o que essa
+ * pessoa faz com ele: quem cria, quem recebe (ao aceitar ou ao ler) e quem
+ * pediu (ao ler o próprio pedido).
+ */
+const CONSERTO = {
+  criar: 'Cancele a ausência ou escolha outro dia.',
+  para: 'Cancele a ausência ou recuse o pedido.',
+  de: 'Cancele a ausência ou o pedido.',
+};
 
 /** Ordem de texto simples, igual em todo aparelho (localeCompare muda com o idioma). */
 function comparar(a, b) {
@@ -114,6 +145,15 @@ function primeiroForaDoDono(documento, pedido) {
   return diasDoPedido(pedido).find(({ dia, dono }) => pessoaDoDia(documento, dia) !== dono)?.dia;
 }
 
+/**
+ * O primeiro dia do pedido gravado na escala depois dele, ou undefined. O
+ * carimbo é o relógio lógico (edicao.proximoCarimbo): quem grava o dia depois
+ * de ver o pedido carimba acima dele, e o igual é do mesmo instante.
+ */
+function primeiroMexidoDepois(documento, pedido) {
+  return diasDoPedido(pedido).find(({ dia }) => (documento.dias[dia]?.t ?? 0) > pedido.t)?.dia;
+}
+
 /** A frase que diz de quem o dia é agora. */
 function fraseDoDono(documento, dia) {
   const dono = pessoaDoDia(documento, dia);
@@ -132,12 +172,15 @@ function motivoDePessoas(documento, { de, para }) {
  * A frase de quem receberia um dia em que está ausente, ou null. Ninguém
  * recebe um dia em que está ausente: `para` recebe os de entrega, e `de`, os de
  * recebe. Quem entrega pode estar ausente no dia que entrega.
+ *
+ * Se o ausente é `quem` (quem age ou lê), a frase fala com ele e termina no
+ * que fazer (`conserto`, de CONSERTO); a ausência do outro fica na 3ª pessoa.
  */
-function motivoDeAusencias(documento, { de, para, entrega, recebe }) {
-  for (const [quem, dias] of [[para, entrega], [de, recebe]]) {
+function motivoDeAusencias(documento, { de, para, entrega, recebe }, quem, conserto) {
+  for (const [ausente, dias] of [[para, entrega], [de, recebe]]) {
     for (const dia of dias) {
-      const motivo = motivoDaAusencia(documento, quem, dia);
-      if (motivo) return motivo;
+      const motivo = motivoDaAusencia(documento, ausente, dia, quem);
+      if (motivo) return ausente === quem ? `${motivo} ${conserto}` : motivo;
     }
   }
   return null;
@@ -156,19 +199,12 @@ function motivoDeForma({ de, para, entrega, recebe }) {
   return null;
 }
 
-/** Uma lista de dias em ordem e sem repetição, ou null se não é lista ou tem um dia que não existe. */
-function diasEmOrdem(lista) {
-  // Array.from lê o buraco de uma lista esparsa como undefined, e o every o visita; sem ele o every pula o buraco.
-  const dias = Array.isArray(lista) ? Array.from(lista) : null;
-  if (!dias || !dias.every((dia) => ehChave(dia))) return null;
-  return [...new Set(dias)].sort();
-}
-
 /**
  * O primeiro dia (em ordem) do pedido novo que já está num pedido que espera
- * resposta, ou undefined. Conta só o pedido pendente e em vigor: o decidido, o
- * vencido e o desatualizado não ocupam o dia, e um pedido que já não pode ser
- * aceito não pode travar quem precisa pedir o mesmo dia.
+ * resposta, ou undefined. Conta só o pedido pendente: o decidido, o vencido e o
+ * desatualizado não ocupam o dia, porque nunca mais vão ser aceitos e não
+ * podem travar quem precisa pedir o mesmo dia. O pendente com motivo ocupa:
+ * ele volta a valer quando o motivo some (a ausência é cancelada).
  */
 function primeiroDiaOcupado(documento, novo, agora) {
   const dias = new Set(diasDoPedido(novo).map(({ dia }) => dia));
@@ -195,8 +231,8 @@ function primeiroDiaOcupado(documento, novo, agora) {
  */
 export function criarPedido(documento, id, dados, agora, carimbo) {
   const { de, para } = dados;
-  const entrega = diasEmOrdem(dados.entrega);
-  const recebe = diasEmOrdem(dados.recebe ?? []);
+  const entrega = listaDeDias(dados.entrega);
+  const recebe = listaDeDias(dados.recebe ?? []);
   if (!ehId(id) || pedidoGravado(documento, id) || typeof de !== 'string' || typeof para !== 'string') {
     return semMudar(documento, 'Este pedido não pôde ser criado. Tente de novo.');
   }
@@ -210,7 +246,8 @@ export function criarPedido(documento, id, dados, agora, carimbo) {
   if (encerrado) return semMudar(documento, `${maiuscula(diaCurto(encerrado))} já passou.`);
   const trocado = primeiroForaDoDono(documento, novo);
   if (trocado) return semMudar(documento, fraseDoDono(documento, trocado));
-  const ausencia = motivoDeAusencias(documento, novo);
+  // Quem cria é `de`: a ausência dele num dia de recebe fala com ele.
+  const ausencia = motivoDeAusencias(documento, novo, de, CONSERTO.criar);
   if (ausencia) return semMudar(documento, ausencia);
   const ocupado = primeiroDiaOcupado(documento, novo, agora);
   if (ocupado) return semMudar(documento, `${maiuscula(diaCurto(ocupado))} já tem um pedido esperando resposta.`);
@@ -222,14 +259,21 @@ export function criarPedido(documento, id, dados, agora, carimbo) {
 /**
  * A situação de um pedido neste instante: o estado gravado, ou vencido e
  * desatualizado, que só se calculam na leitura (e só para o pedido pendente).
- * Vencido vem antes de desatualizado.
+ * Vencido vem antes de desatualizado, e o dono mudado antes do dia gravado
+ * depois do pedido, porque diz mais.
+ *
+ * O pendente que o aceite recusaria agora vem com o motivo do aceite (pessoa
+ * fora do revezamento, ausência), e o estado continua pendente. A frase da
+ * ausência fala com `quemLe` quando é dele.
  * @param {object} documento
  * @param {string} id
  * @param {Date} agora
+ * @param {string} [quemLe] o "eu" do aparelho
  * @returns {{estado: 'inexistente'|'pendente'|'aceito'|'recusado'|'cancelado'|'vencido'|'desatualizado', pedido: object|null, motivo: string|null}}
- *   `pedido`: o registro gravado (null se não existe); `motivo`: a frase da tela, nos estados vencido e desatualizado
+ *   `pedido`: o registro gravado (null se não existe); `motivo`: a frase da tela, nos estados vencido e desatualizado e
+ *   no pendente que não pode ser aceito
  */
-export function situacaoDoPedido(documento, id, agora) {
+export function situacaoDoPedido(documento, id, agora, quemLe) {
   const pedido = pedidoGravado(documento, id);
   if (!pedido) return { estado: 'inexistente', pedido: null, motivo: null };
   if (pedido.estado !== 'pendente') return { estado: pedido.estado, pedido, motivo: null };
@@ -237,7 +281,11 @@ export function situacaoDoPedido(documento, id, agora) {
   if (encerrado) return { estado: 'vencido', pedido, motivo: `Este pedido venceu: ${diaCurto(encerrado)} já passou.` };
   const trocado = primeiroForaDoDono(documento, pedido);
   if (trocado) return { estado: 'desatualizado', pedido, motivo: fraseDoDono(documento, trocado) };
-  return { estado: 'pendente', pedido, motivo: null };
+  const mexido = primeiroMexidoDepois(documento, pedido);
+  if (mexido) return { estado: 'desatualizado', pedido, motivo: `${maiuscula(diaCurto(mexido))} mudou depois deste pedido.` };
+  const conserto = quemLe === pedido.para ? CONSERTO.para : CONSERTO.de;
+  const impedimento = motivoDePessoas(documento, pedido) ?? motivoDeAusencias(documento, pedido, quemLe, conserto);
+  return { estado: 'pendente', pedido, motivo: impedimento };
 }
 
 /**
@@ -271,7 +319,8 @@ function podeDecidir(documento, id, pessoa, acao) {
 /**
  * Aceita um pedido: revalida tudo no documento recebido e, se vale, põe os dias
  * de entrega com `para` e os de recebe com `de`. Só o pedido e esses dias são
- * carimbados.
+ * carimbados. A revalidação é a de situacaoDoPedido, lida por quem aceita: o
+ * pedido tem de estar pendente e sem motivo.
  * @param {object} documento
  * @param {string} id
  * @param {string} pessoa quem aceita: tem de ser `para`
@@ -284,10 +333,8 @@ export function aceitarPedido(documento, id, pessoa, agora, carimbo) {
   if (motivo) return semMudar(documento, motivo);
   // Um pedido gravado já passou pela normalização, que não deixa passar o que quebra a forma: isto é a segunda trava.
   if (motivoDeForma(pedido)) return semMudar(documento, 'Este pedido não está completo. Peça a quem o fez que crie outro.');
-  const situacao = situacaoDoPedido(documento, id, agora);
-  if (situacao.estado !== 'pendente') return semMudar(documento, situacao.motivo);
-  const impedimento = motivoDePessoas(documento, pedido) ?? motivoDeAusencias(documento, pedido);
-  if (impedimento) return semMudar(documento, impedimento);
+  const situacao = situacaoDoPedido(documento, id, agora, pessoa);
+  if (situacao.estado !== 'pendente' || situacao.motivo) return semMudar(documento, situacao.motivo);
 
   const dias = { ...documento.dias };
   for (const dia of pedido.entrega) dias[dia] = { p: pedido.para, t: carimbo.t, por: carimbo.por };
@@ -333,12 +380,12 @@ export function cancelarPedido(documento, id, pessoa, agora, carimbo) {
   return mudarEstado(documento, id, pessoa, 'cancelar', 'cancelado', carimbo);
 }
 
-/** Os pedidos em que a pessoa ocupa o lado `lado` ('de' ou 'para'), cada um com a sua situação e o id. */
+/** Os pedidos em que a pessoa ocupa o lado `lado` ('de' ou 'para'), cada um com a sua situação, lida por ela, e o id. */
 function pedidosDaPessoa(documento, lado, pessoa, agora) {
   const primeiroDia = (pedido) => diasDoPedido(pedido)[0].dia;
   return Object.keys(documento.pedidos)
     .filter((id) => documento.pedidos[id][lado] === pessoa)
-    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora) }))
+    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora, pessoa) }))
     .sort((a, b) => {
       const [esperaA, esperaB] = [a.estado === 'pendente', b.estado === 'pendente'];
       if (esperaA !== esperaB) return esperaA ? -1 : 1;
@@ -351,6 +398,7 @@ function pedidosDaPessoa(documento, lado, pessoa, agora) {
 /**
  * Os pedidos que a pessoa recebeu, com a situação de cada um: os pendentes
  * primeiro, o de dia mais próximo antes; depois os demais, o mais recente antes.
+ * O pendente que ela não pode aceitar agora vem com o motivo, dito a ela.
  * @param {object} documento
  * @param {string} pessoa
  * @param {Date} agora
