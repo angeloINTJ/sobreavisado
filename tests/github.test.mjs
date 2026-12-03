@@ -169,3 +169,22 @@ test('github: cada pedido tem o seu limite, e o que terminou não é abortado de
   assert.deepEqual(sinais.map((sinal) => sinal.aborted), [false, false, false, false], 'nenhum pedido terminado foi abortado');
   assert.equal(github.arquivos.get('escala.json').conteudo, 'b');
 });
+
+test('github: o corpo que falha no meio é rede, e o que não é JSON é inesperado', async () => {
+  // A rede que cai no meio do corpo chega como TypeError; um portal de wi-fi no
+  // caminho devolve uma página que não é JSON (SyntaxError). Os dois são falhas
+  // que a tela sabe explicar, e não defeitos do app: em `decidir`, um defeito
+  // sobe como exceção, e a falha vira motivo.
+  // Controle negativo: sem traduzir o erro da leitura, sai TypeError e SyntaxError crus.
+  const corpoQueCai = async () => new Response(new ReadableStream({
+    start(controle) { controle.error(new TypeError('network error')); },
+  }), { status: 200 });
+  const cai = criarClienteGitHub(CONEXAO, { fetch: corpoQueCai, tempoLimite: 1000 });
+  await falhaCom(cai.ler(), 'rede');
+  await falhaCom(cai.gravar('x', null), 'rede');
+
+  const portal = async () => new Response('<html>Entre na rede do hotel</html>', { status: 200 });
+  const naoJson = criarClienteGitHub(CONEXAO, { fetch: portal, tempoLimite: 1000 });
+  await falhaCom(naoJson.ler(), 'inesperado');
+  await falhaCom(naoJson.gravar('x', null), 'inesperado');
+});

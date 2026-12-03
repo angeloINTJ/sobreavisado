@@ -133,7 +133,15 @@ export function criarClienteGitHub(
       } catch {
         throw new ErroDoGitHub('rede');
       }
-      return ler(resposta);
+      try {
+        return await ler(resposta);
+      } catch (erro) {
+        if (erro instanceof ErroDoGitHub) throw erro;
+        // A leitura do corpo também falha por fora do app: a rede que cai no meio
+        // chega como TypeError, e um corpo que não é JSON (um portal de wi-fi no
+        // caminho) como SyntaxError. São falhas que a tela explica, não defeitos.
+        throw new ErroDoGitHub(erro instanceof SyntaxError ? 'inesperado' : 'rede', resposta.status);
+      }
     })();
     // Se o limite vence, o que o pedido der depois não tem mais quem espere.
     pedido.catch(() => {});
