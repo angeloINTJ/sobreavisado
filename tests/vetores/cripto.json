@@ -1,0 +1,29 @@
+{
+  "dadoAdicional": "sobreavisado/escala/1",
+  "chave": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "envelope": {
+    "formato": 1,
+    "iv": "yMfGxcTDwsHAv769",
+    "dados": "VxSDfABXIdTtNeu+jbA3YRa3KXxHxQHZusqvIlLqbeoBf5HQoKTZaRXekO07g0ffvB3T6mI/Vae8JYVxr9LAhLzsjlXITG1liybxZTzAo058boxpkr8fmokSDee7tg792+fk7KV5b6lNKSnxTqRJx2JP/CIP2HT1+DRRPXDRDWUQlpTE"
+  },
+  "texto": "{\"formato\":1,\"pessoas\":{\"ana\":{\"nome\":\"Conceição Araújo\"}},\"dias\":{\"2026-12-01\":{\"p\":\"ana\",\"t\":1,\"por\":\"vetor\"}}}",
+  "recusados": [
+    {
+      "motivo": "byte trocado",
+      "envelope": {
+        "formato": 1,
+        "iv": "yMfGxcTDwsHAv769",
+        "dados": "VxSDfABWIdTtNeu+jbA3YRa3KXxHxQHZusqvIlLqbeoBf5HQoKTZaRXekO07g0ffvB3T6mI/Vae8JYVxr9LAhLzsjlXITG1liybxZTzAo058boxpkr8fmokSDee7tg792+fk7KV5b6lNKSnxTqRJx2JP/CIP2HT1+DRRPXDRDWUQlpTE"
+      }
+    },
+    {
+      "motivo": "outra chave",
+      "chave": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "envelope": {
+        "formato": 1,
+        "iv": "yMfGxcTDwsHAv769",
+        "dados": "VxSDfABXIdTtNeu+jbA3YRa3KXxHxQHZusqvIlLqbeoBf5HQoKTZaRXekO07g0ffvB3T6mI/Vae8JYVxr9LAhLzsjlXITG1liybxZTzAo058boxpkr8fmokSDee7tg792+fk7KV5b6lNKSnxTqRJx2JP/CIP2HT1+DRRPXDRDWUQlpTE"
+      }
+    }
+  ]
+}

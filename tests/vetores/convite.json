@@ -1,0 +1,41 @@
+{
+  "validos": [
+    {
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6ImdpdGh1Yl9wYXRfMTFBQkNERUZHMDEyMzQ1Njc4OV9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODlBQkNERUZHSElKIiwiY2hhdmUiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiYXBwIjoiaHR0cHM6Ly9hbmdlbG9pbnRqLmdpdGh1Yi5pby9zb2JyZWF2aXNhZG8vIn0",
+      "esperado": {
+        "dono": "angeloINTJ",
+        "repo": "sobreavisado-dados",
+        "caminho": "escala.json",
+        "token": "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
+        "chave": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "app": "https://angelointj.github.io/sobreavisado/"
+      }
+    }
+  ],
+  "recusados": [
+    {
+      "motivo": "não é base64",
+      "codigo": "isto não é um convite"
+    },
+    {
+      "motivo": "versão mais nova",
+      "codigo": "eyJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6ImdpdGh1Yl9wYXRfMTFBQkNERUZHMDEyMzQ1Njc4OV9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODlBQkNERUZHSElKIiwiY2hhdmUiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiYXBwIjoiaHR0cHM6Ly9hbmdlbG9pbnRqLmdpdGh1Yi5pby9zb2JyZWF2aXNhZG8vIiwidiI6OTl9"
+    },
+    {
+      "motivo": "sem token",
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6IiIsImNoYXZlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsImFwcCI6Imh0dHBzOi8vYW5nZWxvaW50ai5naXRodWIuaW8vc29icmVhdmlzYWRvLyJ9"
+    },
+    {
+      "motivo": "chave curta",
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6ImdpdGh1Yl9wYXRfMTFBQkNERUZHMDEyMzQ1Njc4OV9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODlBQkNERUZHSElKIiwiY2hhdmUiOiJhYmMiLCJhcHAiOiJodHRwczovL2FuZ2Vsb2ludGouZ2l0aHViLmlvL3NvYnJlYXZpc2Fkby8ifQ"
+    },
+    {
+      "motivo": "app sem https",
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6ImdpdGh1Yl9wYXRfMTFBQkNERUZHMDEyMzQ1Njc4OV9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODlBQkNERUZHSElKIiwiY2hhdmUiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiYXBwIjoiaHR0cDovL2V4ZW1wbG8uY29tLyJ9"
+    },
+    {
+      "motivo": "caminho que sobe de pasta",
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiLi4vZm9yYS5qc29uIiwidG9rZW4iOiJnaXRodWJfcGF0XzExQUJDREVGRzAxMjM0NTY3ODlfYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg5QUJDREVGR0hJSiIsImNoYXZlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsImFwcCI6Imh0dHBzOi8vYW5nZWxvaW50ai5naXRodWIuaW8vc29icmVhdmlzYWRvLyJ9"
+    }
+  ]
+}
