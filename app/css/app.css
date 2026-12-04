@@ -592,6 +592,12 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 
 /* ---------- o construtor da escala ---------- */
 
+/* As faixas do mês no construtor (a proposta que espera aceite, o mês anterior que
+   ainda não vale): um item da grade, que o desenho do rascunho refaz. Vazio, ele
+   sai da grade e não abre uma folga a mais. */
+.faixas-do-mes { display: grid; gap: var(--espaco-5); min-width: 0; }
+.faixas-do-mes:empty { display: none; }
+
 /* O alto da célula: o número e, no dia fixo, o alfinete (o ícone `fixo`, Lucide
    pin) ao lado dele, em tinta-2, fora da foto, que ele cobriria. O alfinete tem
    16 px, e não 20: a 390 px de largura a célula tem 42 px por dentro, e o

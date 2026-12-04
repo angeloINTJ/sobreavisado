@@ -458,6 +458,19 @@ test('rascunho: conferir contra o documento de agora recusa o dia de quem ficou 
   assert.equal(conferirRascunho(ferias, vazio, ANTES_DE_AGOSTO), null);
 });
 
+// Controle negativo: agrupar os dias só pela pessoa junta as férias e o dia indisponível de Ana numa frase, com o verbo
+// do primeiro dia para os dois.
+test('rascunho: a recusa separa, da mesma pessoa, as férias e o dia indisponível, numa frase cada', () => {
+  const doc = documento();
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
+  const [primeiro, , terceiro] = diasDoMes(AGOSTO).filter((dia) => rascunho.dias[dia] === 'ana');
+  const duas = comAusencias(doc, { f: ausencia('ana', primeiro, primeiro), i: ausencia('ana', terceiro, terceiro, 'indisponivel') });
+  assert.equal(conferirRascunho(duas, rascunho, ANTES_DE_AGOSTO),
+    `Ana marcou férias em ${diaCurtoDe(primeiro)} depois que você montou o mês. `
+    + `Ana marcou que está indisponível em ${diaCurtoDe(terceiro)} depois que você montou o mês. `
+    + 'Toque em Sugerir de novo para refazer esses dias.');
+});
+
 test('rascunho: a recusa de um dia só de quem saiu, no singular', () => {
   const doc = documento();
   const dia = '2027-08-11';

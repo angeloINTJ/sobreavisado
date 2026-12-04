@@ -34,8 +34,10 @@
  * o rascunho começou). É um formulário: uma sincronia não redesenha a tela
  * (app.js), para não apagar o que se monta; um aviso diz que a escala mudou
  * em outro aparelho. Escolher, soltar e Sugerir de novo atualizam o próprio
- * DOM (o calendário, a legenda, os avisos e o painel), lendo o documento de
- * agora; o resto fica como foi desenhado.
+ * DOM (as faixas do mês, o calendário, a legenda, os avisos e o painel),
+ * lendo o documento de agora; o resto fica como foi desenhado. A faixa da
+ * proposta acompanha o rascunho: depois de Sugerir de novo ou de soltar, a
+ * proposta já não é o que ele mostra, e ela diz só que o mês tem uma.
  *
  * PROPOR
  * ------
@@ -70,9 +72,13 @@
  *
  * O RELÓGIO
  * ---------
- * O desenho usa ctx.agora, o relógio do app. As ações usam o instante do
- * toque: a tela é um formulário, que o relógio de cada minuto não redesenha, e
- * um dia que se encerrou com ela aberta já fica com a escala aceita.
+ * O desenho usa ctx.agora, o relógio do app, que ele acerta a cada redesenho:
+ * o calendário (o dia de hoje, o que já passou) e as faixas saem dele, também
+ * quando escolher, soltar ou Sugerir de novo redesenham o rascunho. A tela é
+ * um formulário, que o relógio de cada minuto não redesenha: o dia que se
+ * encerra com ela aberta continua desenhado como estava. As ações usam o
+ * instante do toque: escolher recusa esse dia, e Sugerir de novo e o Propor
+ * põem nele o da escala aceita.
  */
 import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { salvarProposta, situacaoDaProposta } from '../../dominio/propostas.js';
@@ -182,7 +188,7 @@ export function telaConstrutor(ctx, parametro) {
     const comeco = comecarRascunho(documento, mes, agora);
     rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
   }
-  const { rascunho: inicial, resultado } = rascunhos.get(mes);
+  const { resultado } = rascunhos.get(mes);
 
   // ---- o mês
   const escolhaDoMes = h('select', {
@@ -199,6 +205,9 @@ export function telaConstrutor(ctx, parametro) {
   }
 
   // ---- as partes que cada escolha redesenha
+  // As faixas do mês (a proposta que espera aceite e o mês anterior que ainda não vale), fora de região viva: o que muda
+  // nelas acompanha uma ação que já tem o seu aviso.
+  const lugarDasFaixas = h('div', { class: 'faixas-do-mes' });
   const lugarDoCalendario = h('div', {});
   const legenda = h('p', { class: 'apoio-texto' });
   const regiaoDosAvisos = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DOS_AVISOS });
@@ -213,10 +222,15 @@ export function telaConstrutor(ctx, parametro) {
     document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
   };
 
-  /** Redesenha o calendário, a legenda, os avisos e o painel com o rascunho e o documento de agora. */
+  /** Redesenha as faixas do mês, o calendário, a legenda, os avisos e o painel com o rascunho e o documento de agora. */
   const desenharRascunho = () => {
     const { rascunho, avisos } = rascunhos.get(mes);
-    const calendario = calendarioDaProposta({ ...ctx, agora: new Date() }, {
+    const atual = estado.documento;
+    preencher(lugarDasFaixas, [
+      [avisoDaPropostaDoMes(atual, rascunho, ctx.agora), 'neutro'],
+      [avisoDoMesAnterior(atual, mes, ctx.agora), 'alerta'],
+    ].filter(([frase]) => frase).map(([frase, tom]) => faixa(frase, tom)));
+    const calendario = calendarioDaProposta(ctx, {
       mes, dias: rascunho.dias, rotulo: `Rascunho da escala de ${doMes}`, aoTocar: abrirDia, fixos: rascunho.fixos, destacar: false,
     });
     preencher(lugarDoCalendario, calendario);
@@ -322,18 +336,13 @@ export function telaConstrutor(ctx, parametro) {
     },
   });
 
-  const contexto = [
-    [avisoDaPropostaDoMes(documento, inicial, agora), 'neutro'],
-    [avisoDoMesAnterior(documento, mes, agora), 'alerta'],
-  ].filter(([frase]) => frase).map(([frase, tom]) => faixa(frase, tom));
-
   const conteudo = [
     cabeca,
     campo({
       id: ID_DO_MES, rotulo: 'Mês', controle: escolhaDoMes,
       ajuda: 'A proposta cobre o mês inteiro e só vale quando todos com dia no mês aceitarem. Os dias que já passaram ficam como estão.',
     }),
-    contexto,
+    lugarDasFaixas,
     lugarDoCalendario,
     legenda,
     // A região dos avisos e as ações são UM item da grade: vazia, a região não abre uma folga a mais.

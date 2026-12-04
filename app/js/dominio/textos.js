@@ -230,7 +230,7 @@ function decimosDeDia(valor, unidade) {
 
 /**
  * Um número de dias, sem o sinal e com uma casa: "4 dias", "1 dia", "0,5
- * dia", "3,5 dias". O plural vale a partir de 2 e no zero ("zero dias"); de
+ * dia", "3,5 dias". O plural vale a partir de 2 e no zero ("0 dias"); de
  * 0,1 a 1,9 fica no singular ("1,5 dia"), como se fala.
  * @param {number} valor inteiro, em 1/unidade de dia
  * @param {number} unidade inteiro positivo: quantas partes tem um dia

@@ -1883,6 +1883,9 @@ async function principal() {
         'o mês sem proposta e sem escala aceita abre com a sugestão do domínio');
       assert.equal(await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesD)}` }).count(), 1, 'o primário diz o mês');
       await a.getByText(LEGENDA_DO_CONSTRUTOR).waitFor();
+      // Sem faixa do mês, o lugar delas sai da grade: entre o campo do mês e o calendário fica só a folga da grade.
+      assert.equal(await a.locator('.faixas-do-mes > *').count(), 0, 'o mês não tem faixa');
+      assert.equal(await vaoEntre(a, '.campo:has(#construtor-mes)', '.calendario'), 24, 'o lugar vazio das faixas não abre folga');
     });
 
     await passo('construtor: tocar num dia o fixa (o alfinete, o rótulo, o aviso e o foco), também com "Ninguém"; o painel acompanha a escolha; cada mês guarda o seu rascunho', async () => {
@@ -2127,8 +2130,14 @@ async function principal() {
       // Montar de novo começa pela proposta.
       await a.goto(`${base}#/montar/${mesD}`);
       await esperarOMes(a, mesD);
-      await a.getByText(`${maiuscula(nomeDoMes(mesD))} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`, { exact: true }).waitFor();
+      const estaAqui = `${maiuscula(nomeDoMes(mesD))} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`;
+      await a.getByText(estaAqui, { exact: true }).waitFor();
       assert.deepEqual(await pessoasDoCalendario(a, depois, mesD), depois.propostas[mesD].dias, 'o rascunho começa pelos dias da proposta');
+      // Sugerir de novo refaz o rascunho pela sugestão: a proposta já não é o que ele mostra, e a faixa diz só que ela espera aceite.
+      await a.getByRole('button', { name: 'Sugerir de novo' }).click();
+      await a.getByText(`${maiuscula(nomeDoMes(mesD))} já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.`, { exact: true }).waitFor();
+      assert.equal(await a.getByText(estaAqui, { exact: true }).count(), 0, 'a faixa acompanha o rascunho');
+      assert.deepEqual(await regioesDaProposta(a), TRES_REGIOES_VIVAS, 'a faixa não é região viva');
 
       // Os passos seguintes contam com o mês sem proposta: ela é descartada, depois de subir.
       await esperarSemPendencia(a, 'a proposta subiu');
