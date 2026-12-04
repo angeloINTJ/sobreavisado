@@ -1,25 +1,42 @@
 # Sobreavisado
 
-A escala do celular do sobreaviso: quem está com ele agora, até quando, quem vem depois, a semana e o mês, com a foto de cada um. Os colegas do revezamento veem e editam a mesma escala, cada um no seu celular, e um widget mostra tudo na tela inicial do Android.
+A escala do celular do sobreaviso: quem está com ele agora, até quando, quem vem depois, a semana e o mês, com a foto de cada um. Os colegas do revezamento veem a mesma escala, cada um no seu celular, e a mudam por acordo: a escala nova de um mês e cada troca de dia só valem quando quem é afetado aceita. Um widget mostra tudo na tela inicial do Android.
 
-É um PWA, como o `cipar`: abre no Chrome do celular ou do computador e pode ser instalado na tela inicial. O widget é um app Android pequeno, à parte, que só lê a escala.
+É um PWA, como o `cipar`: abre no Chrome do Android ou do computador e no Safari do iPhone, e pode ser instalado na tela inicial. O widget é um app Android pequeno, à parte, que só lê a escala.
 
 ## O que faz
 
 | Tela | O que mostra e o que se faz nela |
 | --- | --- |
-| Agora | A foto e o nome de quem está com o celular, até quando ("até amanhã às 08:00") e quem recebe depois. Tocar na foto abre a conversa com a pessoa no WhatsApp. Embaixo, a semana com a foto de cada dia e os próximos dias de quem usa o aparelho. |
-| Mês | O calendário com a foto de cada dia. Tocar num dia troca a pessoa, manda mensagem para ela ou troca com outro dia. Embaixo, quantos dias cada um tem no mês e quantos estão sem ninguém. |
-| Preencher com modelo | Uma semana modelo (por exemplo: segunda a sexta um dia para cada um, o fim de semana inteiro com um só) que se repete igual ou girando as pessoas a cada semana, num período escolhido. Mostra a prévia e avisa quando vai substituir dias trocados à mão. |
-| Passar dias | Os dias de uma pessoa num período vão para outra: férias, folga, cobertura. |
-| Pessoas | Nome, WhatsApp e foto de cada um, na ordem do rodízio. "Escolher dos contatos" traz nome, número e foto da agenda do celular. |
+| Agora | A foto e o nome de quem está com o celular, até quando ("até amanhã às 08:00") e quem recebe depois. Tocar na foto abre a conversa com a pessoa no WhatsApp. Uma faixa diz quem falta aceitar a escala do mês, e "Esperando você" traz os pedidos que você pode aceitar. Embaixo, a semana com a foto de cada dia e os seus próximos dias. |
+| Mês | O calendário da escala aceita, com a foto de cada dia e um ponto no dia em que alguém está ausente. Tocar num dia abre a folha dele: no seu dia, "Passar este dia" e "Trocar com outro dia"; no de outra pessoa, "Mandar mensagem"; no dia sem ninguém, "Ficar com este dia". Daqui saem "Montar a escala do mês", "Passar dias para outra pessoa" e "Pedidos de troca". Embaixo, quantos dias cada um tem no mês e quantos estão sem ninguém. |
+| Montar a escala do mês | Uma semana modelo (por exemplo: segunda a sexta um dia para cada um, o fim de semana inteiro com um só) que se repete igual ou girando as pessoas a cada semana. Mostra a prévia do mês, com os dias que mudam e quem fica no lugar de quem está ausente, e grava a proposta. |
+| Proposta do mês | O mês proposto com o que muda, quem aceitou e quem falta, "Pedir aceite" pelo WhatsApp a cada um e "Aceitar a escala". Tocar num dia muda a proposta. |
+| Pedido | Um pedido de troca ou de passar dias: "Mandar pedido no WhatsApp" para quem pediu; "Aceitar" e "Recusar" para quem recebe; "Cancelar o pedido" enquanto ele espera resposta. |
+| Pessoas | Nome, WhatsApp e foto de cada um, na ordem do rodízio. "Escolher dos contatos" (no Chrome do Android) traz nome, número e foto da agenda do celular. Daqui se chega a Ausências. |
+| Ausências | As férias e os dias indisponíveis de todos, as próximas primeiro. "Marcar ausência" marca as suas. |
 | Ajustes | A hora da passagem do celular e o começo da semana (valem para todos), quem usa este aparelho, o tema, a sincronia, o widget e a versão. |
 
 A foto do perfil do WhatsApp não pode ser lida por outro app: o WhatsApp não oferece esse acesso, e as versões recentes para Android nem deixam salvar ou compartilhar essa foto. Por isso a foto vem da agenda do celular, da câmera ou da galeria.
 
+## Como a escala muda
+
+- **A escala do mês.** Em Mês, "Montar a escala do mês" faz a escala de um mês com a semana modelo e a grava como proposta. Ela só passa a valer quando todos que têm dia no mês aceitam; até lá, vale a escala de antes, e o mês sem escala aceita fica sem ninguém. Quem monta já conta como tendo aceitado.
+- **O aceite pelo WhatsApp.** Na proposta, "Pedir aceite a Bruno" abre o WhatsApp dele com a mensagem e o link. Bruno abre o link, confere os dias dele e toca em "Aceitar a escala de janeiro". Se a proposta mudar depois, só quem teve dia mudado aceita de novo.
+- **Trocar ou passar um dia.** No seu dia, "Trocar com outro dia" (depois, toque no dia da outra pessoa) ou "Passar este dia" cria um pedido, e "Mandar pedido no WhatsApp" o leva à outra pessoa. A escala só muda quando ela aceita no app dela. Só quem tem o dia pede; ninguém troca o dia de outra pessoa.
+- **Férias e dias indisponíveis.** Em Pessoas, Ausências, "Marcar ausência": Férias ou Indisponível, com o início e o fim. Não pede aceite de ninguém. O modelo pula quem está ausente, e marcar uma ausência nos dias da de outra pessoa dá um aviso, sem bloqueio. Se você tem sobreaviso durante uma ausência sua, o app avisa e leva a Passar dias já com esses dias.
+
+Com a escala ligada ao GitHub, aceitar, recusar ou cancelar um pedido, aceitar ou descartar a escala do mês, ficar com um dia vazio e tirar alguém do revezamento são confirmados na hora com o GitHub e pedem conexão. Sem ela, o app diz que não deu para confirmar, e você tenta de novo com rede. Criar um pedido, marcar uma ausência e montar a escala funcionam sem rede e sobem depois.
+
+## No iPhone
+
+- O app funciona no Safari. O widget não existe no iPhone: ele é só do Android.
+- O link do WhatsApp de um pedido ou de uma proposta abre no Safari. Por isso, no iPhone, o mais simples é usar o app direto no Safari, sem pô-lo na tela de início: o app instalado na tela de início pode guardar os dados à parte do Safari (isso não foi conferido no iOS 26).
+- De todo jeito, os pedidos e as propostas também aparecem dentro do app: em Agora (a faixa da proposta e "Esperando você") e em Mês (a faixa da proposta e "Pedidos de troca").
+
 ## Como a escala chega a todos
 
-A escala fica num repositório **privado** do GitHub, num arquivo cifrado (AES-256-GCM). Cada aparelho guarda uma cópia, edita sem rede e sincroniza sozinho: ao abrir, ao voltar para o app, logo depois de cada edição e a cada cinco minutos. Duas pessoas que trocam dias diferentes ao mesmo tempo não perdem nada; se trocam o mesmo dia, vale a última.
+A escala fica num repositório **privado** do GitHub, num arquivo cifrado (AES-256-GCM). Cada aparelho guarda uma cópia, edita sem rede e sincroniza sozinho: ao abrir, ao voltar para o app, quando a rede volta, logo depois de cada edição e a cada cinco minutos. Duas pessoas que mudam coisas diferentes ao mesmo tempo não perdem nada. Quem aceita um pedido ou uma proposta lê a escala do GitHub na hora de gravar: dois aceites ao mesmo tempo não se desfazem, e o pedido que a outra pessoa já cancelou não é aceito.
 
 Quem começa a escala liga o app ao GitHub uma vez (Ajustes, "Ligar ao GitHub") e manda o **convite** pelo WhatsApp. O convite é um link do app que leva a chave da escala e um token do GitHub com acesso só ao repositório de dados.
 
@@ -37,6 +54,8 @@ O passo a passo de quem começa:
 O Chrome no Android não deixa um app web pôr widget na tela inicial (isso só existe no Edge do Windows). O widget é então um app Android à parte, com dois tamanhos: o pequeno mostra a foto de quem está com o celular, até quando e o próximo; o largo mostra também a semana. Ele baixa a mesma escala cifrada, se redesenha na hora da passagem e à meia-noite, e tocar na foto abre o WhatsApp da pessoa.
 
 Para instalar: no Chrome do celular, Ajustes, "Baixar o app do widget"; depois "Configurar o widget", que entrega o convite ao app; e, no app, "Adicionar o widget à tela inicial". Detalhes em [`android/LEIA-ME.md`](android/LEIA-ME.md).
+
+O widget mostra só a escala aceita: uma proposta, um pedido ou uma ausência não aparecem nele. **Antes da 0.2.0, cada celular com o widget precisa ter o app do widget 0.1.1 ou mais novo**, instalado por cima pelo mesmo "Baixar o app do widget". A 0.2.0 grava a escala num formato novo: o app do widget 0.1.0 mostra "Atualize o app do widget." e fica na escala de antes.
 
 ## Usar e desenvolver
 
@@ -59,7 +78,8 @@ app/
   index.html, tema.js, sw.js, manifest.webmanifest
   assets/      tokens do Ângulo (cópia), face de display, sprite de ícones
   css/app.css  todo o estilo, só com tokens
-  js/dominio/  regras puras: datas, documento, plantão, modelo, edição, mesclagem, convite, textos
+  js/dominio/  regras puras: datas, documento, plantão, modelo, edição, mesclagem, pedidos,
+               propostas, ausências, mensagens, convite, textos
   js/dados/    IndexedDB, cifra (WebCrypto), cliente do GitHub e sincronia
   js/ui/       DOM, componentes e telas
   widget/      o APK do widget, publicado junto

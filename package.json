@@ -1,6 +1,6 @@
 {
   "name": "sobreavisado",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Escala do celular do sobreaviso: quem está com ele agora, a semana e o mês, com foto, sincronizada entre os colegas e num widget Android.",
   "private": true,
   "type": "module",

@@ -22,7 +22,7 @@ import { h, preencher } from '../dom.js';
 import { TEMAS, escolherTema, temaEscolhido } from '../preferencias.js';
 
 /** A versão mostrada em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.1.1';
+export const VERSAO = '0.2.0';
 
 /** O nome do APK do widget publicado junto com o app (app/widget/). */
 const APK_DO_WIDGET = 'widget/sobreavisado-widget.apk';

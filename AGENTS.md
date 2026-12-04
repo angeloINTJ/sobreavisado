@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Manual de quem mexe neste repositório, pessoa ou agente. O `README.md` diz o que o app faz; o `docs/PLANO.md` diz como ele funciona e por quê (formato do documento, mesclagem, sincronia, convite, widget); este arquivo diz como ele é mantido.
+Manual de quem mexe neste repositório, pessoa ou agente. O `README.md` diz o que o app faz; o `docs/PLANO.md` diz como ele funciona e por quê (formato do documento, mesclagem, sincronia, convite, as regras do aceite, widget); este arquivo diz como ele é mantido.
 
 ## 1. Portões antes de um push
 
@@ -19,10 +19,11 @@ O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: r
 - **Sem dependência em tempo de execução e sem build.** O app é o que está em `app/`. O widget usa só o SDK do Android e o JDK.
 - **O domínio é puro.** `app/js/dominio/` não toca em DOM, IndexedDB, rede nem relógio: quem precisa de "agora" recebe um `Date`, e quem grava recebe o carimbo pronto. Regra de negócio nova entra ali, com teste, e a tela só pergunta.
 - **Toda edição devolve um documento novo e carimba só o que mudou.** Um registro carimbado sem ter mudado venceria, na mesclagem, a edição de verdade de outro aparelho (`docs/PLANO.md` §4).
+- **O que muda a escala aceita é decisão.** A função do domínio que muda `dias` a pedido da tela, ou que decide um pedido ou uma proposta, devolve `{documento, motivo}`: com `motivo` null, a decisão vale; com um motivo (a frase da tela, ou um código que ela traduz), nada foi gravado e o documento é o mesmo que entrou. A tela a chama por `estado.decidir`, nunca por `estado.editar`. Hoje são `aceitarPedido`, `recusarPedido`, `cancelarPedido`, `aceitarProposta`, `descartarProposta`, `ficarComDia` e `tirarDoRevezamento`. `efetivarPropostas` também muda `dias`, mas só por `estado.js`, dentro da rodada e da decisão; `atribuirDias` é peça das decisões. Nenhuma tela chama uma nem outra.
 - **O dia é texto.** Datas da escala são chaves `"AAAA-MM-DD"` e as contas passam por `dominio/datas.js`; um `Date` só aparece para "agora" e para o instante da passagem.
-- **Tudo o que vem de fora passa por `normalizarDocumento`.** Ele descarta campo a campo, e recusa um `formato` mais novo que o do app (`ErroDeFormato`): um app antigo não pode regravar para todos uma escala que não entende.
+- **Tudo o que vem de fora passa por `normalizarDocumento`.** Ele descarta o que está fora do formato (o campo ruim de uma pessoa ganha o padrão; o pedido, a proposta, o aceite ou a ausência malformados saem inteiros), e recusa um `formato` mais novo que o do app (`ErroDeFormato`): um app antigo não pode regravar para todos uma escala que não entende.
 - **A sincronia para sem gravar quando não consegue ler.** Chave errada, envelope ilegível ou formato mais novo: nenhuma gravação. `tests/sincronia.test.mjs` prende isso, e cada regra foi conferida por mutação.
-- **Nada da escala às claras fora do aparelho.** O que vai para o GitHub sai de `dados/cripto.js`. A mensagem de commit é fixa (`MENSAGEM_DE_COMMIT`) e não diz nada da escala. O token e a chave nunca vão para log.
+- **Nada da escala às claras fora do aparelho**, fora o que a própria pessoa manda pelo WhatsApp. O que vai para o GitHub sai de `dados/cripto.js`. A mensagem de commit é fixa (`MENSAGEM_DE_COMMIT`) e não diz nada da escala. As mensagens do WhatsApp são montadas em `dominio/mensagens.js` e levam só o endereço do app com `#/pedido/<id>` ou `#/proposta/<mes>`, nunca o convite. O token e a chave nunca vão para log.
 - **O convite é uma senha.** Ele só aparece como link para compartilhar ou copiar, nunca escrito na página, e sai da barra de endereço assim que é lido (`app.js`).
 - **Nada de HTML a partir de texto.** Elementos são criados com `h()` de `ui/dom.js`. `innerHTML` e afins reprovam no portão.
 - **Comentário explica o porquê.** Cada arquivo abre dizendo para que existe e quais decisões carrega. Código e comentários em português, como o vocabulário do domínio.
@@ -53,8 +54,8 @@ Desvio registrado não é defeito; desvio calado é.
 - **O nome de quem está de sobreaviso é o display da tela Agora**: é o único texto que se lê de longe, e o guia permite um display por tela.
 - **O dia de hoje no calendário** é o número sobre um círculo de `acento`: é o destaque da tela de mês, e o par `acento`/`acento-tinta` é o da tabela de combinações.
 - **Sem cor por pessoa.** O guia permite cor de dado em gráfico, e um calendário com uma cor por pessoa caberia nessa exceção; preferimos a foto, que identifica melhor e não abre a paleta. Uma cor por pessoa, se vier, entra aqui como desvio, com contraste medido.
-- **O dia que muda de pessoa na proposta do mês** usa o par `alerta-suave`/`alerta` no fundo e no texto da célula do calendário, e não só em selo e faixa, onde o guia o cita: é uma pendência (só vale com o aceite de todos), e o par é o da tabela de combinações. O dia vazio que a proposta preenche não leva o destaque, que senão pintaria o mês inteiro.
-- **A opção desabilitada da folha da proposta** (quem está ausente ou fora do revezamento) usa o desabilitado do campo (§4.2: `superficie-2`, `linha`, `tinta-2`), e não a opacidade de 0,45 do botão: o motivo escrito embaixo do nome precisa continuar legível.
+- **O dia que muda de pessoa na proposta do mês** usa o par `alerta-suave`/`alerta` no fundo e no texto da célula do calendário, e não só em selo e faixa, onde o guia o cita: é uma pendência (só vale com o aceite de todos), e o par é o da tabela de combinações. No hover, a célula ganha uma linha de 2 px de `alerta` em vez do fundo `superficie-2`, porque `superficie-2` com texto de `alerta` não está na tabela. O número de hoje continua no círculo de `acento`. O dia vazio que a proposta preenche não leva o destaque, que senão pintaria o mês inteiro.
+- **A opção desabilitada da folha da proposta** (quem está ausente ou fora do revezamento) usa o desabilitado do campo (§4.2: `superficie-2`, `linha`, `tinta-2`), e não a opacidade de 0,45 do botão: o motivo escrito embaixo do nome precisa continuar legível. Só a foto recua (opacidade 0,6, a mesma do dia de fora do mês no calendário).
 
 ### O que é verificado por máquina
 
@@ -64,7 +65,11 @@ O que é seu: o checklist do §8 do guia, nos dois temas.
 
 ## 4. Sincronia e dados
 
-- `app/js/estado.js` é a única ponte entre as telas e os dados. Ele guarda ANTES de avisar a tela, e uma edição feita enquanto uma sincronia está no ar não se perde: o resultado da rodada é mesclado com a cópia do momento (`tests/estado.test.mjs`).
+- `app/js/estado.js` é a única ponte entre as telas e os dados. Ele guarda **antes** de avisar a tela, e uma edição feita enquanto uma sincronia está no ar não se perde: o resultado da rodada é mesclado com a cópia do momento (`tests/estado.test.mjs`).
+- **`dias` só muda por `decidir` (a trava).** `estado.editar` lança `TypeError` quando a transformação devolve outros `dias` (comparados pelo conteúdo), e nada é guardado: uma edição sobe pela mesclagem, sem compare-and-swap, e um dia mudado por ela venceria, calado, a decisão que outro aparelho gravou ao mesmo tempo. `estado.decidir` aplica a transformação dentro da rodada, sobre o documento recém-lido e com o carimbo tirado dele, entre duas efetivações das propostas prontas, e só guarda depois do PUT aceito pelo `sha` (o 409 é o compare-and-swap). Sem GitHub, a decisão vale no aparelho. Toda rodada efetiva as propostas prontas depois de mesclar (`docs/PLANO.md` §5).
+- **Uma fila para as mudanças locais.** Editar, decidir sem GitHub, guardar o resultado ou o erro de uma rodada, entrar numa escala, trocar o token e sair passam por `naFila`, uma por vez, na ordem de chegada: sem ela, duas que se cruzassem partiriam da mesma cópia, e a última apagaria a outra. Uma mudança nova no documento, na conexão ou na sincronia entra na fila também. A rede fica fora dela, e nada na fila espera uma rodada: a rodada guarda o resultado pela fila, e as duas se esperariam para sempre.
+- **Decisão recusada, tela sincroniza.** Depois de uma decisão com motivo, a tela chama `sincronizarAgora`: a cópia local não se atualiza sozinha. `sem-rede` não garante que nada mudou (o PUT pode ter sido aceito e só a resposta se perdido): a frase da tela não afirma isso (`ui/decisao.js`).
+- Cada chamada ao GitHub tem 20 s (`TEMPO_LIMITE`, `dados/github.js`); estourado, ela falha como rede.
 - A raiz da API do GitHub é trocada pelo GitHub falso (`tools/servir.mjs --github`) só em localhost, e só com a preferência `sobreavisado:api` = `falsa`. Em produção ela é ignorada, e a política de segurança da página só permite `self` e `api.github.com`.
 - O GitHub falso (`tests/apoio/github_falso.mjs`) imita o que o app usa da API de conteúdo, inclusive o 409 do `sha` velho; quando o app passar a usar outra rota da API, ensine-a ao falso antes.
 
@@ -80,4 +85,5 @@ O código fica em `android/`, compilado sem Gradle (`android/compilar.sh`). As r
 ## 6. O que vem depois
 
 - O widget ainda não foi visto num celular de verdade (2026-12-03): a máquina de desenvolvimento não tem emulador com aceleração. Trate relato de desenho errado no celular como provável.
-- Pedido de troca entre colegas ("Pede para trocar comigo?") pelo WhatsApp, com o dia e a pessoa já preenchidos, é o próximo passo natural da folha do dia.
+- O e2e roda só no Chromium, e um dos colegas usa o app no Safari do iPhone. O que é do iPhone não foi conferido (2026-12-03): o link do WhatsApp abre no Safari, e o app posto na tela de início pode guardar os dados à parte dele. Trate relato de defeito no iPhone como provável.
+- As lápides não se podam, e o arquivo da escala cresce com o uso: um ano simulado soma 88 kB ao arquivo (medido em 2026-12-03, `CHANGELOG.md` 0.2.0). Nesse ritmo, a folga até o 1 MB que a API de conteúdo entrega pelo tipo de mídia padrão dura uns nove anos.
