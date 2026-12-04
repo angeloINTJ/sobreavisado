@@ -24,7 +24,8 @@
  * pintaria o mês inteiro e não diria nada. O dia que já passou não muda (o
  * domínio copia o da escala aceita): aparece recuado e não se toca. Os dias
  * de fora do mês não são da proposta: só o número, recuado, e fora do leitor
- * de tela.
+ * de tela. O dia de feriado ativo leva o número sublinhado, "Feriado: Natal" no
+ * rótulo e, na legenda, a frase do sublinhado (ui/feriado.js, o mesmo de Mês).
  *
  * FAZER VALER SEM GITHUB
  * ----------------------
@@ -52,6 +53,7 @@ import { DIAS_CURTOS, diaLongo, fraseDeQuemFalta, listarDias, maiuscula, primeir
 import { ausentesDoDia, hojeDePlantao } from './ausencia.js';
 import { avisar, faixa } from './componentes.js';
 import { h } from './dom.js';
+import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from './feriado.js';
 import { avatar } from './pessoa.js';
 
 /**
@@ -169,6 +171,8 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
   const hoje = chaveDe(agora);
   const aceita = escalaAceitaDoMes(documento, mes);
   const nomes = diasDaSemana(hoje, primeiroDia).map(diaDaSemana);
+  const diasDoPeriodo = diasDoMes(mes);
+  const feriados = feriadosAtivosEntre(documento, diasDoPeriodo[0], diasDoPeriodo.at(-1));
 
   const celula = (dia) => {
     const numero = String(Number(dia.slice(8)));
@@ -181,15 +185,17 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
     // Muda de pessoa: o dia é de alguém na escala aceita, e a proposta o dá a outra pessoa ou a ninguém.
     const muda = !encerrado && aceita[dia] !== null && id !== aceita[dia];
     const ausentes = ausentesDoDia(documento, dia);
+    const feriado = feriados.get(dia);
     const descricao = [
       `${maiuscula(diaLongo(dia))}${dia === hoje ? ', hoje' : ''}: ${id === null ? 'ninguém' : nomeDe(documento, id)}`,
       muda && `Na escala aceita: ${nomeDe(documento, aceita[dia])}`,
       encerrado && 'Já passou',
+      feriado !== undefined && fraseDoFeriado(feriado),
       ausentes.length > 0 && `Ausentes: ${ausentes.join(', ')}`,
     ].filter(Boolean).join('. ');
     const props = {
       class: 'calendario-dia',
-      dataset: { encerrado, muda, ausencia: ausentes.length > 0 },
+      dataset: { encerrado, muda, ausencia: ausentes.length > 0, feriado: feriado !== undefined },
       'aria-current': dia === hoje ? 'date' : null,
     };
     if (aoTocar && !encerrado) {
@@ -213,7 +219,8 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
 
 /**
  * A legenda do calendário de uma proposta: o que é o destaque, o dia
- * recuado e o ponto, e se o dia se toca. Só diz o que está à vista.
+ * recuado, o sublinhado do feriado e o ponto, e se o dia se toca. Só diz o que
+ * está à vista.
  * @param {object} ctx
  * @param {string} mes
  * @param {HTMLElement} calendario o de calendarioDaProposta
@@ -226,6 +233,7 @@ export function legendaDoCalendario(ctx, mes, calendario, { tocavel }) {
   else if (calendario.querySelector('[data-muda]')) frases.push('Em destaque, os dias que mudam de pessoa em relação à escala aceita.');
   else frases.push('Nenhum dia muda de pessoa em relação à escala aceita.');
   if (calendario.querySelector('[data-encerrado]')) frases.push('Os dias que já passaram ficam como estão na escala aceita.');
+  if (calendario.querySelector('[data-feriado]')) frases.push(LEGENDA_DO_FERIADO);
   if (calendario.querySelector('[data-ausencia]')) frases.push('O ponto marca um dia com alguém ausente.');
   if (tocavel) frases.push('Toque num dia para mudar quem fica com ele na proposta.');
   return h('p', { class: 'apoio-texto' }, frases.join(' '));

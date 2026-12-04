@@ -69,7 +69,20 @@
  *      descartada não muda a escala aceita;
  *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
  *      ninguém, no aparelho e no GitHub;
- *   5e. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
+ *   5e. feriados (a escala já está de pé, e os aparelhos A e B sincronizam):
+ *      Ajustes lista os feriados do ano de agora como o domínio os calcula,
+ *      com o nome acessível de cada botão único (o Carnaval tem dois dias) e o
+ *      seletor do ano; desligar um embutido do mês de agora (ou, sem nenhum, o
+ *      próximo do ano) mostra o selo, o aviso e o foco, e tira o sublinhado do
+ *      dia em Mês e a linha da folha do dia; a falha ao guardar diz isso, e
+ *      ligar traz tudo de volta; marcar um feriado erra campo a campo, deixa a
+ *      falha ao guardar na folha e, salvo, aparece como "Marcado por vocês",
+ *      sublinhado em Mês, com o rótulo e a linha na folha do dia; o aparelho B
+ *      vê o marcado depois da sincronia; remover leva o foco ao que vem depois
+ *      (ou a "Marcar feriado", quando era o último) e B vê a remoção. O que se
+ *      espera sai do AGORA e do domínio, nunca de datas escritas: cada relógio
+ *      muda o ano, e com ele a Páscoa;
+ *   5f. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
  *      monta passa a valer na hora; a proposta pronta que ainda não vale
  *      passa a valer por "Fazer a escala valer";
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
@@ -120,9 +133,10 @@ import { decifrar } from '../../app/js/dados/cripto.js';
 import { deBase64Url } from '../../app/js/dominio/base64.js';
 import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
-import { chaveDe, diasDoMes, somarDias } from '../../app/js/dominio/datas.js';
+import { chaveDe, diasDoMes, gradeDoMes, somarDias } from '../../app/js/dominio/datas.js';
 import { proximoCarimbo } from '../../app/js/dominio/edicao.js';
 import { ajustesDe, maiorCarimbo, ordemDoRodizio } from '../../app/js/dominio/escala.js';
+import { ehFeriado, feriadosDoAno, feriadosEntre } from '../../app/js/dominio/feriados.js';
 import { mensagemDaResposta, mensagemDoAceiteDoMes, mensagemDoPedido } from '../../app/js/dominio/mensagens.js';
 import { canonico } from '../../app/js/dominio/mesclagem.js';
 import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
@@ -159,6 +173,15 @@ function lerAgora(texto) {
 const AGORA = lerAgora(process.env.E2E_AGORA || AGORA_PADRAO);
 /** O fuso de quem roda o teste: as páginas usam o mesmo, para a hora local delas ser a do Node. */
 const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** O ano de agora, o primeiro dos dois que a lista de feriados de Ajustes oferece. */
+const ANO = AGORA.getFullYear();
+
+/** O texto do grupo "Feriados" de Ajustes, conferido por inteiro: a frase da tela não é a do código, é a que se decidiu. */
+const TEXTO_DOS_FERIADOS = 'Os nacionais, o do Rio Grande do Sul e os de Montenegro já vêm na lista. Um feriado na quinta ou na segunda emenda no fim de semana, e a mesma pessoa fica com tudo. Os feriados têm saldo à parte, para se dividirem entre todos. O que você muda aqui vale para todos.';
+const FALHA_AO_GUARDAR_FERIADO = 'Não foi possível guardar o feriado neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+/** Como cada tipo de feriado se lê na lista. */
+const TIPOS_DE_FERIADO = { nacional: 'Nacional', estadual: 'Estadual (RS)', municipal: 'Municipal (Montenegro)', marcado: 'Marcado por vocês' };
+const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -353,15 +376,100 @@ async function principal() {
     const textoDoLink = async (link) => new URL(await link.getAttribute('href')).searchParams.get('text');
     /** O que o GitHub falso guarda, decifrado. */
     const noGitHub = async () => decifrar(deBase64Url(conexao.chave), JSON.parse(github.arquivos.get('escala.json').conteudo));
-    /** Sincroniza os dois aparelhos até terem a mesma escala, os mesmos pedidos e as mesmas ausências, sem nada esperando para subir. */
+    /** Sincroniza os dois aparelhos até terem a mesma escala, os mesmos pedidos, ausências e feriados, sem nada esperando para subir. */
     const convergir = (descricao) => esperarAte(async () => {
       await sincronizar(a);
       await sincronizar(b);
       const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
       const [sincA, sincB] = [await lerDoArmazem(a, 'sincronia'), await lerDoArmazem(b, 'sincronia')];
-      return ['dias', 'pedidos', 'ausencias'].every((colecao) => canonico(docA[colecao]) === canonico(docB[colecao]))
+      return ['dias', 'pedidos', 'ausencias', 'feriados'].every((colecao) => canonico(docA[colecao]) === canonico(docB[colecao]))
         && !sincA.pendente && !sincB.pendente;
     }, descricao, 20_000);
+
+    // ---- os feriados: o que a tela mostra, lido do DOM, e o que o domínio diz que ela deve mostrar
+    const feriados = {};
+    /** O verbo da ação da linha: desliga o embutido ligado, liga o desligado, remove o marcado. */
+    const verboDoFeriado = (feriado) => {
+      if (!feriado.embutido) return 'Remover';
+      return feriado.ativo ? 'Desligar' : 'Ligar';
+    };
+    /** O nome acessível do botão da linha: leva o nome e o dia, e por isso é único ("Desligar o feriado Carnaval de seg, 8 de fev"). */
+    const nomeDoBotaoDoFeriado = (feriado) => `${verboDoFeriado(feriado)} o feriado ${feriado.nome} de ${diaCurto(feriado.dia)}`;
+    /** O que cada linha da lista de Ajustes mostra: o dia e o nome, o tipo, o selo e o botão. */
+    const linhasDeFeriados = (pagina) => pagina.locator('.linha-feriado').evaluateAll((linhas) => linhas.map((linha) => ({
+      titulo: linha.querySelector('.item-titulo').textContent,
+      tipo: linha.querySelector('.item-apoio').textContent,
+      selo: linha.querySelector('.selo')?.textContent ?? null,
+      botao: { texto: linha.querySelector('button').textContent, nome: linha.querySelector('button').getAttribute('aria-label') },
+    })));
+    /** As linhas que a lista deve ter para estes feriados (feriadosDoAno). */
+    const linhasEsperadas = (lista) => lista.map((feriado) => ({
+      titulo: `${maiuscula(diaCurto(feriado.dia))} · ${feriado.nome}`,
+      tipo: TIPOS_DE_FERIADO[feriado.tipo],
+      selo: feriado.ativo ? null : 'Desligado',
+      botao: { texto: verboDoFeriado(feriado), nome: nomeDoBotaoDoFeriado(feriado) },
+    }));
+    /**
+     * Confere que o calendário à vista (Mês, ou a proposta) marca exatamente os feriados ativos do domínio, em todas as
+     * células da grade: o número sublinhado, "Feriado: Nome" no rótulo do dia, e a legenda, que só aparece com um à
+     * vista. O dia do calendário é um botão (rótulo no aria-label) ou, sem toque, um texto escondido. Os dias dos meses
+     * vizinhos que a grade mostra são marcados em Mês e não na proposta, onde são só o número, fora do leitor de tela.
+     */
+    const conferirOsFeriadosDoCalendario = async (pagina, mes, { vizinhosMarcados = false } = {}) => {
+      await pagina.locator('.calendario').waitFor();
+      const documento = await lerDoArmazem(pagina, 'documento');
+      const [ano, numero] = mes.split('-').map(Number);
+      const grade = gradeDoMes(ano, numero, ajustesDe(documento).primeiroDia).flat();
+      const ativos = feriadosEntre(documento, grade[0], grade.at(-1)).filter((feriado) => feriado.ativo);
+      const celulas = await pagina.locator('.calendario-dia').evaluateAll((elementos) => elementos.map((celula) => ({
+        fora: celula.hasAttribute('data-fora'),
+        marcado: celula.hasAttribute('data-feriado'),
+        sublinhado: getComputedStyle(celula.querySelector('.calendario-numero')).textDecorationLine,
+        rotulo: celula.getAttribute('aria-label') ?? celula.querySelector('.sr-only')?.textContent ?? '',
+      })));
+      assert.equal(celulas.length, grade.length, `${mes}: uma célula para cada dia da grade`);
+      grade.forEach((dia, indice) => {
+        const { fora, marcado, sublinhado, rotulo } = celulas[indice];
+        assert.equal(fora, !dia.startsWith(`${mes}-`), `${dia}: a célula ${fora ? 'é' : 'não é'} de fora do mês`);
+        const feriado = fora && !vizinhosMarcados ? undefined : ativos.find((ativo) => ativo.dia === dia);
+        assert.equal(marcado, Boolean(feriado), `${dia}: ${feriado ? `é feriado (${feriado.nome}) e a célula o marca` : 'não leva a marca de feriado'}`);
+        assert.equal(sublinhado, feriado ? 'underline' : 'none', `${dia}: o número ${feriado ? 'é sublinhado' : 'não é sublinhado'}`);
+        assert.equal(rotulo.includes('Feriado:'), Boolean(feriado), `${dia}: o rótulo ${feriado ? 'diz o feriado' : 'não fala de feriado'}: ${rotulo}`);
+        if (feriado) assert.ok(rotulo.includes(`Feriado: ${feriado.nome}`), `${dia}: o rótulo leva "Feriado: ${feriado.nome}": ${rotulo}`);
+      });
+      const aVista = await pagina.locator('.calendario-dia[data-feriado]').count();
+      assert.equal(await pagina.getByText(LEGENDA_DO_FERIADO).count(), aVista > 0 ? 1 : 0, 'a legenda do sublinhado só aparece com um feriado à vista');
+    };
+    /** Abre o mês de `dia` em Mês e confere os feriados dele (conferirOsFeriadosDoCalendario), com os dos dias vizinhos da grade. */
+    const conferirOsFeriadosEmMes = async (pagina, dia) => {
+      await pagina.goto(`${base}#/mes/${dia.slice(0, 7)}`);
+      await conferirOsFeriadosDoCalendario(pagina, dia.slice(0, 7), { vizinhosMarcados: true });
+    };
+    /** Confere a folha aberta de um dia: "Feriado: Nome." quando o domínio diz que o dia é feriado ativo, e nenhuma linha de feriado nos outros. */
+    const conferirALinhaDoFeriadoNaFolha = async (folha, documento, dia) => {
+      const feriado = feriadosEntre(documento, dia, dia).find((candidato) => candidato.ativo);
+      await folha.getByRole('heading', { name: rotuloDoDia(dia) }).waitFor();
+      assert.equal(await folha.getByText(/^Feriado:/).count(), feriado ? 1 : 0, `${dia}: a folha ${feriado ? 'diz o feriado' : 'não fala de feriado'}`);
+      if (feriado) await folha.getByText(`Feriado: ${feriado.nome}.`, { exact: true }).waitFor();
+    };
+    /** O botão da linha do feriado, pelo nome acessível. */
+    const botaoDoFeriado = (pagina, feriado) => pagina.getByRole('button', { name: nomeDoBotaoDoFeriado(feriado), exact: true });
+    /** O aviso passageiro com esta frase, inteira. */
+    const avisoDe = (pagina, frase) => pagina.locator('#avisos').getByText(frase, { exact: true });
+    /**
+     * Passa a registrar, na página, todo aviso passageiro que aparece. O aviso some em 4 s, e só um registro prova o que
+     * nunca foi dito: "Salve antes de anunciar" quer que a promessa de salvo não apareça quando o salvamento falha.
+     */
+    const vigiarAvisos = (pagina) => pagina.evaluate(() => {
+      window.avisosVistos = [];
+      new MutationObserver((mutacoes) => {
+        for (const mutacao of mutacoes) for (const no of mutacao.addedNodes) window.avisosVistos.push(no.textContent);
+      }).observe(document.getElementById('avisos'), { childList: true });
+    });
+    const avisosVistos = (pagina) => pagina.evaluate(() => window.avisosVistos);
+    const idDaAcaoDoFeriado = (dia) => `feriado-acao-${dia}`;
+    /** Espera a escala sem nada para subir: o que o teste planta depois (uma falha de gravação) não pode ser gasto por uma rodada. */
+    const esperarSemPendencia = (pagina, descricao) => esperarAte(async () => (await lerDoArmazem(pagina, 'sincronia')).pendente === false, descricao, 15_000);
 
     // ---- a proposta do mês
     const mesSeguinte = (mes) => {
@@ -494,7 +602,8 @@ async function principal() {
       await a.goto(`${base}#/mes/${mesA}`);
       await a.getByText(fraseDeQuemFalta(faltam.map((id) => documento.pessoas[id].nome.split(' ')[0]), nomeDoMes(mesA))).waitFor();
       const rotulos = await a.locator('.calendario-dia:not([data-fora])').evaluateAll((dias) => dias.map((dia) => dia.getAttribute('aria-label')));
-      assert.ok(rotulos.length >= 28 && rotulos.every((rotulo) => rotulo.endsWith(': ninguém')), 'no calendário, os dias do mês continuam sem ninguém');
+      // "ninguém" fecha a frase da pessoa; o dia de feriado ainda ganha ". Feriado: Natal" depois dela.
+      assert.ok(rotulos.length >= 28 && rotulos.every((rotulo) => /: ninguém(\.|$)/.test(rotulo)), 'no calendário, os dias do mês continuam sem ninguém');
     });
 
     await passo('a proposta do mês seguinte continua o rodízio sem regravar o modelo; substituí-la pede confirmação; Mês e Agora dizem quem falta aceitar', async () => {
@@ -1396,6 +1505,8 @@ async function principal() {
       await capturar(a, '15a-modelo-com-ferias');
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesC)}` }).click();
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesC).toLocaleLowerCase('pt-BR')}` }).waitFor();
+      // O calendário da proposta marca os feriados do mês como o de Mês (aqui, com os dias tocáveis).
+      await conferirOsFeriadosDoCalendario(a, mesC);
 
       // Num dia das férias, Ana aparece desabilitada, com o motivo.
       await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(inicio)}"]`).click();
@@ -1403,9 +1514,19 @@ async function principal() {
       await folha.getByText(`Ana Lima está de férias em ${diaCurto(inicio)}.`).waitFor();
       assert.equal(await folha.getByRole('button', { name: /Ana Lima/ }).isDisabled(), true, 'quem está ausente não pode ser escolhido');
       assert.equal(await folha.getByRole('button', { name: /Bruno Reis/ }).isDisabled(), false);
+      await conferirALinhaDoFeriadoNaFolha(folha, documento, inicio);
       await capturar(a, '15b-folha-com-ausente');
       await folha.getByRole('button', { name: 'Fechar' }).click();
       await folha.waitFor({ state: 'detached' });
+
+      // A folha de um dia de feriado da proposta diz qual é, como a de Mês.
+      const feriadoDeC = feriadosEntre(documento, `${mesC}-01`, diasDoMes(mesC).at(-1)).find((feriado) => feriado.ativo);
+      if (feriadoDeC) {
+        await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(feriadoDeC.dia)}"]`).click();
+        await conferirALinhaDoFeriadoNaFolha(folha, documento, feriadoDeC.dia);
+        await folha.getByRole('button', { name: 'Fechar' }).click();
+        await folha.waitFor({ state: 'detached' });
+      }
 
       // A escala aceita do mês muda por fora da proposta: Ana fica com um dia vazio (uma decisão), que a proposta dá a outra
       // pessoa. A folha do dia diz o que a proposta põe nele, e a proposta fica para trás.
@@ -1431,8 +1552,11 @@ async function principal() {
       await a.getByText(`A escala de ${nomeDoMes(mesC)} mudou depois desta proposta.`).waitFor();
       assert.equal(await a.locator('button.calendario-dia').count(), 0, 'a proposta desatualizada não se edita');
       // Em destaque só o dia que muda de pessoa: os dias vazios na escala aceita que a proposta preenche não tiram o dia de ninguém.
+      // O rótulo do dia que cai num feriado ativo ganha ". Feriado: Nome" antes das ausências.
+      const feriadoDoDia = feriadosEntre(documento, dia, dia).find((feriado) => feriado.ativo);
       assert.deepEqual(await a.locator('.calendario-dia[data-muda] .sr-only').allInnerTexts(),
-        [`${rotuloDoDia(dia)}: ${documento.pessoas[naProposta].nome}. Na escala aceita: Ana Lima`]);
+        [`${rotuloDoDia(dia)}: ${documento.pessoas[naProposta].nome}. Na escala aceita: Ana Lima${feriadoDoDia ? `. Feriado: ${feriadoDoDia.nome}` : ''}`]);
+      await conferirOsFeriadosDoCalendario(a, mesC);
       // Ela não vale até ser refeita: "Refazer a proposta" é o primário, o único da tela, e ninguém pede o aceite dela.
       assert.match(await a.getByRole('button', { name: 'Refazer a proposta' }).getAttribute('class'), /\bbotao-primario\b/, 'refazer é o primário');
       assert.equal(await a.locator('main .botao-primario').count(), 1, 'e o único primário da tela');
@@ -1516,6 +1640,260 @@ async function principal() {
         assert.equal(documento.pessoas[carla].removida, true, `Carla saiu ${onde}`);
         assert.deepEqual(futuros.filter((dia) => documento.dias[dia].p !== null), [], `os dias dela que ainda vêm ficaram sem ninguém ${onde}`);
       }
+    });
+
+    // ---- feriados: o aparelho A edita, o B os vê chegar
+    await passo('feriados, Ajustes: a lista do ano de agora é a que o domínio calcula, com o nome do botão único (o Carnaval tem dois dias); o seletor leva ao ano seguinte', async () => {
+      const documento = await lerDoArmazem(a, 'documento');
+      await vigiarAvisos(a);
+      await a.goto(`${base}#/ajustes`);
+      const grupo = a.locator('section.secao', { has: a.getByRole('heading', { name: 'Feriados', exact: true }) });
+      await grupo.waitFor();
+      assert.equal(await grupo.locator(':scope > p.corpo-texto').innerText(), TEXTO_DOS_FERIADOS, 'o texto do grupo é o do plano');
+      assert.equal(await a.getByRole('radio', { name: String(ANO), exact: true }).isChecked(), true, 'a lista abre no ano de agora');
+      assert.equal(await a.getByRole('radio', { name: String(ANO + 1), exact: true }).isChecked(), false, 'e oferece o seguinte');
+      assert.match(await a.getByRole('button', { name: 'Marcar feriado', exact: true }).getAttribute('class'), /\bbotao-secundario\b/, '"Marcar feriado" é secundário');
+      assert.equal(await a.locator('main .botao-primario').count(), 0, 'Ajustes não tem botão primário (desvio registrado)');
+
+      const esperadas = linhasEsperadas(feriadosDoAno(documento, ANO));
+      assert.deepEqual(await linhasDeFeriados(a), esperadas, 'a lista é a de feriadosDoAno');
+      // O nome do botão é único, e o leitor de tela o encontra: o Carnaval aparece em dois dias.
+      const nomes = esperadas.map((linha) => linha.botao.nome);
+      assert.equal(new Set(nomes).size, nomes.length, 'o nome acessível de cada botão é único na lista');
+      assert.equal(esperadas.filter((linha) => linha.titulo.endsWith(' · Carnaval')).length, 2, 'o Carnaval tem dois dias, cada um com o seu botão');
+      for (const nome of nomes) assert.equal(await a.getByRole('button', { name: nome, exact: true }).count(), 1, `o botão "${nome}" existe uma vez só`);
+      assert.equal(await a.locator('.linha-feriado .selo').count(), 0, 'com todos ligados, nenhum selo "Desligado"');
+
+      await a.getByRole('radio', { name: String(ANO + 1), exact: true }).check();
+      assert.deepEqual(await linhasDeFeriados(a), linhasEsperadas(feriadosDoAno(documento, ANO + 1)), 'o seletor leva à lista do ano seguinte');
+      await a.getByRole('radio', { name: String(ANO), exact: true }).check();
+      assert.deepEqual(await linhasDeFeriados(a), esperadas, 'e de volta ao ano de agora');
+      await capturar(a, '18-ajustes-feriados');
+      // A escolha do ano vale até a rota mudar: uma visita nova a Ajustes começa no ano de agora.
+      await a.getByRole('radio', { name: String(ANO + 1), exact: true }).check();
+      await a.goto(`${base}#/mes`);
+      await a.goto(`${base}#/ajustes`);
+      await a.locator('.linha-feriado').first().waitFor();
+      assert.equal(await a.getByRole('radio', { name: String(ANO), exact: true }).isChecked(), true, 'uma visita nova abre no ano de agora');
+      assert.deepEqual(await linhasDeFeriados(a), esperadas);
+    });
+
+    await passo('feriados, desligar um embutido: o selo, o aviso e o foco; em Mês o sublinhado e a linha da folha do dia somem; a falha ao guardar diz isso; ligado de novo, tudo volta', async () => {
+      const documento = await lerDoArmazem(a, 'documento');
+      // O primeiro embutido ligado do mês de agora; se o mês não tem nenhum, o próximo do ano.
+      const doMes = `${chaveDe(AGORA).slice(0, 7)}-01`;
+      const alvo = feriadosDoAno(documento, ANO).find((feriado) => feriado.embutido && feriado.ativo && feriado.dia >= doMes);
+      assert.ok(alvo, 'o ano tem um feriado embutido do mês de agora em diante');
+      feriados.alvo = alvo;
+      const desligado = { ...alvo, ativo: false };
+      const celulaDoAlvo = a.locator(`.calendario-dia:not([data-fora])[aria-label^="${rotuloDoDia(alvo.dia)}"]`);
+      const folhaDoDia = a.locator('dialog.folha');
+      await conferirOsFeriadosEmMes(a, alvo.dia);
+
+      await a.goto(`${base}#/ajustes`);
+      await botaoDoFeriado(a, alvo).click();
+      await avisoDe(a, `Feriado desligado: ${alvo.nome}. A sugestão da escala deixa de contá-lo.`).waitFor();
+      // A edição redesenhou a lista e tirou do ar o botão tocado: o foco volta ao botão da mesma linha, e não cai no <body>.
+      await esperarFoco(a, idDaAcaoDoFeriado(alvo.dia), 'depois de desligar o feriado');
+      const depois = await lerDoArmazem(a, 'documento');
+      assert.equal(depois.feriados[alvo.dia].ativo, false, 'o registro desliga o embutido');
+      assert.equal(ehFeriado(depois, alvo.dia), false);
+      const linhas = await linhasDeFeriados(a);
+      assert.deepEqual(linhas, linhasEsperadas(feriadosDoAno(depois, ANO)), 'a lista mostra o desligado, com o selo e o botão "Ligar"');
+      assert.equal(linhas.filter((linha) => linha.selo === 'Desligado').length, 1, 'só o desligado leva o selo');
+      assert.equal(await botaoDoFeriado(a, desligado).count(), 1);
+      await capturar(a, '18b-ajustes-feriado-desligado');
+
+      // Em Mês, o dia deixa de ser marcado, e a folha dele não fala de feriado.
+      await conferirOsFeriadosEmMes(a, alvo.dia);
+      await celulaDoAlvo.click();
+      await folhaDoDia.getByRole('heading', { name: rotuloDoDia(alvo.dia) }).waitFor();
+      assert.equal(await folhaDoDia.getByText(/^Feriado:/).count(), 0, 'desligado, o dia não tem a linha de feriado na folha');
+      await folhaDoDia.getByRole('button', { name: 'Fechar' }).click();
+      await folhaDoDia.waitFor({ state: 'detached' });
+
+      // "Marcar feriado" num dia com o embutido desligado manda ligá-lo na lista, e fechar a folha devolve o foco ao botão que a abriu.
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByLabel('Dia', { exact: true }).fill(alvo.dia);
+      await folha.getByLabel('Nome', { exact: true }).fill('Teste');
+      await folha.getByRole('button', { name: 'Salvar feriado' }).click();
+      await folha.locator('[data-campo="dia"]').getByText(`${maiuscula(diaCurto(alvo.dia))} já tem o feriado ${alvo.nome}, que está desligado. Ligue-o na lista.`, { exact: true }).waitFor();
+      assert.equal(canonico((await lerDoArmazem(a, 'documento')).feriados), canonico(depois.feriados), 'com erro, nada é gravado');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+      await esperarFoco(a, 'feriado-marcar', 'depois de fechar a folha sem salvar');
+
+      // Sem espaço no aparelho, o aviso diz que não guardou, nada muda, e o botão volta para tentar de novo.
+      await esperarSemPendencia(a, 'o feriado desligado subiu');
+      await falharProximaGravacao(a, 'documento');
+      const avisosAntes = (await avisosVistos(a)).length;
+      await botaoDoFeriado(a, desligado).click();
+      await avisoDe(a, FALHA_AO_GUARDAR_FERIADO).waitFor();
+      assert.deepEqual((await avisosVistos(a)).slice(avisosAntes), [FALHA_AO_GUARDAR_FERIADO], 'salvar antes de anunciar: sem espaço, só o aviso da falha, e nenhuma promessa de salvo');
+      assert.equal(canonico((await lerDoArmazem(a, 'documento')).feriados), canonico(depois.feriados), 'sem espaço, nada é gravado');
+      assert.equal(await botaoDoFeriado(a, desligado).isEnabled(), true, 'o botão volta, para tentar de novo');
+      await esperarFoco(a, idDaAcaoDoFeriado(alvo.dia), 'depois da falha ao guardar');
+
+      await botaoDoFeriado(a, desligado).click();
+      await avisoDe(a, `Feriado ligado: ${alvo.nome}.`).waitFor();
+      await esperarFoco(a, idDaAcaoDoFeriado(alvo.dia), 'depois de ligar o feriado');
+      const ligado = await lerDoArmazem(a, 'documento');
+      assert.equal(ligado.feriados[alvo.dia].ativo, true, 'o registro liga o embutido de novo');
+      assert.equal(ehFeriado(ligado, alvo.dia), true);
+      assert.deepEqual(await linhasDeFeriados(a), linhasEsperadas(feriadosDoAno(ligado, ANO)), 'ligado, a linha volta ao que era');
+      assert.equal(await a.locator('.linha-feriado .selo').count(), 0, 'e o selo sai');
+
+      await conferirOsFeriadosEmMes(a, alvo.dia);
+      await celulaDoAlvo.click();
+      await folhaDoDia.getByText(`Feriado: ${alvo.nome}.`, { exact: true }).waitFor();
+      await capturar(a, '18c-mes-feriado');
+      await folhaDoDia.getByRole('button', { name: 'Fechar' }).click();
+      await folhaDoDia.waitFor({ state: 'detached' });
+    });
+
+    await passo('feriados, marcar um feriado: cada campo erra por si, a falha ao guardar fica na folha; marcado, aparece como "Marcado por vocês", sublinhado em Mês, com o rótulo e a linha na folha do dia', async () => {
+      const { alvo } = feriados;
+      const documento = await lerDoArmazem(a, 'documento');
+      // Um dia do mês do alvo que não é feriado, nem embutido desligado.
+      const diaNovo = diasDoMes(alvo.dia.slice(0, 7)).find((dia) => Number(dia.slice(8)) >= 10 && feriadosEntre(documento, dia, dia).length === 0);
+      assert.ok(diaNovo, 'o mês tem um dia que não é feriado');
+      feriados.diaNovo = diaNovo;
+
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Marcar feriado' }).waitFor();
+      const [campoDia, campoNome] = [folha.getByLabel('Dia', { exact: true }), folha.getByLabel('Nome', { exact: true })];
+      const salvar = folha.getByRole('button', { name: 'Salvar feriado' });
+      const textoDoCampo = (campo) => folha.locator(`[data-campo="${campo}"] .campo-ajuda`).innerText();
+      assert.equal(await campoDia.getAttribute('type'), 'date', 'o dia é uma data');
+      assert.deepEqual([await campoDia.getAttribute('min'), await campoDia.getAttribute('max')], [`${ANO}-01-01`, `${ANO + 1}-12-31`], 'o seletor de datas oferece só os dois anos da lista');
+      assert.equal(await textoDoCampo('nome'), 'Por exemplo, Ponto facultativo.', 'o nome traz a ajuda do plano');
+      await esperarFoco(a, 'feriado-dia', 'quando a folha abre');
+
+      // Vazio: cada campo diz o que fazer, e o foco vai ao primeiro com erro.
+      await salvar.click();
+      assert.equal(await textoDoCampo('dia'), 'Escolha o dia do feriado.');
+      assert.equal(await textoDoCampo('nome'), 'Escreva o nome do feriado.');
+      await esperarFoco(a, 'feriado-dia', 'no primeiro campo com erro');
+      await capturar(a, '18d-feriado-folha-erro');
+
+      // Um dia fora dos dois anos da lista (ficaria fora de alcance para remover) e um nome comprido demais.
+      await campoDia.fill(`${ANO + 2}-03-10`);
+      await campoNome.fill('x'.repeat(41));
+      await salvar.click();
+      assert.equal(await textoDoCampo('dia'), `Escolha um dia de ${ANO} ou de ${ANO + 1}.`);
+      assert.equal(await textoDoCampo('nome'), 'Use até 40 letras no nome.');
+
+      // Um dia que já é feriado: o erro só no dia, e o nome, certo, volta à ajuda.
+      await campoDia.fill(alvo.dia);
+      await campoNome.fill('Ponto facultativo');
+      await salvar.click();
+      assert.equal(await textoDoCampo('dia'), `${maiuscula(diaCurto(alvo.dia))} já é feriado: ${alvo.nome}.`);
+      assert.equal(await textoDoCampo('nome'), 'Por exemplo, Ponto facultativo.');
+      assert.equal(canonico((await lerDoArmazem(a, 'documento')).feriados), canonico(documento.feriados), 'com erro, nada é gravado');
+
+      // Sem espaço no aparelho, a falha fica na folha, numa região viva só, e o botão volta.
+      await campoDia.fill(diaNovo);
+      await esperarSemPendencia(a, 'a escala sem nada para subir');
+      await falharProximaGravacao(a, 'documento');
+      const avisosAntes = (await avisosVistos(a)).length;
+      await salvar.click();
+      await folha.locator('.faixa-perigo').getByText(FALHA_AO_GUARDAR_FERIADO, { exact: true }).waitFor();
+      assert.equal((await avisosVistos(a)).length, avisosAntes, 'salvar antes de anunciar: sem espaço, a folha diz a falha e nenhum aviso de "marcado" sai');
+      assert.deepEqual(await regioesVivasEm(a, 'dialog.folha'), UMA_REGIAO_VIVA, 'com a falha na folha, uma região viva só');
+      assert.equal(await salvar.isEnabled(), true, 'o botão volta, para tentar de novo');
+      assert.equal((await lerDoArmazem(a, 'documento')).feriados[diaNovo], undefined, 'sem espaço, nada é gravado');
+
+      await salvar.click();
+      await folha.waitFor({ state: 'detached' });
+      await avisoDe(a, `Feriado marcado: Ponto facultativo, ${diaCurto(diaNovo)}.`).waitFor();
+      const marcado = await lerDoArmazem(a, 'documento');
+      assert.deepEqual({ nome: marcado.feriados[diaNovo].nome, ativo: marcado.feriados[diaNovo].ativo }, { nome: 'Ponto facultativo', ativo: true });
+      const linhas = await linhasDeFeriados(a);
+      assert.deepEqual(linhas, linhasEsperadas(feriadosDoAno(marcado, ANO)), 'a lista ganha o feriado marcado');
+      assert.deepEqual(linhas.find((linha) => linha.botao.nome.includes('Ponto facultativo')), {
+        titulo: `${maiuscula(diaCurto(diaNovo))} · Ponto facultativo`,
+        tipo: 'Marcado por vocês',
+        selo: null,
+        botao: { texto: 'Remover', nome: `Remover o feriado Ponto facultativo de ${diaCurto(diaNovo)}` },
+      });
+      // A folha fechou e a lista se redesenhou: o foco vai ao botão da linha nova.
+      await esperarFoco(a, idDaAcaoDoFeriado(diaNovo), 'depois de marcar o feriado');
+      await capturar(a, '18e-ajustes-feriado-marcado');
+
+      // Em Mês: o número sublinhado, o rótulo e a linha da folha do dia.
+      await conferirOsFeriadosEmMes(a, diaNovo);
+      await a.locator(`.calendario-dia:not([data-fora])[aria-label^="${rotuloDoDia(diaNovo)}"]`).click();
+      await a.locator('dialog.folha').getByText('Feriado: Ponto facultativo.', { exact: true }).waitFor();
+      await a.locator('dialog.folha').getByRole('button', { name: 'Fechar' }).click();
+      await a.locator('dialog.folha').waitFor({ state: 'detached' });
+    });
+
+    await passo('feriados, aparelho B: o feriado marcado chega depois da sincronia, com o tipo, o sublinhado e o rótulo', async () => {
+      const { diaNovo } = feriados;
+      await esperarSemPendencia(a, 'o feriado marcado subiu');
+      assert.equal((await lerDoArmazem(b, 'documento')).feriados[diaNovo], undefined, 'antes da sincronia, B não tem o feriado');
+      await convergir('os dois aparelhos com o feriado marcado');
+      const docB = await lerDoArmazem(b, 'documento');
+      assert.deepEqual({ nome: docB.feriados[diaNovo].nome, ativo: docB.feriados[diaNovo].ativo }, { nome: 'Ponto facultativo', ativo: true }, 'B recebeu o registro');
+      await conferirOsFeriadosEmMes(b, diaNovo);
+      await b.goto(`${base}#/ajustes`);
+      await b.locator('.linha-feriado').first().waitFor();
+      const linhasDeB = await linhasDeFeriados(b);
+      assert.deepEqual(linhasDeB, linhasEsperadas(feriadosDoAno(docB, ANO)), 'a lista de B é a do domínio');
+      assert.equal(linhasDeB.find((linha) => linha.botao.nome.includes('Ponto facultativo')).tipo, 'Marcado por vocês', 'B o vê como marcado');
+      await capturar(b, '18f-ajustes-feriado-no-aparelho-b');
+    });
+
+    await passo('feriados, remover o marcado: o aviso, o foco no que vem depois e o sublinhado que some; o último da lista leva o foco a "Marcar feriado"; B vê a remoção', async () => {
+      const { diaNovo } = feriados;
+      const documento = await lerDoArmazem(a, 'documento');
+      const lista = feriadosDoAno(documento, ANO);
+      const seguinte = lista[lista.findIndex((feriado) => feriado.dia === diaNovo) + 1];
+      const marcado = lista.find((feriado) => feriado.dia === diaNovo);
+      assert.equal(marcado.tipo, 'marcado', 'o que se remove é o marcado');
+
+      await a.goto(`${base}#/ajustes`);
+      await botaoDoFeriado(a, marcado).click();
+      await avisoDe(a, 'Feriado removido: Ponto facultativo.').waitFor();
+      // A linha saiu: o foco vai ao botão da linha que vem depois, ou a "Marcar feriado" quando não vem nenhuma.
+      await esperarFoco(a, seguinte ? idDaAcaoDoFeriado(seguinte.dia) : 'feriado-marcar', 'depois de remover o feriado, no que vem depois dele');
+      const removido = await lerDoArmazem(a, 'documento');
+      assert.equal(removido.feriados[diaNovo].ativo, false, 'o registro fica como lápide');
+      assert.deepEqual(await linhasDeFeriados(a), linhasEsperadas(feriadosDoAno(removido, ANO)), 'a linha sai da lista');
+      assert.equal(await botaoDoFeriado(a, marcado).count(), 0);
+      await conferirOsFeriadosEmMes(a, diaNovo);
+
+      // Um feriado do ano seguinte, no último dia dele: a lista passa a mostrar esse ano, e ele é a última linha.
+      const ultimo = `${ANO + 1}-12-31`;
+      const doFim = { dia: ultimo, nome: 'Fim de ano', embutido: false, ativo: true };
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByLabel('Dia', { exact: true }).fill(ultimo);
+      await folha.getByLabel('Nome', { exact: true }).fill(doFim.nome);
+      await folha.getByRole('button', { name: 'Salvar feriado' }).click();
+      await folha.waitFor({ state: 'detached' });
+      await avisoDe(a, `Feriado marcado: Fim de ano, ${diaCurto(ultimo)}.`).waitFor();
+      assert.equal(await a.getByRole('radio', { name: String(ANO + 1), exact: true }).isChecked(), true, 'a lista passa ao ano do feriado novo');
+      const doSeguinte = await linhasDeFeriados(a);
+      assert.deepEqual(doSeguinte, linhasEsperadas(feriadosDoAno(await lerDoArmazem(a, 'documento'), ANO + 1)));
+      assert.equal(doSeguinte.at(-1).titulo, `${maiuscula(diaCurto(ultimo))} · Fim de ano`, 'o feriado novo é a última linha');
+      await esperarFoco(a, idDaAcaoDoFeriado(ultimo), 'depois de marcar o feriado do ano seguinte');
+      await botaoDoFeriado(a, doFim).click();
+      await avisoDe(a, 'Feriado removido: Fim de ano.').waitFor();
+      await esperarFoco(a, 'feriado-marcar', 'depois de remover a última linha da lista');
+      assert.equal(await a.getByRole('radio', { name: String(ANO + 1), exact: true }).isChecked(), true, 'a lista continua no ano escolhido');
+
+      // B recebe as duas remoções.
+      await esperarSemPendencia(a, 'as remoções subiram');
+      await convergir('os dois aparelhos com os feriados removidos');
+      const docB = await lerDoArmazem(b, 'documento');
+      assert.equal(docB.feriados[diaNovo].ativo, false, 'B recebeu a remoção');
+      await conferirOsFeriadosEmMes(b, diaNovo);
     });
 
     // ---- sem GitHub: o aparelho C, de uma pessoa só

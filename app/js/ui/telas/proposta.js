@@ -68,6 +68,7 @@ import { agruparDias, diaCurto, diaLongo, intervaloDeDias, maiuscula, primeiroNo
 import { abrirFolha, avisar, botao, cabecalho, confirmar, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
+import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
   ID_DOS_MEUS_DIAS, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes, frasesDosConflitos,
@@ -359,12 +360,14 @@ function abrirDiaDaProposta(ctx, mes, dia) {
       const atual = proposta?.dias[dia] ?? null;
       const aceita = pessoaDoDia(documento, dia);
       const nome = (id) => (id === null ? 'ninguém' : nomeDe(documento, id));
+      const feriado = feriadoDoDia(documento, dia);
       const escolher = (pessoa) => {
         fechar();
         if (pessoa !== atual) editarDia(ctx, mes, dia, pessoa);
       };
       return h('div', { class: 'pilha' },
         h('p', { class: 'corpo-texto' }, `Na proposta: ${nome(atual)}. Na escala aceita: ${nome(aceita)}.`),
+        feriado !== null && h('p', { class: 'corpo-texto' }, `${fraseDoFeriado(feriado)}.`),
         h('section', { class: 'secao' },
           h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular na proposta'),
           h('ul', { class: 'lista-pessoas' },

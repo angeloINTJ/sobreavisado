@@ -18,7 +18,7 @@
  * (widget/) fica fora do cache: é baixado uma vez, por quem quer. */
 
 /* carimbo:inicio */
-const VERSAO = "b217a5490f034c31";
+const VERSAO = "9fc82b372d3da281";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",
@@ -56,6 +56,7 @@ const ARQUIVOS = [
   "js/ui/decisao.js",
   "js/ui/dia.js",
   "js/ui/dom.js",
+  "js/ui/feriado.js",
   "js/ui/pedido.js",
   "js/ui/pessoa.js",
   "js/ui/preferencias.js",
