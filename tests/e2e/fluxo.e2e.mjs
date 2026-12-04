@@ -79,7 +79,12 @@
  *      falha ao guardar na folha e, salvo, aparece como "Marcado por vocês",
  *      sublinhado em Mês, com o rótulo e a linha na folha do dia; o aparelho B
  *      vê o marcado depois da sincronia; remover leva o foco ao que vem depois
- *      (ou a "Marcar feriado", quando era o último) e B vê a remoção. O que se
+ *      (ou a "Marcar feriado", quando era o último) e B vê a remoção. A falha ao
+ *      guardar chega como a de verdade (depois de um quadro, quando o navegador
+ *      já tirou o foco do botão desabilitado): o foco volta ao botão, na linha
+ *      e na folha, e a lista fica no ano de antes. A hora e o começo da semana
+ *      digitados em Ajustes e não salvos sobrevivem ao redesenho de um feriado
+ *      ligado ou desligado, e o que se salvou deixa de ser rascunho. O que se
  *      espera sai do AGORA e do domínio, nunca de datas escritas: cada relógio
  *      muda o ano, e com ele a Páscoa;
  *   5f. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
@@ -263,6 +268,15 @@ function gravarNoArmazem(pagina, chave, valor) {
 /**
  * A próxima gravação de `chave` no IndexedDB da página falha, como num aparelho
  * sem espaço; as seguintes, e as de outras chaves, não.
+ *
+ * A falha chega como a de verdade: pelo `onerror` do pedido, numa tarefa à
+ * parte, depois de passados dois quadros da página, e não por uma exceção
+ * dentro do clique. A diferença esconde defeito: o navegador tira o foco de um
+ * botão desabilitado no quadro seguinte (medido no Chromium e no WebKit pelo
+ * revisor, 2026-12-04), e uma falha que chega na mesma tarefa do clique (um
+ * `throw` no `put`) devolve o botão ao ar com o foco ainda nele, o que deixava
+ * passar a falta de um `focus()` depois da falha. O pedido falso não grava
+ * nada, e o `onerror` o rejeita pelo mesmo caminho de uma falha de cota.
  */
 function falharProximaGravacao(pagina, chave) {
   return pagina.evaluate((alvo) => {
@@ -270,7 +284,12 @@ function falharProximaGravacao(pagina, chave) {
     IDBObjectStore.prototype.put = function talvezFalhar(valor, chaveDaGravacao) {
       if (chaveDaGravacao !== alvo) return original.call(this, valor, chaveDaGravacao);
       IDBObjectStore.prototype.put = original;
-      throw new Error('e2e: sem espaço no armazém');
+      const pedido = { error: null, onsuccess: null, onerror: null };
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
+        pedido.error = new DOMException('e2e: sem espaço no armazém', 'QuotaExceededError');
+        pedido.onerror?.({ target: pedido });
+      }, 50)));
+      return pedido;
     };
   }, chave);
 }
@@ -376,13 +395,13 @@ async function principal() {
     const textoDoLink = async (link) => new URL(await link.getAttribute('href')).searchParams.get('text');
     /** O que o GitHub falso guarda, decifrado. */
     const noGitHub = async () => decifrar(deBase64Url(conexao.chave), JSON.parse(github.arquivos.get('escala.json').conteudo));
-    /** Sincroniza os dois aparelhos até terem a mesma escala, os mesmos pedidos, ausências e feriados, sem nada esperando para subir. */
+    /** Sincroniza os dois aparelhos até terem a mesma escala, os mesmos pedidos, ausências, feriados e ajustes, sem nada esperando para subir. */
     const convergir = (descricao) => esperarAte(async () => {
       await sincronizar(a);
       await sincronizar(b);
       const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
       const [sincA, sincB] = [await lerDoArmazem(a, 'sincronia'), await lerDoArmazem(b, 'sincronia')];
-      return ['dias', 'pedidos', 'ausencias', 'feriados'].every((colecao) => canonico(docA[colecao]) === canonico(docB[colecao]))
+      return ['dias', 'pedidos', 'ausencias', 'feriados', 'ajustes'].every((colecao) => canonico(docA[colecao]) === canonico(docB[colecao]))
         && !sincA.pendente && !sincB.pendente;
     }, descricao, 20_000);
 
@@ -1753,7 +1772,7 @@ async function principal() {
       await folhaDoDia.waitFor({ state: 'detached' });
     });
 
-    await passo('feriados, marcar um feriado: cada campo erra por si, a falha ao guardar fica na folha; marcado, aparece como "Marcado por vocês", sublinhado em Mês, com o rótulo e a linha na folha do dia', async () => {
+    await passo('feriados, marcar um feriado: cada campo erra por si; a falha ao guardar fica na folha, com o foco no botão e a lista no ano de antes; marcado, aparece como "Marcado por vocês", sublinhado em Mês, com o rótulo e a linha na folha do dia', async () => {
       const { alvo } = feriados;
       const documento = await lerDoArmazem(a, 'documento');
       // Um dia do mês do alvo que não é feriado, nem embutido desligado.
@@ -1795,8 +1814,11 @@ async function principal() {
       assert.equal(await textoDoCampo('nome'), 'Por exemplo, Ponto facultativo.');
       assert.equal(canonico((await lerDoArmazem(a, 'documento')).feriados), canonico(documento.feriados), 'com erro, nada é gravado');
 
-      // Sem espaço no aparelho, a falha fica na folha, numa região viva só, e o botão volta.
-      await campoDia.fill(diaNovo);
+      // Sem espaço no aparelho, a falha fica na folha, numa região viva só, e o botão volta, com o foco: a falha de verdade chega
+      // depois de um quadro (falharProximaGravacao), quando o navegador já tirou o foco do botão desabilitado. O dia é do ano
+      // seguinte, que a gravação pediria à lista: como a gravação falha, a lista tem de ficar no ano de antes.
+      const doAnoSeguinte = diasDoMes(`${ANO + 1}-03`).find((dia) => Number(dia.slice(8)) >= 10 && feriadosEntre(documento, dia, dia).length === 0);
+      await campoDia.fill(doAnoSeguinte);
       await esperarSemPendencia(a, 'a escala sem nada para subir');
       await falharProximaGravacao(a, 'documento');
       const avisosAntes = (await avisosVistos(a)).length;
@@ -1805,8 +1827,26 @@ async function principal() {
       assert.equal((await avisosVistos(a)).length, avisosAntes, 'salvar antes de anunciar: sem espaço, a folha diz a falha e nenhum aviso de "marcado" sai');
       assert.deepEqual(await regioesVivasEm(a, 'dialog.folha'), UMA_REGIAO_VIVA, 'com a falha na folha, uma região viva só');
       assert.equal(await salvar.isEnabled(), true, 'o botão volta, para tentar de novo');
-      assert.equal((await lerDoArmazem(a, 'documento')).feriados[diaNovo], undefined, 'sem espaço, nada é gravado');
+      await esperarFoco(a, 'feriado-salvar', 'depois da falha ao guardar, no botão que a pessoa tocou');
+      assert.equal((await lerDoArmazem(a, 'documento')).feriados[doAnoSeguinte], undefined, 'sem espaço, nada é gravado');
+      await capturar(a, '18d2-feriado-folha-falha');
 
+      // Fechada a folha, uma edição redesenha a lista (desligar e ligar o alvo): ela segue no ano de antes, e não no do dia que falhou.
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+      const desligado = { ...alvo, ativo: false };
+      await botaoDoFeriado(a, alvo).click();
+      await avisoDe(a, `Feriado desligado: ${alvo.nome}. A sugestão da escala deixa de contá-lo.`).waitFor();
+      assert.equal(await a.getByRole('radio', { name: String(ANO), exact: true }).isChecked(), true, 'depois da falha, a lista segue no ano de antes');
+      assert.deepEqual(await linhasDeFeriados(a), linhasEsperadas(feriadosDoAno(await lerDoArmazem(a, 'documento'), ANO)), 'e é a lista do ano de antes');
+      await botaoDoFeriado(a, desligado).click();
+      await avisoDe(a, `Feriado ligado: ${alvo.nome}.`).waitFor();
+      assert.equal(await a.getByRole('radio', { name: String(ANO), exact: true }).isChecked(), true, 'também depois de ligar de volta');
+
+      // Agora, com espaço: a mesma folha, o dia do mês de agora.
+      await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
+      await campoDia.fill(diaNovo);
+      await campoNome.fill('Ponto facultativo');
       await salvar.click();
       await folha.waitFor({ state: 'detached' });
       await avisoDe(a, `Feriado marcado: Ponto facultativo, ${diaCurto(diaNovo)}.`).waitFor();
@@ -1894,6 +1934,89 @@ async function principal() {
       const docB = await lerDoArmazem(b, 'documento');
       assert.equal(docB.feriados[diaNovo].ativo, false, 'B recebeu a remoção');
       await conferirOsFeriadosEmMes(b, diaNovo);
+    });
+
+    await passo('feriados, Ajustes: a hora e o começo da semana digitados e não salvos sobrevivem a ligar e desligar um feriado e são descartados ao sair; salvos, valem, e deixam de ser rascunho', async () => {
+      const { alvo } = feriados;
+      const desligado = { ...alvo, ativo: false };
+      const original = ajustesDe(await lerDoArmazem(a, 'documento'));
+      const rotuloDaSemana = (primeiroDia) => (primeiroDia === 1 ? 'Na segunda' : 'No domingo');
+      const outroDia = original.primeiroDia === 1 ? 0 : 1;
+      const [hora, semana, salvarEscala] = [
+        a.getByLabel('Hora da passagem do celular'),
+        (primeiroDia) => a.getByRole('radio', { name: rotuloDaSemana(primeiroDia), exact: true }),
+        a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }),
+      ];
+      const horaDigitada = '03:33';
+      // Ligar e desligar um feriado são duas edições, e cada uma redesenha Ajustes inteira (toda edição o faz).
+      const desligarELigar = async (conferir) => {
+        await botaoDoFeriado(a, alvo).click();
+        await avisoDe(a, `Feriado desligado: ${alvo.nome}. A sugestão da escala deixa de contá-lo.`).waitFor();
+        await conferir();
+        await botaoDoFeriado(a, desligado).click();
+        await avisoDe(a, `Feriado ligado: ${alvo.nome}.`).waitFor();
+        await conferir();
+      };
+      const digitar = async () => {
+        await hora.fill(horaDigitada);
+        await semana(outroDia).check();
+      };
+      // Uma visita nova: sair e voltar. Um goto à rota em que a página já está não muda a rota, e o rascunho e o ano da lista ficam.
+      const visitarAjustes = async () => {
+        await a.goto(`${base}#/mes`);
+        await a.goto(`${base}#/ajustes`);
+        await hora.waitFor();
+      };
+      const conferirODigitado = async () => {
+        assert.equal(await hora.inputValue(), horaDigitada, 'a hora digitada continua lá depois do redesenho');
+        assert.equal(await semana(outroDia).isChecked(), true, 'e "A semana começa" também');
+      };
+
+      // Digitado e não salvo: sobrevive às edições do feriado, nada é gravado, e sair da tela descarta.
+      await visitarAjustes();
+      await digitar();
+      await desligarELigar(conferirODigitado);
+      assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original, 'sem salvar, nada é gravado');
+      await visitarAjustes();
+      assert.equal(await hora.inputValue(), original.horaPassagem, 'saindo e voltando, aparece a hora salva');
+      assert.equal(await semana(original.primeiroDia).isChecked(), true, 'e o começo da semana salvo');
+
+      // Salvo, vale, e já não é rascunho.
+      await digitar();
+      await desligarELigar(conferirODigitado);
+      await salvarEscala.click();
+      await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
+      assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), { horaPassagem: horaDigitada, primeiroDia: outroDia }, 'salvar grava o que se digitou');
+      await conferirODigitado();
+
+      // Sem sair da tela, outro aparelho muda a hora salva: o que A mostra depois de uma edição é a hora salva que chegou, e não o rascunho de antes.
+      await esperarSemPendencia(a, 'os ajustes subiram');
+      await convergir('os dois aparelhos com os ajustes salvos por A');
+      await b.goto(`${base}#/ajustes`);
+      await b.getByLabel('Hora da passagem do celular').fill('06:15');
+      await b.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
+      await avisoDe(b, 'Ajustes da escala salvos.').waitFor();
+      await esperarSemPendencia(b, 'os ajustes de B subiram');
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem === '06:15';
+      }, 'a hora de B chegou ao aparelho A', 20_000);
+      assert.equal(await hora.inputValue(), horaDigitada, 'uma sincronia não redesenha Ajustes: a tela de A segue como estava');
+      await desligarELigar(async () => {
+        assert.equal(await hora.inputValue(), '06:15', 'depois de uma edição, a tela mostra a hora salva que chegou de B, e não o que A tinha digitado e salvo');
+      });
+      await visitarAjustes();
+      assert.equal(await hora.inputValue(), '06:15', 'saindo e voltando, aparece a hora salva');
+
+      // A escala volta ao que era, nos dois aparelhos.
+      await hora.fill(original.horaPassagem);
+      await semana(original.primeiroDia).check();
+      await salvarEscala.click();
+      await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
+      await esperarSemPendencia(a, 'os ajustes de antes subiram');
+      await convergir('os dois aparelhos com os ajustes de antes');
+      assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
+      assert.deepEqual(ajustesDe(await lerDoArmazem(b, 'documento')), original, 'B também volta à hora e ao começo da semana de antes');
     });
 
     // ---- sem GitHub: o aparelho C, de uma pessoa só

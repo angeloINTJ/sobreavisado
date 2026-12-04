@@ -193,6 +193,7 @@ function abrirMarcarFeriado(ctx, anos) {
       const nome = h('input', { type: 'text', name: 'nome', autocomplete: 'off', required: true });
       const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
       const salvar = botao({ rotulo: 'Salvar feriado', peso: 'primario', tipo: 'submit' });
+      salvar.id = 'feriado-salvar';
       const formulario = h('form', { class: 'formulario', novalidate: true },
         campo({ id: 'feriado-dia', rotulo: 'Dia', controle: dia }),
         campo({ id: 'feriado-nome', rotulo: 'Nome', controle: nome, ajuda: 'Por exemplo, Ponto facultativo.' }),
@@ -223,6 +224,8 @@ function abrirMarcarFeriado(ctx, anos) {
           preencher(resultado, faixa(FALHA_AO_GUARDAR, 'perigo'));
           salvar.disabled = false;
           salvar.lastChild.textContent = 'Salvar feriado';
+          // A falha chega depois de um quadro, e o navegador já tirou o foco do botão desabilitado: sem isto, ele ficaria fora da folha ou no <body>.
+          salvar.focus();
           return;
         }
         fechar();

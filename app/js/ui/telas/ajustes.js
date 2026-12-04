@@ -8,6 +8,12 @@
  * (ui/feriado.js) ficam logo depois da escala, porque valem para a escala toda,
  * e antes do que é só deste aparelho.
  *
+ * O que se digita no grupo da escala (a hora e o começo da semana) e ainda não
+ * se salvou fica num rascunho do módulo (`naoSalvoDaEscala`): toda edição
+ * redesenha Ajustes (app.js), ligar ou desligar um feriado também, e o grupo
+ * refaz os campos a partir da escala salva. Sem o rascunho, quem digitou uma
+ * hora e tocou em "Desligar" num feriado veria o campo voltar à hora salva.
+ *
  * O resultado de "Trocar o token" e de "Procurar atualização" entra numa
  * região viva só, junto do botão e no mesmo item da grade que ele (o padrão
  * de telas/ausencias.js): vazia, ela não abre folga; e a faixa que entra nela
@@ -35,13 +41,30 @@ function ehAndroid() {
   return /Android/i.test(navigator.userAgent);
 }
 
+/**
+ * O que se digitou no grupo da escala e ainda não se salvou: só os campos
+ * mexidos, `{horaPassagem?, primeiroDia?}`. Vale até salvar ou até a rota
+ * mudar, como o ano da lista de feriados (ui/feriado.js): uma visita nova abre
+ * com o que está salvo, e o que se salvou deixa de ser rascunho, para a tela
+ * mostrar a escala salva que chegar de outro aparelho.
+ */
+let naoSalvoDaEscala = {};
+window.addEventListener('hashchange', () => { naoSalvoDaEscala = {}; });
+
 /** Os ajustes da escala: hora da passagem e começo da semana. */
 function grupoDaEscala(ctx) {
   const { estado } = ctx;
-  const atuais = ajustesDe(estado.documento);
-  const hora = h('input', { type: 'time', name: 'horaPassagem', value: atuais.horaPassagem, step: '60', required: true });
-  const segunda = h('input', { type: 'radio', name: 'primeiroDia', value: '1', checked: atuais.primeiroDia === 1 });
-  const domingo = h('input', { type: 'radio', name: 'primeiroDia', value: '0', checked: atuais.primeiroDia === 0 });
+  const { horaPassagem, primeiroDia } = { ...ajustesDe(estado.documento), ...naoSalvoDaEscala };
+  const hora = h('input', { type: 'time', name: 'horaPassagem', value: horaPassagem, step: '60', required: true });
+  const segunda = h('input', { type: 'radio', name: 'primeiroDia', value: '1', checked: primeiroDia === 1 });
+  const domingo = h('input', { type: 'radio', name: 'primeiroDia', value: '0', checked: primeiroDia === 0 });
+  // O que a pessoa mexe vira rascunho na hora: a próxima edição, de qualquer grupo, redesenha a tela.
+  for (const evento of ['input', 'change']) {
+    hora.addEventListener(evento, () => { naoSalvoDaEscala = { ...naoSalvoDaEscala, horaPassagem: hora.value }; });
+  }
+  for (const opcao of [segunda, domingo]) {
+    opcao.addEventListener('change', () => { naoSalvoDaEscala = { ...naoSalvoDaEscala, primeiroDia: domingo.checked ? 0 : 1 }; });
+  }
 
   const formulario = h('form', { class: 'formulario', novalidate: true },
     campo({
@@ -63,6 +86,7 @@ function grupoDaEscala(ctx) {
     if (mostrarErros(formulario, ehHora(hora.value) ? {} : { horaPassagem: 'Escolha uma hora, como 08:00.' })) return;
     const novos = { horaPassagem: hora.value, primeiroDia: domingo.checked ? 0 : 1 };
     await estado.editar((doc, carimbo) => salvarAjustes(doc, novos, carimbo));
+    naoSalvoDaEscala = {};
     avisar('Ajustes da escala salvos.');
   });
   return secao('Escala', formulario);
