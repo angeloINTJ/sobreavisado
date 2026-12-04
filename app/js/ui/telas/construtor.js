@@ -90,17 +90,15 @@ import { maiuscula } from '../../dominio/textos.js';
 import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa } from '../componentes.js';
 import { h, preencher } from '../dom.js';
-import { LEGENDA_DO_FERIADO, feriadoDoDia, fraseDoFeriado } from '../feriado.js';
+import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { painelDoSaldo } from '../justica.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
-  abrirFolhaDoDia, calendarioDaProposta, fazerValerNoAparelho, frasesDasSubstituicoes, idDoDia, mesDePlantao, mesSeguinte, nomeDoMes,
-  partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
+  abrirFolhaDoDia, calendarioDaProposta, fazerValerNoAparelho, frasesDasMarcas, frasesDasSubstituicoes, idDoDia, mesesDoConstrutor,
+  nomeDoMes, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
 } from '../proposta.js';
 import { rotaDoMes } from './mes.js';
 
-/** Quantos meses o seletor oferece, a partir do mês de plantão. */
-const MESES_OFERECIDOS = 12;
 const TITULO = 'Montar a escala do mês';
 const FALHA_AO_GUARDAR = 'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 
@@ -134,13 +132,10 @@ function avisosDoComeco(documento, { avisos, substituicoes }) {
   return [...new Set([...frasesDasSubstituicoes(documento, substituicoes), ...frasesDosAvisos(documento, avisos)])];
 }
 
-/** A legenda do calendário do construtor: o que é o alfinete e o que Sugerir de novo faz e, à vista, o resto. */
+/** A legenda do calendário do construtor: o que é o alfinete e o que Sugerir de novo faz e, à vista, as marcas (as da proposta). */
 function legendaDoConstrutor(calendario) {
-  const frases = ['Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.'];
-  if (calendario.querySelector('[data-encerrado]')) frases.push('Os dias que já passaram ficam como estão na escala aceita.');
-  if (calendario.querySelector('[data-feriado]')) frases.push(LEGENDA_DO_FERIADO);
-  if (calendario.querySelector('[data-ausencia]')) frases.push('Ponto: alguém ausente.');
-  return frases.join(' ');
+  return ['Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.',
+    ...frasesDasMarcas(calendario)].join(' ');
 }
 
 /** A faixa dos avisos: uma lista de frases, no tom de alerta, sem `role` (ela entra numa região viva). */
@@ -157,9 +152,8 @@ function faixaDosAvisos(frases) {
 export function telaConstrutor(ctx, parametro) {
   const { estado, agora } = ctx;
   const documento = estado.documento;
-  const primeiro = mesDePlantao(ctx);
-  const meses = Array.from({ length: MESES_OFERECIDOS }, (_, passo) => mesSeguinte(primeiro, passo));
-  const mes = meses.includes(parametro) ? parametro : primeiro;
+  const meses = mesesDoConstrutor(ctx);
+  const mes = meses.includes(parametro) ? parametro : meses[0];
   const doMes = nomeDoMes(mes);
   const voltar = { href: rotaDoMes(...partesDoMes(mes)), rotulo: 'Mês' };
   const cabeca = cabecalho({ titulo: TITULO, voltar });

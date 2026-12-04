@@ -14,7 +14,7 @@
  *   - As frases: os avisos da sugestão, o mês anterior que espera aceite, a
  *     proposta do mês que já espera aceite (a versão de onde o rascunho
  *     começou está nele; a que chegou depois, não), a recusa do Propor e a
- *     faixa da diferença do saldo.
+ *     faixa da diferença do saldo, a do construtor e a da tela da proposta.
  *   - O rascunho de outra escala (gente que o cadastro não conhece) não é
  *     deste documento.
  *
@@ -40,8 +40,8 @@ import { listarDias } from '../app/js/dominio/textos.js';
 
 // Os nomes saem do módulo inteiro: uma função que falta falha só no teste que a chama.
 const {
-  alertaDoSaldo, avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia, fraseDaEscolha,
-  fraseDoSoltar, frasesDosAvisos, soltarDia, soltarTodos, sugerirDeNovo,
+  alertaDoSaldo, alertaDoSaldoDaProposta, avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia,
+  fraseDaEscolha, fraseDoSoltar, frasesDosAvisos, soltarDia, soltarTodos, sugerirDeNovo,
 } = modulo;
 
 // ---------------------------------------------------------------- Documentos
@@ -518,6 +518,21 @@ test('rascunho: a faixa do saldo só passa de 3 dias de diferença, e diz quem e
   assert.equal(alertaDoSaldo(doc, balanco({ ana: 12, bruno: 12, carla: -12 }), sugerido),
     'Mesmo com a sugestão, Ana fica 4 dias à frente de Carla neste mês. A diferença passa para o saldo dos próximos.');
   assert.equal(alertaDoSaldo(doc, balanco({ ana: 12 }), sugerido), null, 'uma pessoa só não tem diferença');
+});
+
+// Controles negativos: a frase do construtor no lugar da da proposta ("Mesmo com a sugestão", "Solte", "Sugerir de
+// novo"), ou "> 3" virando ">= 3".
+test('rascunho: a faixa do saldo da proposta passa de 3 dias como a do construtor, sem falar de fixos nem de sugerir', () => {
+  const doc = documento({ pessoas: { ...TRES, carla: cadastro('Carla Dias', 2) } });
+  assert.equal(alertaDoSaldoDaProposta(doc, balanco({ ana: 9, bruno: 0, carla: -9 })), null, 'exatamente 3 dias não passa');
+  assert.equal(alertaDoSaldoDaProposta(doc, balanco({ ana: 10, bruno: 0, carla: -9 })),
+    'Com esta proposta, Ana fica 3,2 dias à frente de Carla neste mês. A diferença passa para o saldo dos próximos.');
+  // O primeiro nome, como nas outras frases da proposta; no empate, a primeira na ordem, dos dois lados.
+  assert.equal(alertaDoSaldoDaProposta(doc, balanco({ ana: -12, bruno: 12, carla: 12 })),
+    'Com esta proposta, Bruno fica 4 dias à frente de Ana neste mês. A diferença passa para o saldo dos próximos.');
+  assert.equal(alertaDoSaldoDaProposta(doc, balanco({ ana: 12, bruno: -12, carla: -12 })),
+    'Com esta proposta, Ana fica 4 dias à frente de Bruno neste mês. A diferença passa para o saldo dos próximos.');
+  assert.equal(alertaDoSaldoDaProposta(doc, balanco({ ana: 12 })), null, 'uma pessoa só não tem diferença');
 });
 
 /** "sex, 8 de jan": a régua da data, escrita à mão para os dias de agosto de 2027 (1/8 é domingo). */

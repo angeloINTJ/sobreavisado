@@ -1,7 +1,27 @@
 /**
  * proposta.js (tela) — a proposta da escala de um mês (#/proposta/AAAA-MM):
- * o mês proposto com o que muda, quem aceitou e quem falta, o pedido de
- * aceite pelo WhatsApp, e aceitar, editar um dia, refazer e descartar.
+ * o mês proposto com o que muda, como fica o saldo de cada um, quem aceitou e
+ * quem falta, o pedido de aceite pelo WhatsApp, e aceitar, editar um dia,
+ * refazer, montar a escala de novo e descartar.
+ *
+ * O MESMO MÊS DO CONSTRUTOR
+ * -------------------------
+ * O calendário, as frases da legenda e a folha do dia são os do construtor
+ * (ui/proposta.js: calendarioDaProposta, frasesDasMarcas e abrirFolhaDoDia):
+ * o dia que já passou recuado e sem toque, o ponto da ausência, o número
+ * sublinhado do feriado, e na folha quem está no dia, o feriado, quem está
+ * ausente e "Quem fica com o celular", com quem não pode ficar com ele
+ * desabilitado. A proposta não tem dia fixo, e nada leva o alfinete; tem o
+ * destaque do dia que muda de pessoa em relação à escala aceita, que o
+ * construtor não tem. Escolher na folha edita só aquele dia, na hora
+ * (editarDiaDaProposta). O painel "Como fica o saldo" é o do construtor, só
+ * para ler (ui/justica.js, painelDaProposta): os saldos com os dias da
+ * proposta, e a faixa de quando a diferença passa de 3 dias, sem mandar
+ * soltar dias nem sugerir de novo, que aqui não existem. "Montar a escala de
+ * novo" (secundário) abre o construtor no mês, que começa pelos dias desta
+ * proposta (dominio/rascunho.js, POR ONDE COMEÇA); ele aparece quando a
+ * proposta se edita (quem usa o aparelho é conhecido, e ela não ficou para
+ * trás) e o construtor monta o mês (ui/proposta.js, mesesDoConstrutor).
  *
  * QUEM FAZ O QUÊ
  * --------------
@@ -24,12 +44,18 @@
  * que alguém pegou): ela não vale até ser refeita, e por isso "Refazer a
  * proposta" é o botão primário, e aceitar e pedir o aceite saem da tela, com o
  * motivo no lugar deles. Um aceite dado agora não faria a proposta valer.
+ * "Montar a escala de novo" também sai: o construtor começaria pelos dias de
+ * antes da mudança, e o Refazer é quem leva a mudança da escala aceita à
+ * proposta (a fusão de três vias de rebasearProposta).
  *
  * O FOCO DEPOIS DE UMA AÇÃO
  * -------------------------
  * Aceitar, descartar, refazer, fazer valer e escolher o dia redesenham a tela
  * e tiram do ar o botão tocado: o foco vai para os dias de quem usa o
- * aparelho, ou para o título (ui/proposta.js, focarNaProposta).
+ * aparelho, ou para o título (ui/proposta.js, focarNaProposta). Depois de
+ * escolher o dia, o foco não volta ao dia (como no construtor): a edição
+ * pode ter mudado os dias de quem usa o aparelho e o aceite dele (quem edita
+ * conta como tendo aceitado), que ficam junto do aviso das ações.
  *
  * OS DIAS QUE A PESSOA VIU
  * ------------------------
@@ -62,17 +88,18 @@ import { mensagemDoAceiteDoMes } from '../../dominio/mensagens.js';
 import { pessoaDoDia } from '../../dominio/plantao.js';
 import {
   aceitarProposta, descartarProposta, editarDiaDaProposta, envolvidos, rebasearProposta, salvarProposta, situacaoDaProposta,
-  validarDiaDaProposta,
 } from '../../dominio/propostas.js';
-import { agruparDias, diaCurto, diaLongo, intervaloDeDias, maiuscula, primeiroNome } from '../../dominio/textos.js';
-import { abrirFolha, avisar, botao, cabecalho, confirmar, estadoVazio, faixa, secao, selo } from '../componentes.js';
+import { agruparDias, diaCurto, intervaloDeDias, maiuscula, primeiroNome } from '../../dominio/textos.js';
+import { ausentesDoDia } from '../ausencia.js';
+import { avisar, botao, cabecalho, confirmar, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
 import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
+import { painelDaProposta } from '../justica.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
-  ID_DOS_MEUS_DIAS, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes, frasesDosConflitos,
-  legendaDoCalendario, nomeDoMes, opcaoDoDia, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
+  ID_DOS_MEUS_DIAS, abrirFolhaDoDia, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes,
+  frasesDosConflitos, legendaDoCalendario, mesesDoConstrutor, nomeDoMes, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
 } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { enderecoDoApp } from './conexao.js';
@@ -277,7 +304,7 @@ async function editarDia(ctx, mes, dia, pessoa) {
   const doDia = maiuscula(diaCurto(dia));
   avisar(pessoa === null ? `${doDia} fica sem ninguém na proposta.` : `${doDia} fica com ${primeiroNome(nomeDe(estado.documento, pessoa))} na proposta.`);
   await fazerValerNoAparelho(ctx, mes);
-  // O dia tocado foi redesenhado, com outra pessoa: o foco não acharia mais o botão dele.
+  // A edição redesenhou a tela: o foco vai para os dias de quem usa o aparelho (veja O FOCO DEPOIS DE UMA AÇÃO).
   focarNaProposta(mes);
 }
 
@@ -334,37 +361,30 @@ async function refazer(ctx, mes) {
 }
 
 /**
- * A folha de um dia da proposta: quem está nele, na proposta e na escala
- * aceita, e quem pode ficar com ele. Quem está ausente ou fora do
- * revezamento aparece desabilitado, com o motivo (validarDiaDaProposta).
- * Escolher grava na hora e fecha a folha, como a folha do dia do mês.
+ * A folha de um dia da proposta: a folha comum do construtor
+ * (abrirFolhaDoDia), com quem está no dia, na proposta e na escala aceita, o
+ * feriado e quem está ausente, e quem pode ficar com ele; quem está ausente
+ * ou fora do revezamento aparece desabilitado, com o motivo. Sem "Soltar este
+ * dia": a proposta não tem dia fixo. Escolher fecha a folha e grava na hora
+ * só esse dia (editarDia); escolher quem já está nele não grava nada.
  */
 function abrirDiaDaProposta(ctx, mes, dia) {
-  const { estado } = ctx;
-  abrirFolha({
-    titulo: maiuscula(diaLongo(dia)),
-    conteudo: (fechar) => {
-      const documento = estado.documento;
-      const proposta = Object.hasOwn(documento.propostas, mes) ? documento.propostas[mes] : null;
-      const atual = proposta?.dias[dia] ?? null;
-      const aceita = pessoaDoDia(documento, dia);
-      const nome = (id) => (id === null ? 'ninguém' : nomeDe(documento, id));
-      const feriado = feriadoDoDia(documento, dia);
-      const escolher = (pessoa) => {
-        fechar();
-        if (pessoa !== atual) editarDia(ctx, mes, dia, pessoa);
-      };
-      return h('div', { class: 'pilha' },
-        h('p', { class: 'corpo-texto' }, `Na proposta: ${nome(atual)}. Na escala aceita: ${nome(aceita)}.`),
-        feriado !== null && h('p', { class: 'corpo-texto' }, `${fraseDoFeriado(feriado)}.`),
-        h('section', { class: 'secao' },
-          h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular na proposta'),
-          h('ul', { class: 'lista-pessoas' },
-            pessoasAtivas(documento).map((pessoa) => opcaoDoDia({
-              pessoa, rotulo: pessoa.nome, motivo: validarDiaDaProposta(documento, dia, pessoa.id),
-              escolhida: pessoa.id === atual, aoEscolher: () => escolher(pessoa.id),
-            })),
-            opcaoDoDia({ pessoa: null, rotulo: 'Ninguém', motivo: null, escolhida: atual === null, aoEscolher: () => escolher(null) }))));
+  const documento = ctx.estado.documento;
+  const proposta = Object.hasOwn(documento.propostas, mes) ? documento.propostas[mes] : null;
+  const atual = proposta?.dias[dia] ?? null;
+  const nome = (id) => (id === null ? 'ninguém' : nomeDe(documento, id));
+  const feriado = feriadoDoDia(documento, dia);
+  const ausentes = ausentesDoDia(documento, dia);
+  abrirFolhaDoDia(ctx, {
+    dia,
+    atual,
+    linhas: [
+      `Na proposta: ${nome(atual)}. Na escala aceita: ${nome(pessoaDoDia(documento, dia))}.`,
+      feriado !== null && `${fraseDoFeriado(feriado)}.`,
+      ausentes.length > 0 && `Ausentes neste dia: ${ausentes.join(', ')}.`,
+    ].filter(Boolean),
+    aoEscolher: (pessoa) => {
+      if (pessoa !== atual) editarDia(ctx, mes, dia, pessoa);
     },
   });
 }
@@ -446,6 +466,9 @@ function propostaPendente(ctx, mes, situacao) {
   const calendario = calendarioDaProposta(ctx, {
     mes, dias: proposta.dias, rotulo: titulo, aoTocar: editavel ? (dia) => abrirDiaDaProposta(ctx, mes, dia) : null,
   });
+  // Montar de novo é editar o mês inteiro: some com a proposta que não se edita, e no mês que o construtor não monta.
+  const montarDeNovo = editavel && mesesDoConstrutor(ctx).includes(mes)
+    && h('div', { class: 'acoes' }, botao({ rotulo: 'Montar a escala de novo', icone: 'modelo', href: rotaDoConstrutor(mes) }));
 
   let dosDias = null;
   if (eu) {
@@ -520,6 +543,8 @@ function propostaPendente(ctx, mes, situacao) {
       }),
       calendario,
       legendaDoCalendario(ctx, mes, calendario, { tocavel: editavel }),
+      montarDeNovo,
+      painelDaProposta(ctx, mes, doMes, proposta.dias),
       dosDias,
       aceites,
       descartarBotao && h('div', { class: 'zona-final' }, descartarBotao),

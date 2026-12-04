@@ -1,25 +1,37 @@
 /**
  * justica.js (ui) — o painel "Como fica o saldo" do construtor da escala
- * (telas/construtor.js): por pessoa do revezamento, os dias e os feriados dela
- * no mês do rascunho e os saldos antes e depois dele, e a faixa de quando a
- * diferença entre o maior e o menor saldo "depois" passa do limite.
+ * (telas/construtor.js) e da proposta do mês (telas/proposta.js): por pessoa
+ * do revezamento, os dias e os feriados dela no mês e os saldos antes e
+ * depois dele, e a faixa de quando a diferença entre o maior e o menor saldo
+ * "depois" passa do limite.
  *
  * O domínio conta e escreve: balancoDoMes (dominio/justica.js) dá os saldos,
  * em inteiros de 1/unidade de dia, fraseDoSaldo (dominio/textos.js) os põe em
- * palavras, e alertaDoSaldo (dominio/rascunho.js) diz a faixa. O "antes" é a
- * janela de 12 meses até a véspera do mês, e o "depois" soma o mês do
- * rascunho: é a mesma conta que a sugestão minimiza, e o painel mostra o que
- * ela otimizou.
+ * palavras, e alertaDoSaldo e alertaDoSaldoDaProposta (dominio/rascunho.js)
+ * dizem a faixa. O "antes" é a janela de 12 meses até a véspera do mês, e o
+ * "depois" soma o mês do rascunho ou da proposta: é a mesma conta que a
+ * sugestão minimiza, e o painel mostra o que ela otimizou.
  *
+ * NO CONSTRUTOR (painelDoSaldo)
+ * -----------------------------
  * O painel é montado uma vez por desenho da tela, e `atualizar` refaz a lista
  * e a faixa a cada escolha, sem esperar Sugerir de novo. A faixa mora numa
  * região viva própria, que existe desde o desenho (a região que entra junto
  * com o texto não é anunciada) e só muda quando a frase muda: a mesma frase
  * escrita de novo seria lida de novo. A lista não é viva: o mês inteiro lido a
  * cada toque seria ruído, e o aviso da escolha já diz o que mudou.
+ *
+ * NA PROPOSTA (painelDaProposta)
+ * ------------------------------
+ * O mesmo painel, com os dias da proposta, só para ler: a faixa não manda
+ * soltar dias nem sugerir de novo, que a tela da proposta não tem. Ele não
+ * tem região viva: a tela da proposta se redesenha inteira a cada mudança (a
+ * edição de um dia, uma sincronia), uma região montada de novo junto com o
+ * texto não seria anunciada, e a tela tem uma região viva só, a do resultado
+ * das ações. O que muda o saldo ali (a edição de um dia) já tem o seu aviso.
  */
 import { balancoDoMes } from '../dominio/justica.js';
-import { alertaDoSaldo } from '../dominio/rascunho.js';
+import { alertaDoSaldo, alertaDoSaldoDaProposta } from '../dominio/rascunho.js';
 import { fraseDoSaldo } from '../dominio/textos.js';
 import { faixa, secao } from './componentes.js';
 import { h, preencher } from './dom.js';
@@ -58,15 +70,25 @@ function linhaDoSaldo(documento, { pessoa, dias, feriados, antes, depois }, unid
       h('span', { class: 'apoio-texto linha-saldo-feriados' }, `Feriados: ${fraseDoSaldo(depois.feriados, unidade)}.`)));
 }
 
+/** As linhas do painel: uma por pessoa do revezamento, na ordem do balanço. */
+function linhasDoSaldo(documento, balanco, doMes) {
+  return balanco.pessoas.map((linha) => linhaDoSaldo(documento, linha, balanco.unidade, doMes));
+}
+
+/** A lista do painel, com o nome que o leitor de tela diz. */
+function listaDoSaldo(doMes, linhas = []) {
+  return h('ul', { class: 'lista-simples', 'aria-label': `Saldo de cada um com a escala de ${doMes}` }, linhas);
+}
+
 /**
- * O painel "Como fica o saldo" de um mês.
+ * O painel "Como fica o saldo" do construtor (veja NO CONSTRUTOR, no começo do arquivo).
  * @param {object} ctx o contexto do app
  * @param {string} mes "AAAA-MM"
  * @param {string} doMes o nome do mês no meio da frase
  * @returns {{elemento: HTMLElement, atualizar: (rascunho: object) => void}} `atualizar` lê o documento de agora
  */
 export function painelDoSaldo(ctx, mes, doMes) {
-  const lista = h('ul', { class: 'lista-simples', 'aria-label': `Saldo de cada um com a escala de ${doMes}` });
+  const lista = listaDoSaldo(doMes);
   const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DA_FAIXA_DO_SALDO });
   let fraseMostrada = null;
   const elemento = secao('Como fica o saldo',
@@ -77,7 +99,7 @@ export function painelDoSaldo(ctx, mes, doMes) {
   const atualizar = (rascunho) => {
     const documento = ctx.estado.documento;
     const balanco = balancoDoMes(documento, mes, rascunho.dias);
-    preencher(lista, balanco.pessoas.map((linha) => linhaDoSaldo(documento, linha, balanco.unidade, doMes)));
+    preencher(lista, linhasDoSaldo(documento, balanco, doMes));
     const frase = alertaDoSaldo(documento, balanco, rascunho);
     if (frase === fraseMostrada) return;
     fraseMostrada = frase;
@@ -85,4 +107,23 @@ export function painelDoSaldo(ctx, mes, doMes) {
     preencher(regiao, frase && faixa(frase, 'alerta'));
   };
   return { elemento, atualizar };
+}
+
+/**
+ * O painel "Como fica o saldo" da proposta do mês, só para ler (veja NA
+ * PROPOSTA, no começo do arquivo). A faixa e a nota são um item da grade,
+ * como no construtor, e entre as duas fica a mesma folga de lá (a da pilha).
+ * @param {object} ctx o contexto do app
+ * @param {string} mes "AAAA-MM"
+ * @param {string} doMes o nome do mês no meio da frase
+ * @param {Record<string, string|null>} dias os dias da proposta
+ * @returns {HTMLElement}
+ */
+export function painelDaProposta(ctx, mes, doMes, dias) {
+  const documento = ctx.estado.documento;
+  const balanco = balancoDoMes(documento, mes, dias);
+  const frase = alertaDoSaldoDaProposta(documento, balanco);
+  return secao('Como fica o saldo',
+    listaDoSaldo(doMes, linhasDoSaldo(documento, balanco, doMes)),
+    h('div', { class: 'pilha' }, frase && faixa(frase, 'alerta'), h('p', { class: 'apoio-texto' }, NOTA_DO_SALDO)));
 }

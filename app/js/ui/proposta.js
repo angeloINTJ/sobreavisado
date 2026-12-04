@@ -1,11 +1,12 @@
 /**
  * proposta.js (ui) — a proposta da escala do mês fora da tela dela
- * (telas/proposta.js): o calendário de uma proposta, a folha de escolher quem
- * fica com um dia, as frases de quem cede o dia e de quem não pode ficar com
- * ele, a faixa que Mês e Agora mostram enquanto falta aceite, e o passo que
- * faz a escala valer num aparelho sem GitHub. O construtor da escala
- * (telas/construtor.js) e a tela da proposta usam as mesmas peças, para
- * mostrarem o mês do mesmo jeito.
+ * (telas/proposta.js): o calendário de uma proposta, a legenda das marcas
+ * dele, a folha de escolher quem fica com um dia, as frases de quem cede o
+ * dia e de quem não pode ficar com ele, a faixa que Mês e Agora mostram
+ * enquanto falta aceite, e o passo que faz a escala valer num aparelho sem
+ * GitHub. O construtor da escala (telas/construtor.js) e a tela da proposta
+ * usam as mesmas peças (o calendário, as frases da legenda e a folha do dia),
+ * para mostrarem o mês do mesmo jeito.
  *
  * A REGRA (dominio/propostas.js)
  * ------------------------------
@@ -133,6 +134,21 @@ export function mesDePlantao(ctx) {
   return hojeDePlantao(ctx).slice(0, 7);
 }
 
+/** Quantos meses o construtor oferece, a partir do mês de plantão. */
+const MESES_DO_CONSTRUTOR = 12;
+
+/**
+ * Os meses que o construtor monta, em ordem: o de plantão e os onze
+ * seguintes. Fora deles, a rota do construtor abre o mês de plantão: quem
+ * leva a ele (a proposta, com "Montar a escala de novo") confere antes.
+ * @param {object} ctx o contexto do app
+ * @returns {string[]} "AAAA-MM"
+ */
+export function mesesDoConstrutor(ctx) {
+  const primeiro = mesDePlantao(ctx);
+  return Array.from({ length: MESES_DO_CONSTRUTOR }, (_, passo) => mesSeguinte(primeiro, passo));
+}
+
 /**
  * A escala aceita de um mês, dia a dia.
  * @param {object} documento
@@ -245,9 +261,25 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar, fixos = 
 }
 
 /**
- * A legenda do calendário de uma proposta: o que é o destaque, o dia
- * recuado, o sublinhado do feriado e o ponto, e se o dia se toca. Só diz o que
- * está à vista.
+ * As frases da legenda sobre as marcas do calendário de calendarioDaProposta
+ * que estão à vista: o dia recuado, o número sublinhado e o ponto. A proposta
+ * e o construtor desenham o mesmo calendário, e por isso as marcas se
+ * explicam com as mesmas frases nas duas telas; cada uma acrescenta o que é
+ * só dela (o destaque da proposta, o alfinete do construtor).
+ * @param {HTMLElement} calendario o de calendarioDaProposta
+ * @returns {string[]}
+ */
+export function frasesDasMarcas(calendario) {
+  const frases = [];
+  if (calendario.querySelector('[data-encerrado]')) frases.push('Os dias que já passaram ficam como estão na escala aceita.');
+  if (calendario.querySelector('[data-feriado]')) frases.push(LEGENDA_DO_FERIADO);
+  if (calendario.querySelector('[data-ausencia]')) frases.push('Ponto: alguém ausente.');
+  return frases;
+}
+
+/**
+ * A legenda do calendário de uma proposta: o que é o destaque, as marcas à
+ * vista (frasesDasMarcas) e se o dia se toca. Só diz o que está à vista.
  * @param {object} ctx
  * @param {string} mes
  * @param {HTMLElement} calendario o de calendarioDaProposta
@@ -259,9 +291,7 @@ export function legendaDoCalendario(ctx, mes, calendario, { tocavel }) {
   if (!temEscalaAceita(ctx.estado.documento, mes)) frases.push(`${maiuscula(nomeDoMes(mes))} ainda não tem escala aceita: todo dia da proposta é novo.`);
   else if (calendario.querySelector('[data-muda]')) frases.push('Em destaque, os dias que mudam de pessoa em relação à escala aceita.');
   else frases.push('Nenhum dia muda de pessoa em relação à escala aceita.');
-  if (calendario.querySelector('[data-encerrado]')) frases.push('Os dias que já passaram ficam como estão na escala aceita.');
-  if (calendario.querySelector('[data-feriado]')) frases.push(LEGENDA_DO_FERIADO);
-  if (calendario.querySelector('[data-ausencia]')) frases.push('O ponto marca um dia com alguém ausente.');
+  frases.push(...frasesDasMarcas(calendario));
   if (tocavel) frases.push('Toque num dia para mudar quem fica com ele na proposta.');
   return h('p', { class: 'apoio-texto' }, frases.join(' '));
 }
@@ -290,12 +320,12 @@ export function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
 
 /**
  * A folha comum de um dia em que se escolhe quem fica com o celular (o
- * construtor): as frases do dia, "Quem fica com o celular", com quem não pode
- * ficar com ele desabilitado e com o motivo (validarDiaDaProposta), e
- * "Ninguém"; embaixo, uma ação a mais, se vier ("Soltar este dia"). Escolher
- * e a ação fecham a folha antes de chamar quem a abriu, que redesenha a tela e
- * leva o foco: fechar devolve o foco ao dia que abriu a folha, e o redesenho
- * o tira do ar.
+ * construtor e a proposta): as frases do dia, "Quem fica com o celular", com
+ * quem não pode ficar com ele desabilitado e com o motivo
+ * (validarDiaDaProposta), e "Ninguém"; embaixo, uma ação a mais, se vier
+ * ("Soltar este dia", só no dia fixo do construtor). Escolher e a ação fecham
+ * a folha antes de chamar quem a abriu, que redesenha a tela e leva o foco:
+ * fechar devolve o foco ao dia que abriu a folha, e o redesenho o tira do ar.
  * @param {object} ctx
  * @param {object} opcoes
  * @param {string} opcoes.dia

@@ -383,6 +383,25 @@ export function fraseDoSoltar(dias) {
 }
 
 /**
+ * A diferença entre o maior e o menor saldo "depois" do mês, quando ela passa
+ * de LIMITE_DA_DIFERENCA_EM_DIAS: quem fica à frente (o id e o primeiro
+ * nome), quem fica atrás e quanto, em palavras ("4 dias"). No empate, vale a
+ * primeira na ordem do balanço, dos dois lados.
+ * @returns {{frente: string, primeira: string, segunda: string, quanto: string}|null} null quando não passa
+ */
+function diferencaQuePassa(documento, { unidade, pessoas }) {
+  if (pessoas.length < 2) return null;
+  let [frente, atras] = [pessoas[0], pessoas[0]];
+  for (const linha of pessoas) {
+    if (linha.depois.total > frente.depois.total) frente = linha;
+    if (linha.depois.total < atras.depois.total) atras = linha;
+  }
+  const diferenca = frente.depois.total - atras.depois.total;
+  if (diferenca <= LIMITE_DA_DIFERENCA_EM_DIAS * unidade) return null;
+  return { frente: frente.pessoa, primeira: quem(documento, frente.pessoa), segunda: quem(documento, atras.pessoa), quanto: quantosDias(diferenca, unidade) };
+}
+
+/**
  * A faixa do painel do saldo: quando a diferença entre o maior e o menor
  * saldo "depois" do mês passa de LIMITE_DA_DIFERENCA_EM_DIAS, quem fica à
  * frente de quem, e o que fazer. Com dias fixos da pessoa que está à frente:
@@ -400,21 +419,32 @@ export function fraseDoSoltar(dias) {
  * @returns {string|null} null quando a diferença não passa do limite
  */
 export function alertaDoSaldo(documento, balanco, rascunho) {
-  const { unidade, pessoas } = balanco;
-  if (pessoas.length < 2) return null;
-  let [frente, atras] = [pessoas[0], pessoas[0]];
-  for (const linha of pessoas) {
-    if (linha.depois.total > frente.depois.total) frente = linha;
-    if (linha.depois.total < atras.depois.total) atras = linha;
-  }
-  const diferenca = frente.depois.total - atras.depois.total;
-  if (diferenca <= LIMITE_DA_DIFERENCA_EM_DIAS * unidade) return null;
-  const [primeira, segunda, quanto] = [quem(documento, frente.pessoa), quem(documento, atras.pessoa), quantosDias(diferenca, unidade)];
-  if (Object.values(rascunho.fixos).includes(frente.pessoa)) {
+  const passa = diferencaQuePassa(documento, balanco);
+  if (passa === null) return null;
+  const { frente, primeira, segunda, quanto } = passa;
+  if (Object.values(rascunho.fixos).includes(frente)) {
     return `Com os dias fixos, ${primeira} fica ${quanto} à frente de ${segunda}. Solte alguns dias de ${primeira} e toque em Sugerir de novo.`;
   }
   if (rascunho.origem === 'sugestao') {
     return `Mesmo com a sugestão, ${primeira} fica ${quanto} à frente de ${segunda} neste mês. A diferença passa para o saldo dos próximos.`;
   }
   return `${primeira} fica ${quanto} à frente de ${segunda} neste mês. Toque em Sugerir de novo para dividir os dias pelo saldo.`;
+}
+
+/**
+ * A faixa do painel do saldo na tela da proposta, que só se lê: quando a
+ * diferença passa de LIMITE_DA_DIFERENCA_EM_DIAS, "Com esta proposta, Ana
+ * fica 4 dias à frente de Carla neste mês. A diferença passa para o saldo dos
+ * próximos." É a frase do construtor sem dias fixos, com o que é verdade na
+ * proposta: ela não tem dia fixo nem "Sugerir de novo", e a frase não manda
+ * soltar nem sugerir; e não diz "mesmo com a sugestão", porque os dias dela
+ * podem ter sido escolhidos à mão, no construtor ou um a um na proposta.
+ * @param {object} documento
+ * @param {{unidade: number, pessoas: Array<{pessoa: string, depois: {total: number}}>}} balanco o de balancoDoMes, para os dias da proposta
+ * @returns {string|null} null quando a diferença não passa do limite
+ */
+export function alertaDoSaldoDaProposta(documento, balanco) {
+  const passa = diferencaQuePassa(documento, balanco);
+  if (passa === null) return null;
+  return `Com esta proposta, ${passa.primeira} fica ${passa.quanto} à frente de ${passa.segunda} neste mês. A diferença passa para o saldo dos próximos.`;
 }
