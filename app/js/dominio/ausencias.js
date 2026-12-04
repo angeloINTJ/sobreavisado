@@ -34,7 +34,7 @@
  * mudou é carimbado; um registro carimbado sem ter mudado venceria, na
  * mesclagem, a edição de verdade de outro aparelho.
  */
-import { diasEntre, ehChave } from './datas.js';
+import { diasEntre, ehChave, somarDias } from './datas.js';
 import { LIMITE_DA_AUSENCIA, TIPOS_DE_AUSENCIA, ajustesDe, nomeDe, pessoasAtivas } from './escala.js';
 import { diaDePlantao, diaEncerrado } from './plantao.js';
 import { diaCurto } from './textos.js';
@@ -158,6 +158,33 @@ export function ausentesNoDia(documento, dia) {
     .filter((ausencia) => ativas.has(ausencia.pessoa) && ausencia.inicio <= dia && dia <= ausencia.fim)
     .sort((a, b) => comparar(a.pessoa, b.pessoa) || comparar(a.id, b.id))
     .map(({ id, pessoa, tipo }) => ({ id, pessoa, tipo }));
+}
+
+/**
+ * Quem está ausente em cada dia de um intervalo: a regra de ausentesNoDia
+ * (só a ausência que não foi cancelada, de quem está no revezamento, com os
+ * dois extremos dentro), de uma vez para muitos dias. A justiça da escala
+ * (justica.js) pergunta isso para um ano inteiro, e perguntar dia a dia refaria
+ * a lista de pessoas e a de ausências a cada dia. As duas pontas do intervalo
+ * entram; um intervalo ao contrário dá o mapa vazio.
+ * @param {object} documento
+ * @param {string} inicio a chave do primeiro dia
+ * @param {string} fim a chave do último dia
+ * @returns {Map<string, Set<string>>} dia -> os ids de quem está ausente nele; o dia sem ausente não aparece
+ */
+export function ausentesEntre(documento, inicio, fim) {
+  const ativas = new Set(pessoasAtivas(documento).map((pessoa) => pessoa.id));
+  const porDia = new Map();
+  for (const ausencia of vivas(documento)) {
+    if (!ativas.has(ausencia.pessoa)) continue;
+    const de = ausencia.inicio > inicio ? ausencia.inicio : inicio;
+    const ate = ausencia.fim < fim ? ausencia.fim : fim;
+    for (let dia = de; dia <= ate; dia = somarDias(dia, 1)) {
+      if (!porDia.has(dia)) porDia.set(dia, new Set());
+      porDia.get(dia).add(ausencia.pessoa);
+    }
+  }
+  return porDia;
 }
 
 /**

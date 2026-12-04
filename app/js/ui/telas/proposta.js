@@ -421,16 +421,10 @@ function faixasDoEstado(ctx, mes, situacao, eu, primario) {
       paragrafos.push(h('p', {}, `A escala de ${doMes} mudou depois desta proposta. Refaça a proposta para levar a mudança a ela: até lá, ela não vale, não se edita nem se aceita.`));
     }
     if (situacao.conflitos.length) {
-      const ausente = situacao.conflitos.some((conflito) => conflito.motivo === 'ausente');
-      const fora = situacao.conflitos.some((conflito) => conflito.motivo !== 'ausente');
-      const remedio = [
-        ausente && 'o dia de quem está ausente passa ao próximo disponível da ordem',
-        fora && 'o de quem saiu do revezamento fica sem ninguém',
-      ].filter(Boolean).join(', e ');
       paragrafos.push(
         h('p', {}, 'Estes dias estão com quem não pode ficar com eles:'),
         h('ul', { class: 'lista-simples' }, frasesDosConflitos(documento, situacao.conflitos).map((frase) => h('li', { class: 'linha-bloco' }, frase))),
-        h('p', {}, `Toque no dia para escolher outra pessoa, ou refaça a proposta: ${remedio}.`),
+        h('p', {}, 'Toque no dia para escolher outra pessoa, ou refaça a proposta: os dias de quem não pode ficar com eles vão para quem está mais atrás no saldo.'),
       );
     }
     faixas.push(faixa(h('div', { class: 'pilha-curta' }, paragrafos,
