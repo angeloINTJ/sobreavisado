@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarModelo, salvarPessoa,
-  tirarDoRevezamento,
+  atribuirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -27,7 +26,6 @@ function base() {
       '2026-12-03': { p: 'bruno', t: 1, por: 'x' },
     },
     ajustes: null,
-    modelo: null,
   };
 }
 
@@ -110,14 +108,9 @@ test('edição: reordenarPessoas carimba só quem mudou de posição', () => {
   assert.deepEqual(reordenarPessoas(base(), ['ana', 'bruno', 'carla'], C), base());
 });
 
-test('edição: salvarAjustes e salvarModelo gravam o registro inteiro com o carimbo', () => {
+test('edição: salvarAjustes grava o registro inteiro com o carimbo', () => {
   const ajustado = semAlterarEntrada((doc) => salvarAjustes(doc, { horaPassagem: '07:00', primeiroDia: 1 }, C));
   assert.deepEqual(ajustado.ajustes, { horaPassagem: '07:00', primeiroDia: 1, t: 200, por: 'eu' });
-
-  const semana = ['carla', 'ana', 'bruno', 'carla', 'ana', 'bruno', 'carla'];
-  const comModelo = semAlterarEntrada((doc) => salvarModelo(doc, { semana, girar: true, ancora: '2026-12-07' }, C));
-  assert.deepEqual(comModelo.modelo, { semana, girar: true, ancora: '2026-12-07', t: 200, por: 'eu' });
-  assert.notEqual(comModelo.modelo.semana, semana, 'a lista é copiada, não compartilhada');
 });
 
 // --- ficarComDia e tirarDoRevezamento ---
@@ -149,7 +142,6 @@ function base2() {
       '2026-12-08': { p: 'carla', t: 1, por: 'x' },
     },
     ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'x' },
-    modelo: null,
     pedidos: {},
     propostas: {},
     aceites: {},

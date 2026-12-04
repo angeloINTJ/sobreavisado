@@ -25,7 +25,6 @@ function base() {
     pessoas: { ana: cadastro('Ana Souza', '5511911110001'), bruno: cadastro('Bruno Alves', '5511911110002'), carla: cadastro('Carla') },
     dias: {},
     ajustes: null,
-    modelo: null,
     pedidos: {
       troca: pedido('ana', 'bruno', ['2026-12-04'], ['2026-12-05']),
       trocaLonga: pedido('ana', 'bruno', ['2026-12-04', '2026-12-05'], ['2026-12-08', '2026-12-09']),

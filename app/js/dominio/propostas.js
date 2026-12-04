@@ -16,15 +16,17 @@
  *   - editarDiaDaProposta muda UM dia sobre a versão pendente gravada no
  *     documento que recebe, que é sempre a mais nova (um toque num dia), e
  *     recusa a proposta desatualizada, que precisa ser refeita antes;
- *   - salvarProposta substitui o mês inteiro, de propósito: o modelo
- *     (propostaDoModelo) e o Refazer (rebasearProposta). Quem substitui o mês
- *     assume o mês inteiro: os dias são gravados como vêm, sem olhar a versão
- *     anterior.
+ *   - salvarProposta substitui o mês inteiro, de propósito: o Propor do
+ *     construtor (o rascunho, dominio/rascunho.js) e o Refazer
+ *     (rebasearProposta). Quem substitui o mês assume o mês inteiro: os dias
+ *     são gravados como vêm, sem olhar a versão anterior.
  * São dois porque a tela que manda o mês inteiro para mudar um dia pode estar
  * velha (aberta antes da sincronia, o toque duplo, outro aparelho), e o mês
  * velho gravado com a base de agora desfaria, calado, uma troca aceita depois.
- * Editar não leva o resto do mês da tela; o modelo e o Refazer calculam o mês
- * no documento que vão gravar.
+ * Editar não leva o resto do mês da tela; o Refazer calcula o mês no
+ * documento que vai gravar. O Propor grava o rascunho, montado antes, depois
+ * de conferir nesse documento só quem não pode mais ficar com um dia
+ * (rascunho.conferirRascunho: a ausência e a saída do revezamento).
  *
  * QUEM ACEITA, E ATÉ QUANDO O ACEITE VALE
  * ---------------------------------------
@@ -93,7 +95,6 @@ import { diasDoMes, ehChave, ehMes } from './datas.js';
 import { ajustesDe, listaDeDias, ordemDoRodizio } from './escala.js';
 import { sugerirEscala } from './justica.js';
 import { mesmoConteudo } from './mesclagem.js';
-import { pessoaPeloModelo } from './modelo.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula, tituloDoMes } from './textos.js';
 
@@ -209,29 +210,6 @@ function impedimento(documento, ordem, dia, pessoa) {
   return estaAusente(documento, pessoa, dia) ? 'ausente' : null;
 }
 
-/**
- * Quem fica com o dia no lugar de quem não pode, no modelo de semana
- * (propostaDoModelo, a única que a usa; as duas saem com o modelo). O dia de
- * quem saiu do revezamento fica sem ninguém, como o modelo faz com quem não
- * está na ordem. O de quem está ausente passa à próxima pessoa disponível da
- * ordem, dando a volta, e fica sem ninguém se todos estão ausentes. O Refazer
- * não a usa: lá, o dia vai para a sugestão justa (rebasearProposta).
- * @returns {{dia: string, de: string, para: string|null, motivo: string}|null} null quando a pessoa pode
- */
-function substituicao(documento, ordem, dia, pessoa) {
-  const motivo = impedimento(documento, ordem, dia, pessoa);
-  if (motivo === null) return null;
-  let para = null;
-  if (motivo === 'ausente') {
-    const posicao = ordem.indexOf(pessoa);
-    for (let passo = 1; passo < ordem.length && para === null; passo += 1) {
-      const outra = ordem[(posicao + passo) % ordem.length];
-      if (!estaAusente(documento, outra, dia)) para = outra;
-    }
-  }
-  return { dia, de: pessoa, para, motivo };
-}
-
 /** Os conflitos da proposta: os dias não encerrados com alguém que não pode ficar com eles, em ordem. */
 function conflitosDe(documento, mes, proposta, agora) {
   const { horaPassagem } = ajustesDe(documento);
@@ -269,7 +247,8 @@ export function envolvidos(documento, mes) {
 
 /**
  * Substitui o mês inteiro da proposta por `dias` e grava o aceite do autor: é
- * o que o modelo (propostaDoModelo) e o Refazer (rebasearProposta) gravam.
+ * o que o Propor do construtor (o rascunho) e o Refazer (rebasearProposta)
+ * gravam.
  * Quem substitui o mês assume o mês inteiro: os dias são gravados como vêm,
  * sem olhar a versão anterior (pendente, descartada ou efetiva), e cada
  * envolvido aceita de novo o que mudou para ele (veja "até quando o aceite
@@ -593,56 +572,4 @@ export function validarDiaDaProposta(documento, dia, pessoa, quemLe) {
   if (motivo === 'fora-do-revezamento') return `${nome} não está no revezamento.`;
   const { tipo } = ausentesNoDia(documento, dia).find((ausente) => ausente.pessoa === pessoa);
   return `${nome} está ${tipo === 'ferias' ? 'de férias' : 'indisponível'} em ${diaCurto(dia)}.`;
-}
-
-/**
- * A âncora que a proposta do mês usa para girar o modelo. Com a semana e a
- * repetição iguais às do modelo gravado, a dele: janeiro continua o rodízio
- * de dezembro, em vez de recomeçar a cada mês. Com qualquer uma das duas
- * mudada, ou sem modelo gravado, o dia 1 do mês: a semana dele usa o modelo
- * como está. Quem grava o modelo junto com a proposta (edicao.salvarModelo)
- * grava esta âncora, e o mês seguinte continua dela.
- * @param {object} documento
- * @param {{semana: Array<string|null>, girar: boolean}} modelo o modelo como está na tela
- * @param {string} mes "AAAA-MM"
- * @returns {string} a chave do dia
- * @throws {TypeError} se o mês não existe
- */
-export function ancoraDoModelo(documento, { semana, girar }, mes) {
-  conferirMes(mes);
-  const gravado = documento.modelo;
-  const mesmo = ehObjeto(gravado) && gravado.girar === girar && gravado.semana.length === semana.length
-    && gravado.semana.every((id, indice) => id === (semana[indice] ?? null));
-  return mesmo ? gravado.ancora : `${mes}-01`;
-}
-
-/**
- * A proposta do mês feita pelo modelo de semana, com a âncora de
- * ancoraDoModelo (a `ancora` de `modelo`, se vier, não conta). Quem está
- * ausente num dia cede o dia à próxima pessoa disponível da ordem; com todos
- * ausentes, o dia fica sem ninguém. `substituicoes` lista esses dias, para a
- * prévia mostrar.
- *
- * Cobre o mês inteiro, sem olhar o relógio: o dia encerrado sai daqui como o
- * modelo manda, e salvarProposta põe no lugar o da escala aceita.
- * @param {object} documento
- * @param {{semana: Array<string|null>, girar: boolean}} modelo
- * @param {string[]} ordem os ids das pessoas ativas, na ordem do rodízio
- * @param {string} mes "AAAA-MM"
- * @param {0|1} [primeiroDia] o dos ajustes do documento, se não vier
- * @returns {{dias: Record<string, string|null>, substituicoes: Array<{dia: string, de: string, para: string|null, motivo: string}>}}
- * @throws {TypeError} se o mês não existe
- */
-export function propostaDoModelo(documento, modelo, ordem, mes, primeiroDia = ajustesDe(documento).primeiroDia) {
-  conferirMes(mes);
-  const comAncora = { semana: modelo.semana, girar: modelo.girar, ancora: ancoraDoModelo(documento, modelo, mes) };
-  const dias = {};
-  const substituicoes = [];
-  for (const dia of diasDoMes(mes)) {
-    const pessoa = pessoaPeloModelo(comAncora, ordem, dia, primeiroDia);
-    const troca = substituicao(documento, ordem, dia, pessoa);
-    if (troca) substituicoes.push(troca);
-    dias[dia] = troca ? troca.para : pessoa;
-  }
-  return { dias, substituicoes };
 }

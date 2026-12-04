@@ -69,7 +69,6 @@ function documento({ pessoas = TRES, dias = {}, ausencias = {}, feriados = {}, h
     pessoas,
     dias: registros(dias),
     ajustes: { horaPassagem, primeiroDia: 1, t: 1, por: 'x' },
-    modelo: null,
     pedidos: {},
     propostas: {},
     aceites: {},

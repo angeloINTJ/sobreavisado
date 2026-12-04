@@ -29,8 +29,8 @@ import * as propostas from '../app/js/dominio/propostas.js';
 // Os nomes saem do módulo inteiro, e não de um import com nome: uma função que falta falha só no teste que a chama, e
 // não no arquivo inteiro. Assim a reprodução de cada defeito roda, e falha pelo motivo dela, antes da correção.
 const {
-  aceitarProposta, descartarProposta, editarDiaDaProposta, efetivarPropostas, envolvidos, propostaDoModelo, rebasearProposta,
-  salvarProposta, situacaoDaProposta, validarDiaDaProposta,
+  aceitarProposta, descartarProposta, editarDiaDaProposta, efetivarPropostas, envolvidos, rebasearProposta, salvarProposta,
+  situacaoDaProposta, validarDiaDaProposta,
 } = propostas;
 
 const AGORA = new Date(2026, 11, 3, 12, 0);
@@ -74,7 +74,6 @@ function base() {
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: registros({ ...ACEITA_DEZ, ...ACEITA_JAN }),
     ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'x' },
-    modelo: null,
     pedidos: {},
     propostas: {},
     aceites: {},
@@ -150,7 +149,7 @@ test('propostas: salvar grava o mês inteiro, a base e o aceite do autor, e só 
     [JAN]: { autor: 'ana', dias: PROPOSTA, base: ACEITA_JAN, estado: 'pendente', t: 100, por: 'cel-ana' },
   });
   assert.deepEqual(novo.aceites, { '2027-01/ana': { dias: diasDe(PROPOSTA, 'ana'), t: 100, por: 'cel-ana' } });
-  for (const parte of ['pessoas', 'dias', 'ajustes', 'modelo', 'pedidos', 'ausencias']) {
+  for (const parte of ['pessoas', 'dias', 'ajustes', 'pedidos', 'ausencias']) {
     assert.equal(novo[parte], doc[parte], `${parte} não muda`);
   }
   assert.deepEqual(normalizarDocumento(novo), novo, 'a proposta e o aceite gravados atravessam a normalização');
@@ -214,7 +213,7 @@ test('propostas: salvar recusa dias que não cobrem o mês e pessoa ou autor des
   }
 });
 
-// Salvar substitui o mês inteiro (o modelo e o Refazer): grava os dias que recebe, sem olhar a versão anterior. Quem
+// Salvar substitui o mês inteiro (o Propor do construtor e o Refazer): grava os dias que recebe, sem olhar a versão anterior. Quem
 // muda um dia edita (editarDiaDaProposta, mais abaixo). Os casos S1 a S5 são os da revisão do passo 5 (ataques 1 a 3).
 
 test('propostas: substituir o mês grava os dias recebidos, haja ou não uma proposta descartada antes (S1)', () => {
@@ -729,7 +728,7 @@ test('propostas: editar um dia grava só esse dia sobre a versão gravada, com o
     '2027-01/carla': { dias: [...diasDe(PROPOSTA, 'carla'), '2027-01-20'].sort(), t: 200, por: 'cel-carla' },
   });
   assert.equal(documento.aceites['2027-01/ana'], doc.aceites['2027-01/ana'], 'o aceite da Ana, que não teve dia mudado, não é regravado');
-  for (const parte of ['pessoas', 'dias', 'ajustes', 'modelo', 'pedidos', 'ausencias']) assert.equal(documento[parte], doc[parte], `${parte} não muda`);
+  for (const parte of ['pessoas', 'dias', 'ajustes', 'pedidos', 'ausencias']) assert.equal(documento[parte], doc[parte], `${parte} não muda`);
   const situacao = situacaoDaProposta(documento, JAN, AGORA);
   assert.deepEqual([situacao.aceitaram, situacao.faltam], [['ana', 'carla'], ['bruno']]);
   assert.deepEqual(normalizarDocumento(documento), documento, 'a versão editada atravessa a normalização');
@@ -854,7 +853,6 @@ test('propostas: validarDiaDaProposta diz por que a pessoa não pode ficar com o
 test('propostas: o mês "constructor" ou inválido vindo de fora é recusado', () => {
   // Controle: sem a conferência do mês, aceitar e descartar respondem 'sem-proposta', e a situação, estado null.
   const doc = pronta();
-  const modelo = { semana: ['carla', 'ana', 'bruno', 'carla', 'ana', 'bruno', 'carla'], girar: true };
   // ['2027-01'] vira o texto "2027-01": só o typeof de datas.ehMes o recusa.
   const ruins = [
     'constructor', '__proto__', 'toString', 'hasOwnProperty', '2027-13', '2027-00', '2027-1', '27-01', '2027-01-01',
@@ -866,7 +864,6 @@ test('propostas: o mês "constructor" ou inválido vindo de fora é recusado', (
     assert.throws(() => situacaoDaProposta(doc, mes, AGORA), TypeError, `situação ${nome}`);
     assert.throws(() => rebasearProposta(doc, mes, AGORA), TypeError, `refazer ${nome}`);
     assert.throws(() => salvarProposta(doc, mes, PROPOSTA, 'ana', AGORA, carimbo(400)), TypeError, `salvar ${nome}`);
-    assert.throws(() => propostaDoModelo(doc, modelo, ORDEM, mes, 1), TypeError, `modelo ${nome}`);
     for (const [acao, decidir, esperado] of [
       ['aceitar', () => aceitarProposta(doc, mes, 'ana', AGORA, carimbo(400)), 'mes-invalido'],
       ['aceitar com os dias vistos', () => aceitarProposta(doc, mes, 'ana', AGORA, carimbo(400), []), 'mes-invalido'],

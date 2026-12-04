@@ -19,8 +19,8 @@
  *
  * O FORMATO 2
  * -----------
- * Ao que o formato 1 já tinha (pessoas, dias, ajustes, modelo), o formato 2
- * soma quatro coleções:
+ * Ao que o formato 1 já tinha (pessoas, dias, ajustes e a semana modelo, que
+ * o formato 3 tirou), o formato 2 soma quatro coleções:
  *   - pedidos: uma troca ou uma passagem de dias, que a outra pessoa aceita;
  *   - propostas: a escala de um mês, que só vale quando todos os envolvidos
  *     dão o aceite;
@@ -49,6 +49,12 @@
  * mesmo sentido, e o documento continua gravando `leitura: 1`: o widget o lê
  * sem atualizar. O PWA anterior recusa o formato 3 e para de sincronizar, sem
  * gravar, até ser atualizado.
+ *
+ * O formato 3 também tira a semana modelo (`modelo`), que o construtor justo
+ * substituiu (dominio/justica.js): ela não é mais registro do documento, nem
+ * se mescla, nem conta no maior carimbo. Num documento antigo que ainda a
+ * tenha, ela cai na normalização como todo campo desconhecido, e o resto fica
+ * igual. O widget nunca a leu, e por isso a `leitura` continua 1.
  *
  * Um documento do formato 1 ou 2 vira o formato 3 sem conversão à parte: a
  * normalização monta tudo a partir do documento vazio, as coleções que ele
@@ -115,7 +121,7 @@ export class ErroDeFormato extends Error {
  */
 export function documentoVazio() {
   return {
-    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
+    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
   };
 }
@@ -161,15 +167,6 @@ function normalizarDia(bruto) {
 function normalizarAjustes(bruto) {
   if (!ehObjeto(bruto) || !ehHora(bruto.horaPassagem) || ![0, 1].includes(bruto.primeiroDia)) return null;
   return { horaPassagem: bruto.horaPassagem, primeiroDia: bruto.primeiroDia, ...carimboDe(bruto) };
-}
-
-function normalizarModelo(bruto) {
-  if (!ehObjeto(bruto) || !Array.isArray(bruto.semana) || bruto.semana.length !== 7) return null;
-  // Array.from lê o buraco de uma lista esparsa como undefined, e o every o visita (como em listaDeDias).
-  const semana = Array.from(bruto.semana);
-  if (!semana.every((id) => id === null || ehId(id))) return null;
-  if (typeof bruto.girar !== 'boolean' || !ehChave(bruto.ancora)) return null;
-  return { semana, girar: bruto.girar, ancora: bruto.ancora, ...carimboDe(bruto) };
 }
 
 /**
@@ -313,11 +310,11 @@ const COLECOES_NOVAS = [
 
 /**
  * Leva qualquer valor a um documento bem formado do formato atual: o que não
- * é documento vira o documento vazio; campos desconhecidos saem; registros
- * malformados saem (pessoas, dias e os das coleções novas) ou viram null
- * (ajustes e modelo); campos ruins de uma pessoa ganham o padrão. Um
- * documento do formato 1 ou 2 sai no formato 3, com as coleções que ele não
- * tinha vazias.
+ * é documento vira o documento vazio; campos desconhecidos saem (também a
+ * semana modelo dos formatos 1 e 2); registros malformados saem (pessoas,
+ * dias e os das coleções novas) ou viram null (os ajustes); campos ruins de
+ * uma pessoa ganham o padrão. Um documento do formato 1 ou 2 sai no formato
+ * 3, com as coleções que ele não tinha vazias.
  * @param {unknown} bruto
  * @returns {object}
  * @throws {ErroDeFormato} se o documento é de um formato mais novo que FORMATO
@@ -341,7 +338,6 @@ export function normalizarDocumento(bruto) {
     }
   }
   documento.ajustes = normalizarAjustes(bruto.ajustes);
-  documento.modelo = normalizarModelo(bruto.modelo);
   for (const [colecao, normalizar] of COLECOES_NOVAS) {
     if (!ehObjeto(bruto[colecao])) continue;
     for (const [chave, valor] of Object.entries(bruto[colecao])) {
@@ -405,7 +401,9 @@ export function pessoasAtivas(documento) {
 }
 
 /**
- * Os ids das pessoas ativas, na ordem do rodízio: a `ordem` que o modelo gira.
+ * Os ids das pessoas ativas, na ordem do rodízio (a de pessoasAtivas, a da
+ * lista de Pessoas): quem está no revezamento, para dizer quem pode ficar
+ * com um dia, e a ordem em que os envolvidos de uma proposta aparecem.
  * @param {object} documento
  * @returns {string[]}
  */
@@ -434,7 +432,6 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.pessoas).map((registro) => registro.t),
     ...Object.values(documento.dias).map((registro) => registro.t),
     documento.ajustes?.t ?? 0,
-    documento.modelo?.t ?? 0,
     ...Object.values(documento.pedidos).map((registro) => registro.t),
     ...Object.values(documento.propostas).map((registro) => registro.t),
     ...Object.values(documento.aceites).map((registro) => registro.t),

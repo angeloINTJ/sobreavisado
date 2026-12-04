@@ -308,10 +308,8 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 .opcao:hover { background: var(--superficie-2); }
 .opcao:has(input:checked) { border-color: var(--acento); }
 .opcao:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
-.opcao-texto { display: grid; min-width: 0; }
 
 .opcao-nome { font: 400 16px/24px var(--font-texto); color: var(--tinta); }
-.opcao-ajuda { font: 400 13px/18px var(--font-texto); color: var(--tinta-2); }
 .campo[data-erro] .opcao { border-color: var(--perigo); }
 
 /* O rádio e a caixa: um anel que se enche de acento quando escolhido. */
@@ -440,8 +438,8 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
   padding: var(--espaco-1); border: 0; border-radius: 0; text-align: center;
   background: var(--superficie); color: var(--tinta); position: relative;
 }
-/* Só o dia que se toca tem cursor e hover: na prévia do modelo e no dia que já
-   passou da proposta, o dia é só leitura (um <div>). */
+/* Só o dia que se toca tem cursor e hover: no dia que já passou e na proposta
+   que não se edita, o dia é só leitura (um <div>). */
 button.calendario-dia { cursor: pointer; }
 button.calendario-dia:hover { background: var(--superficie-2); }
 .calendario-dia:focus-visible { outline-offset: -2px; }
@@ -508,23 +506,9 @@ button.calendario-dia:hover { background: var(--superficie-2); }
 .foto-pessoa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-4); }
 .zona-final { padding-top: var(--espaco-5); border-top: 1px solid var(--linha); }
 
-/* ---------- modelo e períodos ---------- */
+/* ---------- períodos ---------- */
 
-.grade-semana { display: grid; gap: var(--espaco-3); }
 .grade-periodo { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); }
-@media (min-width: 480px) { .grade-semana { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-.previa { display: grid; gap: var(--espaco-3); }
-.previa-semanas { display: grid; gap: var(--espaco-1); }
-.previa-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--espaco-1); }
-.previa-nomes span { text-align: center; font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
-.previa-dia {
-  display: flex; flex-direction: column; align-items: center; gap: var(--espaco-1); padding: var(--espaco-1) 0;
-  background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio-controle);
-}
-.previa-dia[data-fora] { background: var(--fundo); }
-.previa-dia[data-fora] .avatar { opacity: 0.6; }
-.previa-numero { font: 500 13px/20px var(--font-mono); color: var(--tinta-2); }
 
 .passos { display: grid; gap: var(--espaco-2); list-style: decimal; padding-left: var(--espaco-5); font: 400 16px/24px var(--font-texto); }
 .faixa-texto { display: grid; gap: var(--espaco-2); min-width: 0; }

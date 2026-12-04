@@ -65,12 +65,12 @@ test('mesclagem: a remoção de uma pessoa não é desfeita por uma cópia velha
   assert.equal(mesclar(b, a).pessoas.ana.removida, true);
 });
 
-test('mesclagem: ajustes e modelo ficam com o mais novo, e null perde', () => {
+test('mesclagem: os ajustes ficam com o mais novo, e null perde', () => {
   const ajustesVelhos = { horaPassagem: '08:00', primeiroDia: 1, t: 2, por: 'a' };
   const ajustesNovos = { horaPassagem: '07:00', primeiroDia: 1, t: 3, por: 'b' };
   assert.deepEqual(mesclar(doc({ ajustes: ajustesVelhos }), doc({ ajustes: ajustesNovos })).ajustes, ajustesNovos);
   assert.deepEqual(mesclar(doc({ ajustes: ajustesVelhos }), doc()).ajustes, ajustesVelhos);
-  assert.deepEqual(mesclar(doc(), doc()).modelo, null);
+  assert.deepEqual(mesclar(doc(), doc()).ajustes, null);
 });
 
 test('mesclagem: não altera as cópias recebidas', () => {

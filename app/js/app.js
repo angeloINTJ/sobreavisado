@@ -59,7 +59,8 @@ const ROTAS = [
   ['', (ctx) => telaAgora(ctx)],
   ['mes', (ctx) => telaMes(ctx)],
   ['mes/:mes', (ctx, mes) => telaMes(ctx, mes)],
-  // O construtor da escala; #/modelo, a rota da semana modelo que ele substituiu, é apelido dele.
+  // O construtor da escala. #/modelo e #/modelo/<mês> eram as rotas da semana modelo, que ele substituiu: ficam como
+  // apelidos dele, para o link guardado e o histórico do navegador continuarem abrindo a tela de montar o mês.
   ['montar', (ctx) => telaConstrutor(ctx)],
   ['montar/:mes', (ctx, mes) => telaConstrutor(ctx, mes)],
   ['modelo', (ctx) => telaConstrutor(ctx)],

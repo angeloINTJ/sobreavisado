@@ -602,7 +602,6 @@ export function telaProposta(ctx, mes) {
         botao({ rotulo: 'Sincronizar agora', peso: 'primario', icone: 'sincronizar', aoClicar: () => estado.sincronizarAgora() }),
         montar('secundario')));
   } else {
-    // A semana modelo saiu da tela (o construtor a substitui): a frase é a do plano do construtor.
     vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês: o app sugere os dias pelo saldo de cada um.`, montar('primario'));
   }
   return { titulo, conteudo: [cabecalho({ titulo, voltar }), vazio, linhaDeSincronia(ctx)] };

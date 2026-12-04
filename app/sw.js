@@ -18,7 +18,7 @@
  * (widget/) fica fora do cache: é baixado uma vez, por quem quer. */
 
 /* carimbo:inicio */
-const VERSAO = "ea5cde4fd4faa183";
+const VERSAO = "f61c20da7410f7b8";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",
@@ -45,7 +45,6 @@ const ARQUIVOS = [
   "js/dominio/justica.js",
   "js/dominio/mensagens.js",
   "js/dominio/mesclagem.js",
-  "js/dominio/modelo.js",
   "js/dominio/pedidos.js",
   "js/dominio/plantao.js",
   "js/dominio/propostas.js",
@@ -71,7 +70,6 @@ const ARQUIVOS = [
   "js/ui/telas/conexao.js",
   "js/ui/telas/construtor.js",
   "js/ui/telas/mes.js",
-  "js/ui/telas/modelo.js",
   "js/ui/telas/passar.js",
   "js/ui/telas/pedido.js",
   "js/ui/telas/pessoas.js",

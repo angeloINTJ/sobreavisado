@@ -380,13 +380,12 @@ function agrupar(itens, chaveDe) {
 }
 
 /**
- * As substituições (propostaDoModelo, rebasearProposta e o começo do rascunho
- * do construtor, dominio/rascunho.js) em frases, uma por
- * quem cede e quem fica: "Ana está de férias: Bruno fica com seg, 7 e qui, 10
- * de dez." e, no Refazer, "Velho saiu do revezamento: Bruno fica com sáb, 9 de
- * jan." Com todos ausentes, o dia fica sem ninguém; no modelo, o dia de quem
- * saiu do revezamento também ("Velho saiu do revezamento: sáb, 9 de jan fica
- * sem ninguém.").
+ * As substituições (rebasearProposta e o começo do rascunho do construtor,
+ * dominio/rascunho.js) em frases, uma por quem cede e quem fica: "Ana está de
+ * férias: Bruno fica com seg, 7 e qui, 10 de dez." e "Velho saiu do
+ * revezamento: Bruno fica com sáb, 9 de jan." Com todos ausentes, a sugestão
+ * deixa o dia sem ninguém, também o de quem saiu do revezamento ("Velho saiu
+ * do revezamento: sáb, 9 de jan fica sem ninguém.").
  * @param {object} documento
  * @param {Array<{dia: string, de: string, para: string|null, motivo: string}>} substituicoes
  * @returns {string[]}

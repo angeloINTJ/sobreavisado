@@ -7,7 +7,9 @@
  *
  * O formato 2 trouxe pedidos, propostas, aceites e ausências, e o formato 3,
  * os feriados. Cada regra de descarte dessas coleções tem um caso que viola
- * só aquela regra: tirar a regra do código faz o caso dela falhar.
+ * só aquela regra: tirar a regra do código faz o caso dela falhar. O formato
+ * 3 também tirou a semana modelo (`modelo`): os testes do fim do arquivo
+ * provam que a de um documento antigo cai na normalização e não volta.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,6 +19,7 @@ import {
   AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, documentoVazio,
   leituraExigida, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
+import { mesclar } from '../app/js/dominio/mesclagem.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados'];
@@ -76,7 +79,6 @@ function valido() {
       '2026-12-02': { p: null, t: 5, por: 'cel-b' },
     },
     ajustes: { horaPassagem: '07:30', primeiroDia: 0, t: 6, por: 'cel-a' },
-    modelo: { semana: [null, 'ana', 'bruno', 'ana', 'bruno', 'ana', null], girar: true, ancora: '2026-12-07', t: 7, por: 'cel-b' },
     pedidos: {
       troca: pedido(),
       passagem: { de: 'bruno', para: 'ana', entrega: ['2026-12-24', '2026-12-25'], recebe: [], estado: 'aceito', t: 7, por: 'cel-b' },
@@ -91,22 +93,30 @@ function valido() {
   };
 }
 
-/** O mesmo documento como o formato 1 o gravava: sem leitura e sem as coleções novas. */
-function doFormato1() {
-  const { pessoas, dias, ajustes, modelo } = valido();
-  return { formato: 1, pessoas, dias, ajustes, modelo };
+/**
+ * A semana modelo que os formatos 1 e 2 gravavam (a de antes do construtor
+ * justo), preenchida, com o maior carimbo do documento: o formato 3 não a tem.
+ */
+function semanaModelo() {
+  return { semana: [null, 'ana', 'bruno', 'ana', 'bruno', 'ana', null], girar: true, ancora: '2026-12-07', t: 70, por: 'cel-b' };
 }
 
-/** O mesmo documento como o formato 2 o gravava: sem os feriados. */
+/** O mesmo documento como o formato 1 o gravava: sem leitura, sem as coleções novas e com a semana modelo. */
+function doFormato1() {
+  const { pessoas, dias, ajustes } = valido();
+  return { formato: 1, pessoas, dias, ajustes, modelo: semanaModelo() };
+}
+
+/** O mesmo documento como o formato 2 o gravava: sem os feriados e com a semana modelo. */
 function doFormato2() {
-  const documento = { ...valido(), formato: 2 };
+  const documento = { ...valido(), formato: 2, modelo: semanaModelo() };
   delete documento.feriados;
   return documento;
 }
 
 test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
-    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
+    formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
@@ -122,8 +132,9 @@ test('escala: o formato 1 vira o formato 3, e os dias dele passam a ser a escala
   const documento = normalizarDocumento(antigo);
   assert.equal(documento.formato, 3);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
-  for (const campo of ['pessoas', 'dias', 'ajustes', 'modelo']) assert.deepEqual(documento[campo], antigo[campo], campo);
+  for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
+  assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
 test('escala: o formato é o 3, a leitura continua 1, e o 4 é recusado', () => {
@@ -136,9 +147,24 @@ test('escala: o formato é o 3, a leitura continua 1, e o 4 é recusado', () => 
   assert.throws(() => normalizarDocumento({ ...valido(), formato: 4 }), ErroDeFormato);
 });
 
-test('escala: o formato 2 vira o formato 3 sem conversão, com os feriados vazios', () => {
+// Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
+test('escala: o formato 2 vira o formato 3 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
-  assert.deepEqual(normalizarDocumento(antigo), { ...antigo, formato: 3, feriados: {} });
+  assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
+  const documento = normalizarDocumento(antigo);
+  const { modelo, ...resto } = antigo;
+  assert.deepEqual(documento, { ...resto, formato: 3, feriados: {} }, 'o resto fica igual');
+  assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
+});
+
+// Controles negativos: o mesclar que ainda junta `modelo` (dá `modelo: null`), ou o maiorCarimbo que ainda o lê.
+test('escala: dois documentos do formato 2 com a semana modelo mesclam sem ela, e o carimbo dela não conta', () => {
+  const [a, b] = [normalizarDocumento(doFormato2()), normalizarDocumento({ ...doFormato2(), modelo: { ...semanaModelo(), t: 99 } })];
+  const mesclado = mesclar(a, b);
+  assert.equal(Object.hasOwn(mesclado, 'modelo'), false, 'a mesclagem não traz a semana modelo de volta');
+  assert.deepEqual(mesclado, a, 'sem a semana modelo, as duas cópias são a mesma');
+  assert.equal(maiorCarimbo(a), 9, 'o maior carimbo é o de uma pessoa, e não o da semana modelo (70)');
+  assert.equal(maiorCarimbo({ ...a, modelo: semanaModelo() }), 9, 'uma semana modelo que sobrasse no documento não contaria');
 });
 
 test('escala: o que não é documento vira documento vazio', () => {
@@ -157,7 +183,8 @@ test('escala: campos desconhecidos saem, em todos os níveis', () => {
   bruto.pessoas.ana.senha = 'x';
   bruto.dias['2026-12-01'].obs = 'y';
   bruto.ajustes.tema = 'escuro';
-  bruto.modelo.cor = 'azul';
+  // A semana modelo dos formatos 1 e 2 é, no formato 3, um campo desconhecido como os outros.
+  bruto.modelo = semanaModelo();
   bruto.pedidos.troca.motivo = 'texto livre';
   bruto.propostas['2027-02'].nota = 'z';
   bruto.aceites['2027-02/ana'].assinatura = 'w';
@@ -200,13 +227,10 @@ test('escala: foto só em data: de imagem e dentro do limite', () => {
   assert.equal(normalizarDocumento(bruto).pessoas.ana.foto, 'data:image/webp;base64,UklGRg==');
 });
 
-test('escala: ajustes e modelo inválidos viram null', () => {
+test('escala: ajustes inválidos viram null', () => {
   const bruto = valido();
   bruto.ajustes.horaPassagem = '25:00';
-  bruto.modelo.semana = ['ana'];
-  const doc = normalizarDocumento(bruto);
-  assert.equal(doc.ajustes, null);
-  assert.equal(doc.modelo, null);
+  assert.equal(normalizarDocumento(bruto).ajustes, null);
 });
 
 /** A proposta de fevereiro com um dos mapas (`dias` ou `base`) mudado; undefined tira o dia. */
@@ -373,7 +397,7 @@ test('escala: nomeDe diz o nome, inclusive de quem saiu', () => {
   assert.equal(nomeDe(valido(), null), 'Ninguém');
 });
 
-test('escala: maiorCarimbo olha pessoas, dias, ajustes e modelo', () => {
+test('escala: maiorCarimbo olha pessoas, dias e ajustes', () => {
   assert.equal(maiorCarimbo(valido()), 9);
   assert.equal(maiorCarimbo(documentoVazio()), 0);
 });
@@ -515,7 +539,6 @@ const LUGARES_DE_ID = [
   ['um dia de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('dias', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
   ['um dia da base de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('base', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
   ['a pessoa de um aceite', (b, id) => { b.aceites[`2027-02/${id}`] = aceite(); }, (d, id) => Object.hasOwn(d.aceites, `2027-02/${id}`)],
-  ['uma pessoa do modelo de semana', (b, id) => { b.modelo = { ...b.modelo, semana: [id, 'ana', 'bruno', 'ana', 'bruno', 'ana', null] }; }, (d) => d.modelo !== null],
 ];
 
 for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
@@ -530,12 +553,3 @@ for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
     }
   });
 }
-
-test('escala: modelo com buraco na semana sai na normalização', () => {
-  // JSON não produz buraco, mas structuredClone o preserva. O buraco não é id
-  // nem null, e não pode virar um `undefined` no modelo gravado.
-  const semana = ['ana', 'bruno', 'ana', 'bruno', 'ana', null, null];
-  delete semana[1];
-  const bruto = { ...valido(), modelo: { semana, girar: false, ancora: '2026-11-30', t: 1, por: 'cel-a' } };
-  assert.equal(normalizarDocumento(bruto).modelo, null);
-});

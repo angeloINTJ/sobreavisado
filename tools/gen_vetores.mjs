@@ -80,6 +80,7 @@ const DOCUMENTO = {
     '2027-01-02': dia('carla'),
   },
   ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'vetor' },
+  // A semana modelo dos formatos 1 e 2, que o formato 3 tirou: o documento é do formato 1, e o widget nunca a leu.
   modelo: null,
 };
 

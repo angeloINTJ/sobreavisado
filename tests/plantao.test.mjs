@@ -27,7 +27,6 @@ function escala(dias) {
     },
     dias,
     ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'teste' },
-    modelo: null,
   };
 }
 

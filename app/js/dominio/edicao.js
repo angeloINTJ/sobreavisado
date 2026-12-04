@@ -1,7 +1,7 @@
 /**
  * edicao.js — as edições da escala: atribuir dias, ficar com um dia vazio,
  * cadastrar, remover, tirar do revezamento e reordenar pessoas, e gravar os
- * ajustes e o modelo.
+ * ajustes.
  *
  * A escala aceita (`dias`) só muda por decisão (estado.decidir): ficarComDia
  * e tirarDoRevezamento são decisões, e atribuirDias é a peça delas. Trocar e
@@ -145,18 +145,6 @@ export function reordenarPessoas(documento, ids, carimbo) {
  */
 export function salvarAjustes(documento, { horaPassagem, primeiroDia }, carimbo) {
   return { ...documento, ajustes: { horaPassagem, primeiroDia, t: carimbo.t, por: carimbo.por } };
-}
-
-/**
- * Grava o modelo de semana. Ele não muda a escala: quem o usa é a proposta
- * do mês (propostas.propostaDoModelo).
- * @param {object} documento
- * @param {{semana: Array<string|null>, girar: boolean, ancora: string}} modelo
- * @param {{t: number, por: string}} carimbo
- * @returns {object} documento novo
- */
-export function salvarModelo(documento, { semana, girar, ancora }, carimbo) {
-  return { ...documento, modelo: { semana: [...semana], girar, ancora, t: carimbo.t, por: carimbo.por } };
 }
 
 /**

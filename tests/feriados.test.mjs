@@ -42,7 +42,7 @@ function congelar(valor) {
 const registro = (nome, ativo) => ({ nome, ativo, t: 1, por: 'x' });
 
 /** O documento do formato 2: ainda sem a coleção `feriados`. */
-const deHoje = () => congelar({ formato: 2, leitura: 1, pessoas: {}, dias: {}, ajustes: null, modelo: null });
+const deHoje = () => congelar({ formato: 2, leitura: 1, pessoas: {}, dias: {}, ajustes: null });
 
 /** Um documento com a coleção `feriados`, como o formato 3 a traz. */
 const comRegistros = (feriados) => congelar({ ...deHoje(), formato: 3, feriados });

@@ -49,6 +49,7 @@ const ICONES = {
   mensagem: 'message-circle',
   trocar: 'arrow-left-right',
   passar: 'arrow-right',
+  // Montar a escala do mês: o nome é o da semana modelo, que o construtor substituiu, e o desenho continua o mesmo.
   modelo: 'calendar-range',
   mais: 'plus',
   editar: 'pencil',

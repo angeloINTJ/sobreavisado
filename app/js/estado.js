@@ -35,7 +35,7 @@
  * mesmo tempo. A trava fecha também a janela da gravação final de uma
  * rodada: a edição que chega entre o PUT aceito e a gravação do resultado
  * (guardarRodada) é mesclada com ele e sobe depois, e por ela só podem subir
- * pedidos, propostas, aceites, ausências, pessoas, ajustes e o modelo.
+ * pedidos, propostas, aceites, ausências, feriados, pessoas e ajustes.
  *
  * DECIDIR
  * -------

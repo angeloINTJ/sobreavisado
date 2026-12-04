@@ -16,8 +16,6 @@ const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 's
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 /** Os dias da semana em três letras, como no cabeçalho do calendário (0 = domingo). */
 export const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-/** Os nomes inteiros dos dias da semana (0 = domingo), para rótulos. */
-export const NOMES_DOS_DIAS = DIAS;
 
 const doisDigitos = (numero) => String(numero).padStart(2, '0');
 

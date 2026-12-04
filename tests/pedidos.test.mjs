@@ -44,7 +44,6 @@ function base() {
       '2026-12-10': escalado(null),
     },
     ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'x' },
-    modelo: null,
     pedidos: {},
     propostas: {},
     aceites: {},
@@ -83,7 +82,7 @@ function carimbados(doc) {
   for (const colecao of ['pessoas', 'dias', 'pedidos', 'propostas', 'aceites', 'ausencias']) {
     for (const [chave, registro] of Object.entries(doc[colecao])) if (registro.t === C.t) achados.push(`${colecao}/${chave}`);
   }
-  for (const unico of ['ajustes', 'modelo']) if (doc[unico]?.t === C.t) achados.push(unico);
+  if (doc.ajustes?.t === C.t) achados.push('ajustes');
   return achados.sort();
 }
 

@@ -49,7 +49,6 @@ function base() {
       '2026-12-05': escalado('bruno'), '2026-12-06': escalado('ana'), '2026-12-07': escalado('ana'), '2026-12-08': escalado('carla'),
     },
     ajustes: { horaPassagem: '08:00', primeiroDia: 1, t: 1, por: 'x' },
-    modelo: null,
     pedidos: {},
     propostas: {},
     aceites: {},
