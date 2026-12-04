@@ -18,8 +18,13 @@
  * dia dele (sem as ausências, que só valem para quem está no revezamento). O
  * dia sem ninguém, o dia de um id que não é de ninguém e o dia com todos
  * ausentes não contam. No mês que se monta, a parte de cada dia se divide entre
- * as pessoas do revezamento que não estão ausentes: é a mesma conta que a
- * sugestão minimiza, e o painel mostra o que o algoritmo otimizou.
+ * as pessoas do revezamento que não estão ausentes e quem saiu do revezamento,
+ * do primeiro ao último dia dele em `dias`, como na janela: quem cobriu o dia
+ * estava disponível nele. Quem saiu não é candidato a dia nenhum, e só tem dia
+ * encerrado no mês, porque tirarDoRevezamento (edicao.js) esvazia os outros.
+ * Assim o "depois" de um mês é o "antes" do seguinte, quando nenhum dia sai da
+ * janela e todos do revezamento já tinham entrado na escala. É a mesma conta
+ * que a sugestão minimiza, e o painel mostra o que o algoritmo otimizou.
  *
  * INTEIROS
  * --------
@@ -335,14 +340,19 @@ function contextoDoMes(documento, mes) {
     }
   }
 
-  // No mês, a parte de cada dia é das pessoas do revezamento que não estão ausentes nele.
+  // No mês, as candidatas de cada dia são as pessoas do revezamento que não estão ausentes nele. A parte do dia se
+  // divide entre elas e quem saiu do revezamento, do primeiro ao último dia dele em `dias` (as ausências de quem
+  // saiu não contam, como na janela): `naParteNoMes` é quantos dividem cada dia.
   const disponivelNoMes = doMes.map((dia) => {
     const fora = ausentes.get(dia);
     const lista = [];
     for (let posicao = 0; posicao < n; posicao += 1) if (!fora?.has(pessoas[posicao])) lista.push(posicao);
     return lista;
   });
-  for (const lista of disponivelNoMes) k = Math.max(k, lista.length);
+  const sairam = naEscala.filter((x) => x.saida !== null);
+  const naParteNoMes = doMes.map((dia, posicao) => disponivelNoMes[posicao].length
+    + sairam.filter((x) => x.entrada <= dia && dia <= x.saida).length);
+  for (const quantos of naParteNoMes) k = Math.max(k, quantos);
   const L = mmcAte(k);
 
   /** O saldo da janela de uma pessoa do revezamento, numa das duas contas (0: total; 1: feriados). */
@@ -371,6 +381,7 @@ function contextoDoMes(documento, mes) {
     feriados,
     feriadoNoMes: doMes.map((dia) => feriados.has(dia)),
     disponivelNoMes,
+    naParteNoMes,
     antesTotal: pessoas.map((id) => saldoAntes(id, 0)),
     antesFeriados: pessoas.map((id) => saldoAntes(id, 1)),
     ultimoDiaAntes,
@@ -532,17 +543,21 @@ function estruturaDaSugestao(contexto, agora, fixos) {
   };
 }
 
-/** Os saldos depois do mês, total e de feriados, por pessoa do revezamento, para a escala `escala` (códigos). */
+/**
+ * Os saldos depois do mês, total e de feriados, por pessoa do revezamento, para a escala `escala` (códigos). A parte
+ * de cada dia se divide entre `naParteNoMes` pessoas: as do revezamento que não estão ausentes e quem saiu e ainda
+ * estava na escala nele, cuja parte não aparece aqui.
+ */
 function saldosDepois(contexto, escala) {
-  const { n, L, disponivelNoMes, feriadoNoMes, conhecido } = contexto;
+  const { n, L, disponivelNoMes, naParteNoMes, feriadoNoMes, conhecido } = contexto;
   const total = contexto.antesTotal.slice();
   const feriados = contexto.antesFeriados.slice();
   for (let posicao = 0; posicao < escala.length; posicao += 1) {
     const codigo = escala[posicao];
     if (codigo === NINGUEM || !conhecido[codigo]) continue;
     const podem = disponivelNoMes[posicao];
-    if (podem.length === 0) continue;
-    const parte = L / podem.length;
+    if (naParteNoMes[posicao] === 0) continue;
+    const parte = L / naParteNoMes[posicao];
     if (codigo < n) total[codigo] += L;
     for (const pessoa of podem) total[pessoa] -= parte;
     if (!feriadoNoMes[posicao]) continue;
@@ -738,9 +753,11 @@ export function saldos(documento, mes) {
  * (`ordem`, depois o id em texto simples), quantos dias e quantos feriados ela
  * tem no mês e os saldos antes e depois dele. "Depois" é o "antes" com a conta
  * dos dias do mês, em que a parte de cada dia se divide entre as pessoas do
- * revezamento que não estão ausentes nele: a mesma conta que sugerirEscala
+ * revezamento que não estão ausentes nele e quem saiu do revezamento, do
+ * primeiro ao último dia dele na escala aceita: a mesma conta que sugerirEscala
  * minimiza. O dia sem ninguém, o que falta em `dias` e o de um id que não é de
- * ninguém não contam; o de quem saiu do revezamento conta a parte de cada um.
+ * ninguém não contam; o de quem saiu do revezamento conta, e a parte dele não
+ * aparece no resultado.
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Record<string, string|null>} dias a escala do mês, dia -> id ou null

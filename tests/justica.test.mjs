@@ -274,6 +274,34 @@ test('balancoDoMes: os dias e feriados de cada um no mês, e o saldo antes e dep
   });
 });
 
+test('balancoDoMes: quem saiu do revezamento conta como disponível até o último dia dele, também no mês', () => {
+  // Ana e Bruno no revezamento desde dezembro; o Velho saiu, e o último dia dele é 01/01/2027, encerrado e aceito com
+  // ele. L = 6. A janela de janeiro, contada à mão:
+  //   29/12 Ana    só a Ana já entrou       Ana 0
+  //   30/12 Bruno  Ana e Bruno              Bruno +3, Ana −3
+  //   31/12 Velho  os três                  Velho +4, Ana −2, Bruno −2
+  // O mês: em 01/01 (feriado) a parte se divide entre os três (a ausência dele não conta, como na janela), Ana −2 e
+  // Bruno −2, e não −3 cada, no total e nos feriados; em 02/01 ele já saiu, e a parte é de Ana e Bruno (Ana +3,
+  // Bruno −3). Depois: −4 e −4 no total, −2 e −2 nos feriados. Com janeiro aceito, o "antes" de fevereiro é esse mesmo
+  // "depois".
+  // Controle negativo: a parte do mês só entre as pessoas do revezamento dá −5 e −5 (−3 e −3 nos feriados), e o
+  // "depois" de janeiro deixa de ser o "antes" de fevereiro.
+  const doc = documento({
+    pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), velho: cadastro('Velho', 2, true) },
+    dias: { '2026-12-29': 'ana', '2026-12-30': 'bruno', '2026-12-31': 'velho', '2027-01-01': 'velho' },
+    ausencias: { v: ausencia('velho', '2027-01-01', '2027-01-01') },
+  });
+  const janeiro = { '2027-01-01': 'velho', '2027-01-02': 'ana' };
+  const balanco = balancoDoMes(doc, '2027-01', janeiro);
+  assert.equal(balanco.unidade, 6);
+  assert.deepEqual(balanco.pessoas.map((linha) => [linha.pessoa, linha.antes, linha.depois]), [
+    ['ana', { total: -5, feriados: 0 }, { total: -4, feriados: -2 }],
+    ['bruno', { total: 1, feriados: 0 }, { total: -4, feriados: -2 }],
+  ]);
+  const fevereiro = saldos(aceitar(doc, janeiro), '2027-02');
+  assert.deepEqual(fevereiro, { unidade: 6, total: { ana: -4, bruno: -4 }, feriados: { ana: -2, bruno: -2 } });
+});
+
 test('saldos: a janela vai do dia 1 de 12 meses antes até a véspera do mês', () => {
   // Controle negativo: o saldo com toda a história (sem a janela) deixa dezembro de 2025 pesar em janeiro de 2027; uma
   // janela que inclui o mês conta janeiro de 2027 no "antes".
