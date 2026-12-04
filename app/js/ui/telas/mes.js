@@ -18,7 +18,10 @@
  *
  * Um ponto no canto do dia diz que alguém está ausente (dominio/ausencias.js).
  * É de tinta-2, sem cor por pessoa (AGENTS.md, desvios registrados); os nomes
- * vão no rótulo do dia e na folha dele.
+ * vão no rótulo do dia e na folha dele. O número do dia de feriado ativo fica
+ * sublinhado (ui/feriado.js), com "Feriado: Natal" no rótulo, e a legenda sob
+ * o calendário explica o ponto e o sublinhado quando há um deles à vista; os
+ * dias dos meses vizinhos que a grade mostra também são marcados.
  *
  * O calendário é a escala aceita. A escala nova de um mês é uma proposta até
  * todos aceitarem (dominio/propostas.js): uma faixa no alto diz quem falta e
@@ -36,6 +39,7 @@ import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
+import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { faixaDoMes, mesDePlantao, rotaDoModelo } from '../proposta.js';
@@ -135,21 +139,32 @@ function calendario(ctx, ano, mes) {
   const { primeiroDia } = ajustesDe(documento);
   const hoje = chaveDe(agora);
   const cabecalhoDosDias = diasDaSemana(hoje, primeiroDia).map((chave) => diaDaSemana(chave));
+  const semanas = gradeDoMes(documento, ano, mes, hoje, primeiroDia);
+  // Os feriados ativos da grade inteira, com os dias dos meses vizinhos: eles aparecem com a pessoa, e o sublinhado vale para todos.
+  const feriados = feriadosAtivosEntre(documento, semanas[0][0].chave, semanas.at(-1).at(-1).chave);
 
   return h('div', { class: 'calendario', role: 'group', 'aria-label': tituloDoMes(ano, mes) },
     h('div', { class: 'calendario-semana calendario-nomes', 'aria-hidden': 'true' },
       cabecalhoDosDias.map((dia) => h('span', {}, DIAS_CURTOS[dia]))),
-    gradeDoMes(documento, ano, mes, hoje, primeiroDia).map((semana) => h('div', { class: 'calendario-semana' },
+    semanas.map((semana) => h('div', { class: 'calendario-semana' },
       semana.map((dia) => {
         const pessoa = dia.pessoa && documento.pessoas[dia.pessoa] ? documento.pessoas[dia.pessoa] : null;
         const nome = pessoa ? pessoa.nome : 'ninguém';
         // Quem está ausente no dia: o ponto é para quem vê, os nomes vão no rótulo.
         const ausentes = ausentesDoDia(documento, dia.chave);
+        const feriado = feriados.get(dia.chave);
         return h('button', {
           class: 'calendario-dia', type: 'button',
-          dataset: { fora: dia.doMes ? undefined : '', troca: ctx.troca === dia.chave ? '' : undefined, ausencia: ausentes.length ? '' : undefined },
+          dataset: {
+            fora: dia.doMes ? undefined : '', troca: ctx.troca === dia.chave ? '' : undefined, ausencia: ausentes.length ? '' : undefined,
+            feriado: feriado === undefined ? undefined : '',
+          },
           'aria-current': dia.hoje ? 'date' : null,
-          'aria-label': `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${nome}${ausentes.length ? `. Ausentes: ${ausentes.join(', ')}` : ''}`,
+          'aria-label': [
+            `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${nome}`,
+            feriado !== undefined && fraseDoFeriado(feriado),
+            ausentes.length > 0 && `Ausentes: ${ausentes.join(', ')}`,
+          ].filter(Boolean).join('. '),
           onclick: () => (ctx.troca ? fazerTroca(ctx, dia.chave) : abrirDia(ctx, dia.chave)),
         },
         h('span', { class: 'calendario-numero' }, String(Number(dia.chave.slice(8)))),
@@ -157,6 +172,19 @@ function calendario(ctx, ano, mes) {
         h('span', { class: 'calendario-nome' }, pessoa ? primeiroNome(pessoa.nome) : ''));
       }))),
   );
+}
+
+/**
+ * A legenda do calendário: o ponto e o sublinhado não dizem sozinhos o que são,
+ * e ela só diz o que está à vista (como a legenda da proposta, ui/proposta.js).
+ */
+function legenda(grade) {
+  const feriado = grade.querySelector('[data-feriado]');
+  const ausencia = grade.querySelector('[data-ausencia]');
+  if (!feriado && !ausencia) return null;
+  return h('p', { class: 'apoio-texto' },
+    feriado && `${LEGENDA_DO_FERIADO} `,
+    ausencia && ['O ponto marca um dia com alguém ausente. Toque no dia para ver quem. ', h('a', { href: '#/ausencias' }, 'Ver as ausências')]);
 }
 
 /** Quantos dias cada um tem no mês. */
@@ -223,9 +251,7 @@ export function telaMes(ctx, parametro) {
           h('p', { id: 'troca-motivo', class: 'troca-motivo' })),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
       grade,
-      // O ponto não diz sozinho o que é: a legenda só aparece quando há um à vista.
-      grade.querySelector('[data-ausencia]') && h('p', { class: 'apoio-texto' },
-        'O ponto marca um dia com alguém ausente. Toque no dia para ver quem. ', h('a', { href: '#/ausencias' }, 'Ver as ausências')),
+      legenda(grade),
       h('div', { class: 'acoes' },
         botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoModelo(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),

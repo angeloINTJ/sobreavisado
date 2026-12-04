@@ -1,10 +1,12 @@
 /**
  * ajustes.js — o que se ajusta uma vez: a hora da passagem e o começo da
- * semana (valem para todos, vão na escala), quem usa este aparelho e o tema
- * (só neste aparelho), a sincronia, o widget e a versão.
+ * semana, e os feriados (valem para todos, vão na escala), quem usa este
+ * aparelho e o tema (só neste aparelho), a sincronia, o widget e a versão.
  *
  * Ajustes não tem botão primário: nenhuma ação é "a" da tela (o mesmo desvio
- * registrado no cipar). Cada grupo tem o seu botão secundário.
+ * registrado no cipar). Cada grupo tem o seu botão secundário. Os feriados
+ * (ui/feriado.js) ficam logo depois da escala, porque valem para a escala toda,
+ * e antes do que é só deste aparelho.
  *
  * O resultado de "Trocar o token" e de "Procurar atualização" entra numa
  * região viva só, junto do botão e no mesmo item da grade que ele (o padrão
@@ -19,6 +21,7 @@ import { quandoSincronizou } from '../../dominio/textos.js';
 import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } from '../atualizacao.js';
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
+import { grupoDosFeriados } from '../feriado.js';
 import { TEMAS, escolherTema, temaEscolhido } from '../preferencias.js';
 
 /** A versão mostrada em Ajustes. Acompanha o package.json. */
@@ -252,6 +255,7 @@ export function telaAjustes(ctx) {
     conteudo: [
       cabecalho({ titulo: 'Ajustes' }),
       grupoDaEscala(ctx),
+      grupoDosFeriados(ctx),
       grupoDoAparelho(ctx),
       grupoDaSincronia(ctx),
       grupoDoWidget(ctx),

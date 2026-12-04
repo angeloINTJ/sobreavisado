@@ -457,6 +457,14 @@ button.calendario-dia:hover { background: var(--superficie-2); }
 .calendario-dia[aria-current="date"] .calendario-numero {
   min-width: 24px; border-radius: var(--raio-total); background: var(--acento); color: var(--acento-tinta);
 }
+/* O dia de feriado ativo: o número sublinhado. O sublinhado leva a cor do próprio
+   número em qualquer estado do dia (hoje, recuado, que muda de pessoa), então não
+   cria combinação nova; o nome do feriado vai no rótulo do dia, na folha dele e na
+   legenda do calendário, que explica o sublinhado. A espessura é de linha, e a
+   distância até o número é uma folga da grade. */
+.calendario-dia[data-feriado] .calendario-numero {
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: var(--espaco-1);
+}
 /* O dia escolhido para trocar, enquanto se escolhe o outro. */
 .calendario-dia[data-troca] { background: var(--superficie-2); outline: 2px solid var(--acento); outline-offset: -2px; }
 /* Por que o dia tocado não serve para a troca: logo sob a instrução da faixa, em negrito (a ênfase do §7). Vazio, não ocupa nada. */
@@ -579,6 +587,15 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 .linha-aceite + .linha-aceite { border-top: 1px solid var(--linha); }
 .linha-aceite-topo { justify-self: stretch; display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
 .linha-aceite-nome { flex: 1; min-width: 0; font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
+
+/* ---------- feriados ---------- */
+
+/* Uma linha da lista de feriados de Ajustes: o cartão de linha das pessoas
+   (.linha-pessoa), sem link, com a ação à direita. O texto toma o que sobra. */
+.linha-feriado .item-texto { flex: 1; }
+.linha-feriado-apoio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); }
+/* O embutido desligado recua: o selo diz o estado em palavra, e o título em tinta-2 o acompanha. */
+.linha-feriado[data-desligado] .item-titulo { color: var(--tinta-2); }
 
 /* ---------- toque e movimento ---------- */
 

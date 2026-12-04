@@ -21,7 +21,9 @@
  *     volta de uma cópia velha (como em pessoas e em ausências);
  *   - num dia embutido o registro só liga e desliga: o nome e o tipo vêm da
  *     regra, e o nome do registro não conta.
- * Sem registro, o embutido está ligado.
+ * Sem registro, o embutido está ligado. Um acrescentado sem nome não conta:
+ * gravarFeriado não o grava, mas a normalização guarda o registro de um
+ * documento de fora com o nome vazio.
  *
  * Um documento sem a coleção (o formato 2) vale como sem registro nenhum:
  * tudo aqui lê `documento.feriados ?? {}`. A chave de um registro só conta se
@@ -210,7 +212,7 @@ function nomeLimpo(valor) {
 /**
  * Os feriados de um intervalo, em ordem de dia: os embutidos, ligados ou não
  * (`ativo` reflete o registro do dia, se houver), e os acrescentados que estão
- * ativos. O acrescentado removido não aparece. As duas pontas entram, e o
+ * ativos e têm nome. O acrescentado removido não aparece. As duas pontas entram, e o
  * intervalo pode atravessar anos. Uma ponta que não é um dia que existe, ou um
  * intervalo ao contrário, dá lista vazia.
  * @param {object} documento
@@ -229,7 +231,7 @@ export function feriadosEntre(documento, inicio, fim) {
   }
   const embutidos = new Set(feriados.map((feriado) => feriado.dia));
   for (const [dia, registro] of Object.entries(registrosDe(documento))) {
-    if (!ehChave(dia) || dia < inicio || dia > fim || embutidos.has(dia) || registro?.ativo !== true) continue;
+    if (!ehChave(dia) || dia < inicio || dia > fim || embutidos.has(dia) || registro?.ativo !== true || !registro.nome) continue;
     feriados.push({ dia, nome: String(registro.nome ?? ''), tipo: 'marcado', embutido: false, ativo: true });
   }
   return feriados.sort((a, b) => comparar(a.dia, b.dia));

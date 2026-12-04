@@ -286,8 +286,10 @@ function normalizarAusencia(id, bruto) {
 /**
  * O que os usuários mudaram num dia de feriado (formato 3): `ativo: true`
  * acrescenta, `ativo: false` desliga o embutido ou remove o acrescentado. O
- * nome sai limpo como o de uma pessoa, e pode ficar vazio: no dia de um
- * feriado embutido o registro só liga e desliga, e o nome vem da regra. Sem
+ * nome sai limpo como o de uma pessoa, e pode ficar vazio: o registro fica,
+ * porque é ele que liga, desliga ou serve de lápide, e quem lê decide (no dia
+ * embutido o nome vem da regra, e feriadosEntre não conta o acrescentado sem
+ * nome). Sem
  * `ativo` booleano ou com um nome que não é texto, o registro sai inteiro: o
  * padrão de um `ativo` ruim ligaria ou desligaria o feriado de todos.
  */
