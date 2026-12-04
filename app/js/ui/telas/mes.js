@@ -9,7 +9,9 @@
  * só muda quando a outra pessoa aceita. O segundo dia tem de ser de outra
  * pessoa, não vazio, não encerrado, e sem ausência de quem o receberia (o
  * domínio confere); senão, a faixa no topo diz por quê e o modo continua,
- * para tocar em outro. Tocar no mesmo dia, ou em "Cancelar troca", sai.
+ * para tocar em outro. O modo só termina com o pedido guardado: se guardar
+ * falha, a faixa diz isso e continua. Tocar no mesmo dia, ou em "Cancelar
+ * troca", sai.
  *
  * Embaixo, quantos dias cada um tem no mês: o revezamento justo se confere
  * aqui, e os dias sem ninguém aparecem como pendência.
@@ -102,7 +104,8 @@ async function fazerTroca(ctx, chave) {
     return;
   }
 
-  ctx.troca = null;
+  // O modo só termina com o pedido guardado: se guardar falha, ou o domínio recusa na gravação, a faixa
+  // continua na tela com o modo ligado, e o motivo nela, para tocar de novo.
   let recusado = null;
   try {
     await estado.editar((doc, carimbo) => {
@@ -112,14 +115,15 @@ async function fazerTroca(ctx, chave) {
     });
   } catch (erro) {
     console.error(erro);
-    avisar(FALHA_AO_GUARDAR);
+    mostrarMotivoDaTroca(FALHA_AO_GUARDAR);
     return;
   }
   // A escala pode ter mudado entre a conferência e a gravação (uma sincronia no meio).
   if (recusado) {
-    avisar(recusado);
+    mostrarMotivoDaTroca(recusado);
     return;
   }
+  ctx.troca = null;
   avisar(`Pedido de troca salvo. Mande para ${primeiroNome(nomeDe(estado.documento, dono))} pelo WhatsApp.`);
   ctx.navegar(rotaDoPedido(id));
 }

@@ -90,6 +90,8 @@ function ficarComEsteDia(ctx, chave, eu, fechar) {
       }
       if (resultado.feito) {
         fechar();
+        // A decisão redesenhou a tela de trás, e o dia que abriu a folha não existe mais: sem isso, o foco cairia no <body>.
+        document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
         avisar(`Você ficou com ${diaCurto(chave)}.`);
         return;
       }

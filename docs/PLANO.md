@@ -239,7 +239,7 @@ Contagens medidas em 2026-12-03, no commit `32fed5c`:
 | Cifra | ida e volta, chave errada, envelope adulterado e dado adicional trocado falham |
 | Cliente do GitHub, rodada e decisões | um GitHub falso em memória, com `sha`, 409 e falhas provocadas: dois aparelhos que editam ao mesmo tempo convergem; um aceite gravado entre a leitura e o PUT efetiva a proposta; decidir sem rede não muda nada; dois aparelhos que aceitam juntos terminam iguais, com uma efetivação só; a trava recusa a edição que muda `dias`; o GitHub mudo estoura o limite de tempo |
 | Padrão Ângulo | `tools/check_angulo.mjs`, com teste por mutação |
-| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos: 33 passos, da escala vazia à proposta aceita, aos pedidos, às ausências e às decisões sem rede; capturas nos dois temas |
+| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos: 36 passos, da escala vazia à proposta aceita, aos pedidos, às ausências e às decisões sem rede; capturas nos dois temas. O relógio é fixo: `E2E_AGORA` vale no Playwright (`clock`) e nas contas do Node, e os dias são escolhidos por data. Conferido em 2026-12-03 com cinco relógios (o padrão, dia 1 às 05:00, dia 15, último dia do mês às 23:30 e 29 de fevereiro) |
 | Widget | vetores do JavaScript conferidos no JVM (2.289 verificações, 0 falhas); compilação do APK; a tela no celular de verdade, que ainda falta |
 
 ## 11. Etapas

@@ -18,6 +18,19 @@
  *     endereço da proposta, nunca o convite (dominio/mensagens.js), e só
  *     existe com a escala ligada ao GitHub: sem ele, ninguém mais a vê.
  *
+ * A PROPOSTA DESATUALIZADA
+ * ------------------------
+ * A escala aceita mudou depois da proposta (uma troca aceita, um dia vazio
+ * que alguém pegou): ela não vale até ser refeita, e por isso "Refazer a
+ * proposta" é o botão primário, e aceitar e pedir o aceite saem da tela, com o
+ * motivo no lugar deles. Um aceite dado agora não faria a proposta valer.
+ *
+ * O FOCO DEPOIS DE UMA AÇÃO
+ * -------------------------
+ * Aceitar, descartar, refazer, fazer valer e escolher o dia redesenham a tela
+ * e tiram do ar o botão tocado: o foco vai para os dias de quem usa o
+ * aparelho, ou para o título (ui/proposta.js, focarNaProposta).
+ *
  * OS DIAS QUE A PESSOA VIU
  * ------------------------
  * Aceitar leva os dias da pessoa que a tela mostrou (`diasVistos`, os do
@@ -57,8 +70,8 @@ import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
-  calendarioDaProposta, diasDe, fazerValerNoAparelho, frasesDasSubstituicoes, frasesDosConflitos, legendaDoCalendario, nomeDoMes,
-  partesDoMes, rotaDaProposta, rotaDoModelo, tituloDaChave,
+  ID_DOS_MEUS_DIAS, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes, frasesDosConflitos,
+  legendaDoCalendario, nomeDoMes, partesDoMes, rotaDaProposta, rotaDoModelo, tituloDaChave,
 } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { enderecoDoApp } from './conexao.js';
@@ -146,10 +159,10 @@ function marcarEmCurso(id, rotulo) {
 
 /**
  * Uma decisão recusada: a tela redesenhada (os botões voltam, e com 'mudou'
- * os dias são os novos), a frase do motivo na região viva, e uma sincronia
- * para a cópia local alcançar o que a decisão leu. Fora da tela, ou numa tela
- * sem a região (a proposta já não espera aceite), a frase vai no aviso
- * passageiro.
+ * os dias são os novos), o foco nos dias de quem usa o aparelho, a frase do
+ * motivo na região viva, e uma sincronia para a cópia local alcançar o que a
+ * decisão leu. Fora da tela, ou numa tela sem a região (a proposta já não
+ * espera aceite), a frase vai no aviso passageiro.
  */
 function recusar(ctx, mes, motivo) {
   const frase = fraseDoMotivo(motivo, mes);
@@ -157,6 +170,8 @@ function recusar(ctx, mes, motivo) {
   let mostrada = false;
   if (naTela(mes)) {
     ctx.navegar(rotaDaProposta(mes));
+    // O foco antes do aviso: a região rola até ficar à vista, e o foco não a tira de lá.
+    focarNaProposta(mes);
     mostrada = anunciar(mes, tom, [frase]);
   }
   if (!mostrada) avisar(frase);
@@ -191,6 +206,7 @@ async function aceitar(ctx, mes, diasVistos) {
   }
   const valeu = situacaoDaProposta(estado.documento, mes, new Date()).estado === 'efetiva';
   avisar(valeu ? `A escala de ${doMes} passou a valer.` : `Você aceitou a escala de ${doMes}.`);
+  focarNaProposta(mes);
 }
 
 /** Descarta a proposta, depois de confirmar. A escala aceita do mês não muda. */
@@ -222,6 +238,7 @@ async function descartar(ctx, mes) {
     return;
   }
   avisar(`Proposta de ${doMes} descartada.`);
+  focarNaProposta(mes);
 }
 
 /**
@@ -259,6 +276,8 @@ async function editarDia(ctx, mes, dia, pessoa) {
   const doDia = maiuscula(diaCurto(dia));
   avisar(pessoa === null ? `${doDia} fica sem ninguém na proposta.` : `${doDia} fica com ${primeiroNome(nomeDe(estado.documento, pessoa))} na proposta.`);
   await fazerValerNoAparelho(ctx, mes);
+  // O dia tocado foi redesenhado, com outra pessoa: o foco não acharia mais o botão dele.
+  focarNaProposta(mes);
 }
 
 /** "Sex, 4 de dez fica com Bruno, como na escala aceita (a proposta tinha Carla)." */
@@ -292,7 +311,9 @@ async function refazer(ctx, mes) {
     anunciar(mes, 'perigo', [FALHA_AO_GUARDAR]);
     return;
   }
+  // Gravada a edição, a tela se redesenhou sem o botão tocado: o foco vai antes do aviso, que rola até ficar à vista.
   if (!refeita) {
+    focarNaProposta(mes);
     anunciar(mes, 'alerta', [fraseDoMotivo('sem-proposta', mes)]);
     return;
   }
@@ -305,7 +326,10 @@ async function refazer(ctx, mes) {
   }
   const substituicoes = frasesDasSubstituicoes(documento, refeita.substituicoes);
   if (substituicoes.length) blocos.push('Quem não podia ficar com o dia saiu dele:', substituicoes);
-  if (naTela(mes)) anunciar(mes, refeita.choques.length ? 'alerta' : 'neutro', blocos);
+  if (naTela(mes)) {
+    focarNaProposta(mes);
+    anunciar(mes, refeita.choques.length ? 'alerta' : 'neutro', blocos);
+  }
 }
 
 /** Uma opção da folha do dia: a pessoa, e o motivo quando ela não pode ficar com o dia. */
@@ -378,7 +402,11 @@ function linhaDoAceite(ctx, mes, id, { aceitou, podePedir }) {
     acao);
 }
 
-/** As faixas do alto: a proposta que precisa ser refeita, e a que já está pronta para valer. */
+/**
+ * As faixas do alto: a proposta que precisa ser refeita, e a que já está
+ * pronta para valer. "Refazer a proposta" é o primário quando `primario`: na
+ * desatualizada, e quando quem usa o aparelho não tem o que aceitar.
+ */
 function faixasDoEstado(ctx, mes, situacao, eu, primario) {
   const { estado } = ctx;
   const documento = estado.documento;
@@ -387,7 +415,7 @@ function faixasDoEstado(ctx, mes, situacao, eu, primario) {
   if (situacao.desatualizada || situacao.conflitos.length) {
     const paragrafos = [];
     if (situacao.desatualizada) {
-      paragrafos.push(h('p', {}, `A escala de ${doMes} mudou depois desta proposta. Refaça a proposta para levar a mudança a ela: até lá, ela não vale e os dias não se editam.`));
+      paragrafos.push(h('p', {}, `A escala de ${doMes} mudou depois desta proposta. Refaça a proposta para levar a mudança a ela: até lá, ela não vale, não se edita nem se aceita.`));
     }
     if (situacao.conflitos.length) {
       const ausente = situacao.conflitos.some((conflito) => conflito.motivo === 'ausente');
@@ -441,7 +469,9 @@ function propostaPendente(ctx, mes, situacao) {
     const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DA_REGIAO },
       aviso?.rota === rota && faixaDoAviso(aviso));
     let acao;
-    if (euFalta) {
+    if (euFalta && situacao.desatualizada) {
+      acao = h('p', { class: 'apoio-texto' }, 'Refaça a proposta antes de aceitar: até lá, ela não vale.');
+    } else if (euFalta) {
       const emAceite = emCurso?.rota === rota && emCurso.acao === 'aceitar';
       acao = botao({
         rotulo: emAceite ? 'Aceitando…' : `Aceitar a escala de ${doMes}`, peso: 'primario', icone: 'feito', desabilitado: emAceite,
@@ -453,17 +483,19 @@ function propostaPendente(ctx, mes, situacao) {
     } else {
       acao = h('p', { class: 'apoio-texto' }, fraseDoMotivo('nao-envolvida', mes));
     }
+    // Os dias são o lugar do foco depois de uma ação (focarNaProposta): tabindex -1 os deixa receber o foco sem entrar no Tab.
     dosDias = secao(`Dias de ${primeiro} na proposta`,
       meus.length
-        ? h('ul', { class: 'lista-simples', id: 'proposta-meus-dias' }, agruparDias(meus).map((bloco) => h('li', { class: 'linha-bloco' },
+        ? h('ul', { class: 'lista-simples', id: ID_DOS_MEUS_DIAS, tabindex: '-1' }, agruparDias(meus).map((bloco) => h('li', { class: 'linha-bloco' },
           h('span', {}, maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))),
           h('span', { class: 'apoio-texto' }, bloco.dias === 1 ? '1 dia' : `${bloco.dias} dias`))))
-        : h('p', { class: 'apoio-texto', id: 'proposta-meus-dias' }, `${primeiro} não tem dia nesta proposta.`),
+        : h('p', { class: 'apoio-texto', id: ID_DOS_MEUS_DIAS, tabindex: '-1' }, `${primeiro} não tem dia nesta proposta.`),
       // A região e a ação são UM item da grade: vazia, a região não abre uma folga a mais.
       h('div', {}, regiao, acao));
   }
 
-  const podePedir = Boolean(eu) && estado.ligada;
+  // Pedir o aceite de uma proposta desatualizada levaria a pessoa a uma proposta que ela não pode aceitar.
+  const podePedir = Boolean(eu) && estado.ligada && !situacao.desatualizada;
   const daLista = envolvidos(documento, mes);
   const faltamOutros = Boolean(eu) && situacao.faltam.some((id) => id !== eu.id);
   const aceites = secao('Quem precisa aceitar',
@@ -472,6 +504,8 @@ function propostaPendente(ctx, mes, situacao) {
         aceitou: situacao.aceitaram.includes(id), podePedir: podePedir && id !== eu.id,
       })))
       : h('p', { class: 'apoio-texto' }, `Ninguém tem dia em ${doMes}, nem na escala aceita nem na proposta.`),
+    faltamOutros && estado.ligada && situacao.desatualizada && h('p', { class: 'apoio-texto' },
+      'Refaça a proposta antes de pedir o aceite: até lá, ela não vale.'),
     faltamOutros && !estado.ligada && h('p', { class: 'apoio-texto' },
       'Para os colegas aceitarem do celular deles, ligue a escala ao GitHub. ', h('a', { href: '#/conectar' }, 'Ligar ao GitHub')));
 
@@ -492,7 +526,7 @@ function propostaPendente(ctx, mes, situacao) {
         voltar: { href: rotaDoMes(...partesDoMes(mes)), rotulo: 'Mês' },
         apoio: `Só vale quando todos com dia em ${doMes} aceitarem. Até lá, vale a escala aceita.`,
       }),
-      faixasDoEstado(ctx, mes, situacao, eu, !euFalta),
+      faixasDoEstado(ctx, mes, situacao, eu, situacao.desatualizada || !euFalta),
       !eu && seletorDeQuemUsa(ctx, {
         id: 'proposta-eu',
         explicacao: 'Para aceitar, editar ou pedir o aceite, diga quem usa este aparelho.',

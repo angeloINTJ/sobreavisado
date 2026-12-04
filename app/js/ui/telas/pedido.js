@@ -14,9 +14,11 @@
  *     window.open depois de um await seria bloqueado), com a mensagem de
  *     dominio/mensagens.js, que leva só o endereço do pedido, nunca o
  *     convite. O link só existe com a escala ligada ao GitHub: sem ele,
- *     ninguém mais vê o pedido. "Cancelar o pedido" aparece sempre para quem
- *     pediu enquanto o pedido espera, vencido e desatualizado inclusive: é o
- *     jeito de limpá-lo.
+ *     ninguém mais vê o pedido. No pendente com motivo (a outra pessoa está
+ *     ausente no dia, por exemplo), o link fica, para quem pediu combinar com
+ *     ela, mas como secundário: a faixa diz que o pedido ainda não pode ser
+ *     aceito. "Cancelar o pedido" aparece sempre para quem pediu enquanto o
+ *     pedido espera, vencido e desatualizado inclusive: é o jeito de limpá-lo.
  *   - Quem recebe (`para`): "Aceitar" e "Recusar". Aceitar some no pedido
  *     vencido, no desatualizado e no pendente com motivo (alguém ausente ou
  *     fora do revezamento), e o motivo aparece no lugar; recusar continua.
@@ -56,6 +58,12 @@
  * recusada fica guardado no módulo e volta a cada desenho da mesma rota, numa
  * região viva só, no mesmo item da grade que as ações; a ação em curso também,
  * para o botão continuar "carregando" num redesenho.
+ *
+ * O FOCO
+ * ------
+ * A procura que acaba e a decisão, feita ou recusada, redesenham a mesma rota
+ * e tiram do ar o botão tocado: o foco vai para o título (focarNoTitulo), e
+ * não cai no <body>, de onde o leitor de tela recomeçaria do topo.
  */
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { ehId, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
@@ -108,6 +116,11 @@ function naTela(id) {
   return location.hash === rotaDoPedido(id);
 }
 
+/** Leva o foco ao título da tela redesenhada (veja O FOCO, no começo do arquivo). */
+function focarNoTitulo() {
+  document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+}
+
 /** Mostra o resultado de uma ação na região viva e o guarda para os próximos desenhos desta rota. */
 function anunciar(id, tom, frase) {
   aviso = { rota: rotaDoPedido(id), tom, frase };
@@ -132,15 +145,16 @@ function marcarEmCurso(acao) {
 }
 
 /**
- * Uma decisão recusada: a tela redesenhada (os botões voltam), a frase do
- * motivo na região viva e uma sincronia, para a cópia local alcançar o que a
- * decisão leu. Fora da tela, a frase vai no aviso passageiro.
+ * Uma decisão recusada: a tela redesenhada (os botões voltam), o foco no
+ * título, a frase do motivo na região viva e uma sincronia, para a cópia local
+ * alcançar o que a decisão leu. Fora da tela, a frase vai no aviso passageiro.
  */
 function recusada(ctx, id, motivo) {
   const frase = motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(motivo) ?? motivo);
   let mostrada = false;
   if (naTela(id)) {
     ctx.navegar(rotaDoPedido(id));
+    focarNoTitulo();
     mostrada = anunciar(id, tomDaRecusa(motivo), frase);
   }
   if (!mostrada) avisar(frase);
@@ -170,7 +184,10 @@ async function decidirPedido(ctx, id, acao) {
     return;
   }
   avisar(DECISOES[acao].feita(troca));
-  if (naTela(id)) ctx.navegar(rotaDoPedido(id));
+  if (naTela(id)) {
+    ctx.navegar(rotaDoPedido(id));
+    focarNoTitulo();
+  }
 }
 
 /** Cancela o pedido, depois de confirmar: a outra pessoa não pode mais aceitá-lo. */
@@ -267,9 +284,11 @@ function acoesDoPedido(ctx, id, situacao, papel) {
   const acoes = [];
   if (papel === 'de' && situacao.estado === 'pendente') {
     if (estado.ligada) {
-      acoes.push(linkOuMotivo(documento, pedido.para, mensagemDoPedido(documento, id, app), { rotulo: 'Mandar pedido no WhatsApp', peso: 'primario' }));
+      // Com motivo, o pedido ainda não pode ser aceito (a faixa diz por quê): mandá-lo deixa de ser "a" ação da tela.
+      const peso = situacao.motivo ? 'secundario' : 'primario';
+      acoes.push(linkOuMotivo(documento, pedido.para, mensagemDoPedido(documento, id, app), { rotulo: 'Mandar pedido no WhatsApp', peso }));
     } else {
-      acoes.push(h('p', { class: 'apoio-texto' }, `Para ${nome(documento, pedido.para)} aceitar do celular dele, ligue a escala ao GitHub. `,
+      acoes.push(h('p', { class: 'apoio-texto' }, `O pedido só chega no celular de ${nome(documento, pedido.para)} com a escala ligada ao GitHub. `,
         h('a', { href: '#/conectar' }, 'Ligar ao GitHub')));
     }
   }
@@ -366,7 +385,7 @@ function procurar(ctx, id) {
     atual.procurando = false;
     if (!naTela(id)) return;
     ctx.navegar(rotaDoPedido(id));
-    document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+    focarNoTitulo();
   });
 }
 

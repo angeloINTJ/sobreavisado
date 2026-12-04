@@ -12,7 +12,7 @@ npm run vetores              # quando a mudança toca o documento, o plantão, o
 npm run android:teste        # idem, e quando toca android/
 ```
 
-O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: rode com `NODE_PATH` apontando para um `node_modules` que o tenha. Ele grava capturas dos dois temas em `tests/e2e/saida/` (fora do git), e uma captura de cada aparelho quando um passo falha: olhe-as antes de dar uma tela por pronta. O CI confere que `tests/vetores/` está em dia com o JavaScript e roda o Java contra eles.
+O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: rode com `NODE_PATH` apontando para um `node_modules` que o tenha. Ele fixa o relógio da página e o das contas do Node no mesmo instante, quinta 2026-12-03 às 12:00. Para outra data, use `E2E_AGORA="AAAA-MM-DDTHH:MM"`; em 2026-12-03, ele passou no dia 1 às 05:00, num dia 15, no último dia do mês às 23:30 e em 29 de fevereiro. Ele grava capturas dos dois temas em `tests/e2e/saida/` (fora do git), e uma captura de cada aparelho quando um passo falha: olhe-as antes de dar uma tela por pronta. O CI confere que `tests/vetores/` está em dia com o JavaScript e roda o Java contra eles.
 
 ## 2. Regras da casa
 
@@ -85,5 +85,6 @@ O código fica em `android/`, compilado sem Gradle (`android/compilar.sh`). As r
 ## 6. O que vem depois
 
 - O widget ainda não foi visto num celular de verdade (2026-12-03): a máquina de desenvolvimento não tem emulador com aceleração. Trate relato de desenho errado no celular como provável.
-- O e2e roda só no Chromium, e um dos colegas usa o app no Safari do iPhone. O que é do iPhone não foi conferido (2026-12-03): o link do WhatsApp abre no Safari, e o app posto na tela de início pode guardar os dados à parte dele. Trate relato de defeito no iPhone como provável.
+- "Fazer a escala valer" (`fazerValerNoAparelho`, em `app/js/ui/proposta.js`) só aparece sem GitHub e não trata uma falha do armazém: a exceção sobe sem aviso (achado em 2026-12-03, ainda sem correção nem teste).
+- O e2e roda só no Chromium, e um dos colegas usa o app no Safari do iPhone. Uma rodada do e2e da 0.1.0 no WebKit do Playwright passou em 2026-12-03, mas o que é do iPhone não foi conferido: o link do WhatsApp abre no Safari, e o app posto na tela de início pode guardar os dados à parte dele. Trate relato de defeito no iPhone como provável.
 - As lápides não se podam, e o arquivo da escala cresce com o uso: um ano simulado soma 88 kB ao arquivo (medido em 2026-12-03, `CHANGELOG.md` 0.2.0). Nesse ritmo, a folga até o 1 MB que a API de conteúdo entrega pelo tipo de mídia padrão dura uns nove anos.
