@@ -10,12 +10,16 @@ Decisões tomadas com o dono do projeto em 2026-12-03:
 
 | Assunto | Decisão |
 | --- | --- |
-| Regra da escala | Totalmente configurável. A escala é dia a dia; um modelo de semana monta a proposta de cada mês, e cada dia pode ser trocado depois, por pedido. |
+| Regra da escala | A escala é dia a dia. O app sugere o mês pelo saldo de cada um (o construtor justo, §3), a pessoa troca o que quiser antes de propor, e cada dia pode ser trocado depois, por pedido. |
+| Justiça | O total de dias, todo dia valendo igual. O saldo de cada pessoa é o que ela recebeu menos a parte justa, e a parte justa de cada dia se divide entre quem estava disponível nele: férias não geram dívida, e cobrir não gera crédito. |
+| Fim de semana | Sexta a domingo com a mesma pessoa. Nos dias de semana, um dia para cada um, evitando, quando der, a mesma pessoa em dias seguidos e em fins de semana seguidos. |
+| Feriados | Os nacionais, o do Rio Grande do Sul (20/9) e os de Montenegro (5/5, São João em 24/6, Carnaval na segunda e na terça, Corpus Christi) vêm por regra no código, todos ligados; os usuários ligam, desligam e acrescentam. Um feriado na quinta ou na segunda emenda no bloco, e os feriados se dividem à parte, com saldo próprio. Carnaval, Corpus Christi e 24/6 foram confirmados como feriados do sobreaviso. |
+| Uma tela só | O calendário já sugerido; tocar num dia troca a pessoa e fixa o dia; "Sugerir de novo" refaz o resto; um painel mostra o saldo; "Propor" segue o aceite. |
 | Escala nova | A escala nova de um mês é uma proposta até todos os envolvidos aceitarem; até lá vale a escala aceita. Num mês sem escala aceita, os dias ficam sem ninguém, e o app diz quem falta aceitar. |
 | Trocar ou passar um dia | Só o responsável pelo dia pede. O app grava o pedido e abre o WhatsApp da outra pessoa com a mensagem e o link do pedido; a troca só acontece quando ela aceita no app dela. |
 | Ausências | Férias ou indisponível, sem motivo escrito. Só a própria pessoa marca, sem aceite dos colegas; duas pessoas ausentes nos mesmos dias geram aviso, não bloqueio. |
 | O aceite | É regra das telas, não criptografia: quem tem o convite lê e grava a escala inteira. |
-| Widget | App Android pequeno, compilado aqui sem Gradle (como o do `VibeCelularPC`), só com o widget. O app completo é o PWA, porque o Chrome no Android não oferece widget para app web. O widget mostra a semana e abre o WhatsApp do contato; ele só mudou para aceitar o formato novo. |
+| Widget | App Android pequeno, compilado aqui sem Gradle (como o do `VibeCelularPC`), só com o widget. O app completo é o PWA, porque o Chrome no Android não oferece widget para app web. O widget mostra a semana e abre o WhatsApp do contato; ele lê a escala pela leitura exigida (§3) e não muda quando o formato só acrescenta coisas. |
 | Sincronia | Automática, pelo GitHub: um repositório privado guarda a escala cifrada; os três editam. |
 | Celulares | Android, menos um: um colega usa iPhone, com o PWA no Safari e sem widget. |
 | Contato | Cada pessoa tem o número do WhatsApp; tocar na foto abre a conversa com ela. A foto do perfil do WhatsApp não pode ser lida por outro app; a foto vem da agenda do celular (seletor de contatos do Chrome no Android), da câmera ou da galeria. |
@@ -24,7 +28,7 @@ Decisões tomadas com o dono do projeto em 2026-12-03:
 
 ```text
 PWA (app/)                      GitHub (repositório privado)        Android (android/)
-  telas, edição, modelo   <-->    escala.json = envelope AES-GCM <--  widget: lê, decifra, desenha
+  telas, edição, justiça  <-->    escala.json = envelope AES-GCM <--  widget: lê, decifra, desenha
   IndexedDB (cópia local)         histórico pelo git                  JobScheduler, sem Gradle
 ```
 
@@ -38,7 +42,7 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
 
 ```js
 {
-  formato: 2,
+  formato: 3,
   leitura: 1,
   pessoas: {
     "<id>": { nome, telefone, foto, ordem, removida, t, por }
@@ -47,7 +51,6 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
     "AAAA-MM-DD": { p: "<id da pessoa>" | null, t, por }
   },
   ajustes: { horaPassagem: "HH:MM", primeiroDia: 0 | 1, t, por } | null,
-  modelo: { semana: [7 ids ou null, índice 0 = domingo], girar, ancora: "AAAA-MM-DD", t, por } | null,
   pedidos: {
     "<id>": { de, para, entrega: ["AAAA-MM-DD"], recebe: ["AAAA-MM-DD"], estado, t, por }
   },
@@ -59,6 +62,9 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
   },
   ausencias: {
     "<id>": { pessoa, inicio: "AAAA-MM-DD", fim: "AAAA-MM-DD", tipo, removida, t, por }
+  },
+  feriados: {
+    "AAAA-MM-DD": { nome, ativo, t, por }
   }
 }
 ```
@@ -71,15 +77,18 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
 - **Proposta**: uma por mês. `dias` cobre o mês inteiro, com os dias já encerrados ao gravar copiados da escala aceita; `base` é a escala aceita do mês quando a versão foi gravada, também o mês inteiro, para comparar as duas sem adivinhar o que um dia sem registro quer dizer. `autor` é quem gravou a última versão; `estado` é pendente, efetiva ou descartada (a lápide).
 - **Aceite**: um registro por pessoa e mês, com os dias dela na versão que aceitou. A chave traz o mês e a pessoa: dois aceites feitos ao mesmo tempo em celulares diferentes não disputam a mesma chave na mesclagem.
 - **Ausência**: `tipo` é `ferias` ou `indisponivel`, sem texto livre; `removida` é a lápide da ausência cancelada. Início e fim entram os dois, até 62 dias, e o fim não pode estar encerrado ao gravar (o início pode já ter passado).
-- `leitura`: a menor versão de quem só lê (veja abaixo). O formato 2 grava 1.
+- **Feriado**: um registro por dia, só do que os usuários mudam. Os feriados embutidos vêm de regras no código (`dominio/feriados.js`), e não de uma lista por ano: valem para qualquer ano, porque uns têm data fixa e outros andam com a Páscoa. `ativo: true` acrescenta um feriado (tipo "marcado") num dia que nenhuma regra cobre, ou religa o embutido do dia; `ativo: false` desliga o embutido ou remove o acrescentado, e o registro fica como lápide, para a mesclagem não trazer o feriado de volta de uma cópia velha. Num dia embutido o registro só liga e desliga: o nome e o tipo vêm da regra. Sem registro, o embutido está ligado. A tabela `REGRAS` de `feriados.js` é a lista dos embutidos (os nacionais, o 20/9 do Rio Grande do Sul e os de Montenegro), com as fontes e o que não foi conferido.
+- `leitura`: a menor versão de quem só lê (veja abaixo). Os formatos 2 e 3 gravam 1.
 
-Tudo o que vem de fora passa por `normalizarDocumento`, registro a registro, sem relógio e sem olhar outras coleções: a mesma entrada dá o mesmo registro em qualquer aparelho. Uma pessoa com um campo ruim ganha o padrão nele; um pedido, proposta, aceite ou ausência malformado sai inteiro, porque um pedido remendado, se aceito, trocaria os dias errados. As listas de dias saem em ordem e sem repetição. Um id que `Object.prototype` tem (`__proto__`, `constructor`) é recusado: ele é chave de mapa. Um documento do formato 1 vira formato 2 sem conversão à parte: as coleções novas ficam vazias, e os dias dele passam a ser a escala aceita. Um `formato` maior que 2 lança `ErroDeFormato`.
+Tudo o que vem de fora passa por `normalizarDocumento`, registro a registro, sem relógio e sem olhar outras coleções: a mesma entrada dá o mesmo registro em qualquer aparelho. Uma pessoa com um campo ruim ganha o padrão nele; um pedido, proposta, aceite, ausência ou feriado malformado sai inteiro, porque um pedido remendado, se aceito, trocaria os dias errados (e o padrão de um `ativo` ruim ligaria ou desligaria o feriado de todos). O registro de feriado é válido com a chave num dia que existe, `ativo` booleano e `nome` em texto, aparado e cortado em 40 letras. As listas de dias saem em ordem e sem repetição. Um id que `Object.prototype` tem (`__proto__`, `constructor`) é recusado: ele é chave de mapa. Um documento do formato 1 ou 2 vira formato 3 sem conversão à parte: as coleções novas ficam vazias, os dias do formato 1 passam a ser a escala aceita, e a semana modelo (`modelo`) dos formatos 1 e 2 cai como todo campo que o formato não conhece. Um `formato` maior que 3 lança `ErroDeFormato`.
 
 ### A leitura exigida
 
 `formato` diz o que é preciso para **gravar** o documento: o PWA não grava um formato mais novo que o dele (a sincronia para e pede para atualizar). Quem só lê, como o widget, olha outra coisa: o campo `leitura`, a menor versão de leitor capaz de ler `pessoas`, `dias` e `ajustes`. Sem `leitura` vale o `formato` (a regra de antes), e sem os dois vale 1. Só conta um inteiro de 1 para cima (`leituraExigida` em `escala.js`, repetida em `Escala.java`).
 
-O widget é a leitura 1. Um formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` e não pede APK novo: é o caso do formato 2, em que pessoas, dias e ajustes significam o mesmo que no 1. A `leitura` só sobe quando pessoas, dias ou ajustes mudam de sentido.
+O widget é a leitura 1. Um formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` e não pede APK novo: é o caso dos formatos 2 e 3, em que pessoas, dias e ajustes significam o mesmo que no 1. A `leitura` só sobe quando pessoas, dias ou ajustes mudam de sentido.
+
+**A troca de formato.** Quando o formato sobe, o arquivo só muda de formato na primeira gravação de um aparelho já atualizado: quem apenas abre o app e sincroniza não regrava (a rodada compara a mescla com o arquivo já normalizado, e os dois são do formato novo). Daí em diante, os aparelhos da versão anterior recusam o arquivo e param de sincronizar, sem gravar (`ErroDeFormato`, §5), até atualizar; o que eles editaram nesse meio tempo fica na cópia local e sobe depois da atualização.
 
 ### O dia de sobreaviso
 
@@ -87,32 +96,33 @@ O dia `D` vai de `D` na hora da passagem até `D + 1` na hora da passagem. Com p
 
 Um dia está **encerrado** quando a passagem seguinte já aconteceu (`fimDoDia`, `diaEncerrado` em `plantao.js`), e não quando o calendário vira. Dia encerrado é história e nunca muda: a proposta copia o da escala aceita, a efetivação não o grava, o pedido com um dia encerrado vence, e uma ausência nele não é conflito. Quem diz o que está encerrado é o relógio do aparelho que lê.
 
-### O modelo de semana
+### O construtor justo
 
-O modelo é uma semana: para cada dia da semana, uma pessoa (ou ninguém). Duas formas de repetir:
+"Montar a escala do mês" abre o construtor (`#/montar/AAAA-MM`; `#/modelo`, o endereço da tela que ele substituiu, continua como apelido): uma tela só, com o mês já sugerido. Ele grava uma proposta (§7), sem tocar em `dias`: a proposta só vira a escala aceita pelas regras do aceite. A conta mora em `dominio/justica.js`, pura (sem relógio nem sorteio), e o comentário do topo do arquivo é a descrição inteira, com as garantias e as medições. Aqui ficam só as decisões, para não repetir o que lá está.
 
-- **Repetir igual**: toda semana é a semana modelo.
-- **Girar a cada semana**: na semana seguinte, cada pessoa do modelo passa para a próxima da ordem (A vira B, B vira C, C vira A). Com seg A, ter B, qua C, qui A, sex B, sáb C, dom C, cada um pega o fim de semana a cada três semanas. Rodízio diário contínuo e rodízio semanal também saem daqui.
-
-A semana da `ancora` usa o modelo como está; a semana `k` depois dela gira `k` posições (antes dela, `-k`). A semana começa no `primeiroDia` (segunda, por padrão): com início no domingo, o sábado e o domingo de um fim de semana caem em semanas diferentes e, girando, ficam com pessoas diferentes. Quem não está na ordem (removido) não é escalado pelo modelo.
-
-O modelo não grava na escala aceita: "Montar a escala do mês" faz com ele a proposta de um mês inteiro (§7). Quem está ausente num dia cede o dia à próxima pessoa disponível da ordem, dando a volta; com todos ausentes, o dia fica sem ninguém, e a prévia diz quem fica no lugar de quem. A âncora gravada continua enquanto a semana e a repetição não mudam: janeiro continua o rodízio de dezembro. Mudando uma das duas, a âncora passa a ser o dia 1 do mês proposto, e o modelo é gravado com ela na mesma edição da proposta.
+- **O saldo.** Justiça é o total de dias, todo dia valendo igual. O saldo de uma pessoa é o que ela recebeu menos a parte justa, e a parte justa de cada dia se divide entre quem estava disponível nele: no revezamento e sem ausência. Férias não geram dívida, e cobrir um dia não gera crédito. O "antes" de um mês olha 12 meses para trás e só a escala aceita (`dias`): uma proposta pendente não conta. Os saldos são inteiros, em 1/L de dia, e nenhuma conta de vírgula flutuante decide um empate.
+- **Os blocos e a emenda.** O fim de semana é um bloco de sexta a domingo, com a mesma pessoa. Um feriado na quinta ou na segunda emenda no bloco, e feriados seguidos encadeiam, até 5 dias. O bloco sem ninguém disponível em todos os dias se divide, com aviso, e, entre os dias que a sugestão preenche, só fica sem ninguém o dia em que todos estão ausentes. O resto são dias avulsos, um para cada pessoa.
+- **Os feriados à parte.** Têm saldo próprio e pesam na sugestão antes do total, para se dividirem entre todos. O documento guarda só o que os usuários mudam (`feriados`, acima), e os embutidos vêm de `dominio/feriados.js`.
+- **Os começos e as garantias.** A sugestão é um guloso com melhoria local, rodado de quatro começos (ordens diferentes do guloso), e fica com o de menor custo. O custo é uma tupla comparada em ordem: a coesão do bloco, o saldo de feriados e o saldo total, este com uma penalidade para a mesma pessoa em dias seguidos e em blocos seguidos. A garantia exata do ótimo local: num dia avulso sem feriado, quem ficou com ele passa de quem podia pegá-lo em no máximo 3 dias de saldo, e num avulso com feriado, em no máximo 1 feriado. Por isso o painel só avisa quando a diferença entre o maior e o menor saldo passa de 3 dias.
+- **O que a sugestão respeita.** O dia encerrado fica como está na escala aceita, e quem está ausente ou fora do revezamento não recebe dia: o dia fixo que deixou de valer sai com aviso. No empate, fica com o dia quem teve o último dia (num bloco, o último bloco) há mais tempo; persistindo o empate, vale a `ordem` das pessoas e depois o id, em texto simples.
 
 ## 4. Mesclagem
 
-Cada aparelho guarda uma cópia inteira. Mesclar duas cópias é, registro a registro (cada pessoa, cada dia, os ajustes, o modelo, cada pedido, proposta, aceite e ausência), ficar com o maior numa ordem total; uma chave que só uma cópia tem fica como está. Em quase tudo a ordem é a do carimbo: vale o `t` maior, o empate em `t` desempata por `por`, e o empate nos dois, que só um defeito produz, desempata pelo conteúdo. `formato` e `leitura` saem como o maior dos dois. A operação é comutativa, associativa e idempotente: a ordem em que as cópias se encontram não muda o resultado.
+Cada aparelho guarda uma cópia inteira. Mesclar duas cópias é, registro a registro (cada pessoa, cada dia, os ajustes, cada pedido, proposta, aceite, ausência e feriado), ficar com o maior numa ordem total; uma chave que só uma cópia tem fica como está. Em quase tudo a ordem é a do carimbo: vale o `t` maior, o empate em `t` desempata por `por`, e o empate nos dois, que só um defeito produz, desempata pelo conteúdo. `formato` e `leitura` saem como o maior dos dois. A operação é comutativa, associativa e idempotente: a ordem em que as cópias se encontram não muda o resultado.
 
 **Nos pedidos, o estado vem antes do carimbo.** O estado só anda para a frente, e cada um tem um posto: pendente 0, recusado e cancelado 1, aceito 2. Vence o de posto maior; no mesmo posto, o carimbo. O caso que isso resolve: Bruno aceita uma troca, e os dias mudam no celular dele; antes de ver o aceite, Ana cancela o mesmo pedido no dela, com carimbo maior. Pelo carimbo valeria o cancelamento, e os dias trocados ficariam sem o pedido que os explica; pelo posto, vale o aceite. Aceitar e cancelar são decisões, e a segunda relê o arquivo e para (§5): o posto é a trava de quem só se encontra na mesclagem.
+
+**Nos feriados, vale o carimbo.** Ligar, desligar e religar um feriado são edições do mesmo registro, sem um estado que só anda para a frente, como o do pedido: vale o carimbo maior, e o desligado fica como lápide (`ativo: false`), para a mesclagem não trazer o feriado de volta de uma cópia velha. Duas pessoas que ligam e desligam o mesmo dia ao mesmo tempo ficam com a edição de carimbo maior.
 
 **O que é calculado na leitura fica fora da mesclagem.** Vencido e desatualizado, do pedido, e desatualizada, em conflito, quem aceitou, quem falta e pronta, da proposta, dependem do relógio ou de outras coleções. Uma regra assim deixaria de ser o máximo de cada chave, e a ordem das sincronias voltaria a mudar o resultado. Por isso são perguntas (`situacaoDoPedido`, `situacaoDaProposta`), nunca campos gravados. Pela mesma razão a mesclagem não aplica um pedido aceito aos dias nem efetiva uma proposta: isso é a decisão ou a efetivação, que carimbam o que muda e rodam depois de mesclar (§5).
 
 O carimbo é `max(agora, maior carimbo já visto + 1)` (`proximoCarimbo`): um relógio de celular atrasado não faz uma edição nova perder para uma velha. Numa decisão, o maior carimbo já visto é o do documento recém-lido do GitHub (`estado.carimboPara`), e a decisão vence tudo o que a leitura trouxe.
 
-Duas edições de registros diferentes nunca se perdem; de um mesmo registro (o cadastro de uma pessoa, a proposta do mês), vale a de carimbo maior. Os dias da escala aceita não chegam a esse ponto: eles só mudam por decisão, que relê o arquivo antes de gravar.
+Duas edições de registros diferentes nunca se perdem; de um mesmo registro (o cadastro de uma pessoa, a proposta do mês, um feriado), vale a de carimbo maior. Os dias da escala aceita não chegam a esse ponto: eles só mudam por decisão, que relê o arquivo antes de gravar.
 
 ## 5. Sincronia pelo GitHub
 
-O arquivo no repositório é um envelope `{formato: 1, iv, dados}`: AES-256-GCM com uma chave aleatória de 32 bytes e dado adicional `sobreavisado/escala/1`. Sem a chave, o GitHub e quem lê o repositório veem só bytes. O `formato` do envelope é outro que o do documento, e não mudou no formato 2.
+O arquivo no repositório é um envelope `{formato: 1, iv, dados}`: AES-256-GCM com uma chave aleatória de 32 bytes e dado adicional `sobreavisado/escala/1`. Sem a chave, o GitHub e quem lê o repositório veem só bytes. O `formato` do envelope é outro que o do documento, e não mudou nos formatos 2 e 3.
 
 Uma rodada (`dados/sincronia.js`):
 
@@ -127,7 +137,7 @@ Se o arquivo não decifra com a chave deste aparelho, não é um envelope ou é 
 
 **A decisão é um compare-and-swap.** `estado.decidir(transformar)` é como a tela muda a escala aceita ou decide o destino de um pedido ou de uma proposta: aceitar, recusar ou cancelar um pedido, aceitar ou descartar a proposta do mês, ficar com um dia vazio e tirar alguém do revezamento. Ela espera a rodada que estiver no ar e faz a sua, com a transformação dentro de `aposMesclar` e o carimbo tirado do documento recém-lido. O 409 de um `sha` velho é o compare-and-swap: a tentativa seguinte aplica a decisão sobre o que o outro aparelho gravou, e a transformação revalida tudo ali (o pedido que o outro cancelou não se aceita). Só depois do PUT aceito a decisão é guardada e as telas são avisadas. A transformação devolve `{documento, motivo}`; com motivo, nada é gravado, e o motivo volta à tela.
 
-**A trava.** `estado.editar` não muda `dias`: a transformação que devolve outros dias (comparados pelo conteúdo) lança `TypeError`, e nada é guardado. Uma edição sobe pela mesclagem, sem compare-and-swap, e um dia mudado por ela venceria, calado, o aceite ou o cancelamento que outro aparelho gravou ao mesmo tempo. Fora a entrada numa escala pelo convite, `dias` só muda numa rodada que termina num PUT aceito pelo `sha` (a decisão e a efetivação) ou numa decisão sem GitHub; os dias que chegam de outro aparelho chegam pela mesclagem, e lá também passaram pelo `sha`. Criar um pedido, marcar uma ausência, montar ou editar a proposta, cadastrar pessoas e mudar os ajustes são edições: funcionam sem rede e sobem na próxima rodada.
+**A trava.** `estado.editar` não muda `dias`: a transformação que devolve outros dias (comparados pelo conteúdo) lança `TypeError`, e nada é guardado. Uma edição sobe pela mesclagem, sem compare-and-swap, e um dia mudado por ela venceria, calado, o aceite ou o cancelamento que outro aparelho gravou ao mesmo tempo. Fora a entrada numa escala pelo convite, `dias` só muda numa rodada que termina num PUT aceito pelo `sha` (a decisão e a efetivação) ou numa decisão sem GitHub; os dias que chegam de outro aparelho chegam pela mesclagem, e lá também passaram pelo `sha`. Criar um pedido, marcar uma ausência, marcar um feriado, montar ou editar a proposta, cadastrar pessoas e mudar os ajustes são edições: funcionam sem rede e sobem na próxima rodada.
 
 **Sem rede.** Uma decisão sem rede, ou com o conflito esgotado nas três tentativas, não muda nada neste aparelho, e o motivo é `sem-rede` ou `conflito`. `sem-rede` não garante que o GitHub não tenha a decisão: se o PUT foi aceito e só a resposta se perdeu, ela já vale lá, e a próxima sincronia a traz. Por isso a tela diz "Não deu para confirmar sem conexão. Tente de novo com rede.", e não que nada mudou; decidir de novo responde o motivo do domínio ("Este pedido já foi aceito."). Depois de uma decisão recusada, a tela pede uma sincronia: a cópia local não se atualiza sozinha.
 
@@ -139,7 +149,7 @@ Se o arquivo não decifra com a chave deste aparelho, não é um envelope ou é 
 
 O app sincroniza ao abrir, ao voltar para a frente, quando a rede volta, 1,5 s depois de uma edição (juntando toques seguidos) e a cada 5 minutos aberto. Sem rede, as edições ficam marcadas como pendentes e vão na próxima rodada.
 
-**O tamanho.** Um ano de uso simulado, com três fotos, mede 170 kB no arquivo do repositório (medido em 2026-12-03; o método está no `CHANGELOG.md`, 0.2.0). A API de conteúdo do GitHub entrega pelo tipo de mídia padrão, o que o app usa, arquivos de até 1 MB (docs.github.com, consultado em 2026-12-03). As lápides não se podam, e o arquivo cresce com o uso.
+**O tamanho.** Um ano de uso simulado, com três fotos, mede 170 kB no arquivo do repositório (medido em 2026-12-03; o método está no `CHANGELOG.md`, 0.2.0). A API de conteúdo do GitHub entrega pelo tipo de mídia padrão, o que o app usa, arquivos de até 1 MB (docs.github.com, consultado em 2026-12-03). As lápides não se podam, e o arquivo cresce com o uso. O formato 3 acrescenta um registro por feriado que os usuários mudam: 20 deles somam 2,4 kB no arquivo cifrado (medido em 2026-12-04, `CHANGELOG.md`, 0.3.0).
 
 A mensagem de commit é sempre a mesma e não diz nada da escala: o que o git registra às claras é só quando o arquivo mudou.
 
@@ -157,13 +167,14 @@ O widget recebe o mesmo convite por um toque no PWA ("Configurar o widget"), que
 
 O link de um pedido ou de uma proposta (`<app>#/pedido/<id>`, `<app>#/proposta/<mes>`), que vai nas mensagens do WhatsApp, não leva nada do convite: quem o abre já precisa estar na escala. Num aparelho fora dela, a tela pede para abrir o convite antes.
 
-## 7. O aceite, os pedidos e as ausências
+## 7. O aceite, os pedidos, as ausências e os feriados
 
-As regras moram no domínio (`propostas.js`, `pedidos.js`, `ausencias.js`, `edicao.js`), que confere tudo de novo a cada gravação; a tela só oferece a ação a quem pode e mostra o motivo de quem não pode. Toda ação é de quem usa o aparelho (Ajustes); sem isso, a tela pergunta ali mesmo.
+As regras moram no domínio (`propostas.js`, `rascunho.js`, `pedidos.js`, `ausencias.js`, `feriados.js`, `edicao.js`), que confere tudo de novo a cada gravação; a tela só oferece a ação a quem pode e mostra o motivo de quem não pode. Toda ação é de quem usa o aparelho (Ajustes); sem isso, a tela pergunta ali mesmo.
 
 ### A proposta do mês
 
-- **Montar.** "Montar a escala do mês" faz pelo modelo a proposta de um mês inteiro e a grava, sem tocar em `dias`. Os dias encerrados vêm da escala aceita, e a `base` é a escala aceita do mês naquele momento. Quem grava conta como tendo aceitado. Substituir uma proposta que ainda espera aceite pede confirmação.
+- **Montar.** "Propor a escala de janeiro", no construtor (§3), grava a proposta de um mês inteiro, sem tocar em `dias`. Os dias encerrados vêm da escala aceita, e a `base` é a escala aceita do mês naquele momento. Quem grava conta como tendo aceitado. Substituir uma proposta que ainda espera aceite pede confirmação.
+- **O rascunho.** O construtor começa pela proposta pendente do mês, pela escala aceita dele ou pela sugestão, sem dia fixo. Tocar num dia escolhe quem fica com ele e o deixa fixo (o alfinete); "Sugerir de novo" refaz só os dias soltos, em volta dos fixos. O rascunho de cada mês vive só na memória da página, e só o Propor que grava e o Cancelar o descartam. Uma faixa avisa quando a proposta do mês anterior ainda espera aceite, porque a sugestão não a conta. O Propor confere o rascunho contra o documento de agora e recusa, sem gravar, o dia em que alguém ficou ausente ou saiu do revezamento depois que o mês foi montado, e o dia não encerrado cuja escala aceita mudou desde que o rascunho a viu (uma troca aceita em outro aparelho): gravar o rascunho com a base de agora desfaria a troca sem ninguém ver, o mesmo risco que fez da edição do mês inteiro uma operação à parte (abaixo). A frase da recusa manda tocar em Sugerir de novo, que refaz os dias soltos e renova o que o rascunho viu.
 - **Quem aceita.** Os envolvidos: quem está no revezamento e tem algum dia no mês, na escala aceita ou na proposta pendente.
 - **O aceite é por pessoa.** "Pedir aceite a Bruno" abre o WhatsApp com a mensagem e o link da proposta; Bruno aceita no app dele, e o aceite guarda os dias dele na versão aceita. Aceitar leva os dias que a tela mostrou: se a proposta mudou desde então, nada é gravado, e a tela diz "A proposta mudou desde que você abriu. Confira os seus dias de novo."
 - **Até quando o aceite vale.** Enquanto valem as duas coisas:
@@ -171,9 +182,10 @@ As regras moram no domínio (`propostas.js`, `pedidos.js`, `ausencias.js`, `edic
   - nenhum dia dela mudou na escala aceita depois do aceite: nenhum dia do mês que é dela, ou que está nos dias que ela aceitou, tem carimbo maior ou igual ao do aceite. Sem isso, o aceite dado antes de uma troca voltaria a valer para a versão que a desfaz, e a troca seria desfeita sem quem trocou ver. O empate também pede aceite (veja as escolhas conservadoras).
 
   Nada é apagado: o aceite velho continua gravado e só deixa de contar.
-- **Editar é por dia; substituir o mês é do modelo e do Refazer.** Tocar num dia da proposta muda só aquele dia, sobre a versão pendente mais nova (`editarDiaDaProposta`), e funciona sem rede. Substituir o mês inteiro (`salvarProposta`) fica para o modelo e para o Refazer, que calculam o mês no documento que vão gravar. São dois porque a tela que mandasse o mês inteiro para mudar um dia podia estar velha e, gravada com a base de agora, desfaria calada uma troca aceita depois.
-- **Desatualizada.** Quando a escala aceita do mês muda depois da proposta (uma troca aceita, um dia vazio que alguém pegou), a base deixa de bater: a proposta não é efetivada, não se edita, e "Refazer a proposta" faz a fusão de três vias. O dia mudado só na escala leva a mudança; o mudado só na proposta fica; o mudado nas duas, para pessoas diferentes, fica com a escala e aparece como choque. Depois, quem não pode ficar com o dia sai dele: o de quem está ausente passa à próxima pessoa disponível da ordem, e o de quem saiu do revezamento fica sem ninguém.
-- **Em conflito.** Um dia não encerrado com alguém ausente ou fora do revezamento. A folha do dia da proposta mostra essa pessoa desabilitada, com o motivo.
+- **Editar é por dia; substituir o mês é do Propor e do Refazer.** Tocar num dia da proposta muda só aquele dia, sobre a versão pendente mais nova (`editarDiaDaProposta`), e funciona sem rede. Substituir o mês inteiro (`salvarProposta`) fica para o Propor do construtor e para o Refazer: o primeiro confere o rascunho no documento que vai gravar, e o segundo calcula o mês nele. São dois porque a tela que mandasse o mês inteiro para mudar um dia podia estar velha e, gravada com a base de agora, desfaria calada uma troca aceita depois.
+- **Desatualizada.** Quando a escala aceita do mês muda depois da proposta (uma troca aceita, um dia vazio que alguém pegou), a base deixa de bater: a proposta não é efetivada, não se edita, e "Refazer a proposta" faz a fusão de três vias. O dia mudado só na escala leva a mudança; o mudado só na proposta fica; o mudado nas duas, para pessoas diferentes, fica com a escala e aparece como choque. Depois da fusão, o dia de quem não pode ficar com ele (ausente, ou fora do revezamento) vai para a sugestão do construtor (`sugerirEscala`, §3), com os outros dias não encerrados fixos: ele fica com quem está mais atrás no saldo. O dia que a saída do revezamento esvaziou na escala aceita conta como não mudado e também vai para a sugestão (ou fica com a pessoa a quem a proposta já o tinha dado).
+- **Em conflito.** Um dia não encerrado com alguém ausente ou fora do revezamento. A folha do dia da proposta, a mesma do construtor, mostra essa pessoa desabilitada, com o motivo.
+- **O painel.** A tela da proposta mostra o painel "Como fica o saldo" do construtor, só para ler, com os dias da proposta; a faixa só aparece quando a diferença passa de 3 dias e não manda soltar dias nem sugerir de novo, que ali não existem.
 - **A efetivação.** A proposta pronta (pendente, em dia, sem conflito e sem ninguém faltando) vira a escala aceita na próxima rodada de sincronia, ou na mesma decisão que a deixou pronta. São gravados só os dias **não encerrados** que mudam, com o carimbo da proposta efetiva. Efetivar duas vezes é efetivar uma. Os aceites são registros separados, e duas cópias com um aceite cada só ficam prontas depois de mescladas: por isso a efetivação roda depois da mesclagem.
 - **Descartar** grava a proposta como descartada (a lápide), por decisão; a escala aceita fica como está.
 
@@ -199,7 +211,14 @@ Duas decisões que não pedem aceite de ninguém (decisão do dono do projeto, 2
 - Férias ou indisponível, sem motivo escrito. Só a própria pessoa marca, muda e cancela as suas, sem aceite dos colegas; a de outra pessoa abre só para leitura.
 - A ausência não muda a escala, ela se soma a ela: um ponto no dia do calendário, os nomes na folha do dia. Quem está escalado durante a própria ausência vê "Você tem 2 dias de sobreaviso durante as suas ausências." e o atalho "Pedir para passar esses dias", que abre Passar dias já com eles.
 - Duas pessoas ausentes nos mesmos dias geram aviso, não bloqueio.
-- O modelo pula quem está ausente (§3); a proposta com alguém ausente num dia não encerrado está em conflito e não é efetivada; e ninguém recebe por pedido um dia em que está ausente.
+- A sugestão do construtor não dá dia a quem está ausente, e a ausência não conta contra ninguém no saldo (§3); a proposta com alguém ausente num dia não encerrado está em conflito e não é efetivada; e ninguém recebe por pedido um dia em que está ausente.
+
+### Os feriados
+
+- **São edição, e não decisão.** Qualquer pessoa da escala liga, desliga e marca feriados, sem aceite: o feriado muda a sugestão que o app faz, e não a escala aceita. O que se muda em Ajustes vale para todos.
+- **Desligar o embutido** o deixa na lista, com o selo "Desligado", e a sugestão deixa de contá-lo. **Remover o marcado** o tira da lista.
+- **A lista mostra um ano por vez**, o de agora ou o seguinte, e a folha de "Marcar feriado" só aceita dias desses dois anos: um feriado de outro ano ficaria fora da lista, sem como ser desligado ou removido.
+- **No calendário** (Mês, o construtor e a proposta), o número do feriado ativo é sublinhado, e o nome vai no rótulo do dia e na folha dele.
 
 ### As escolhas conservadoras
 
@@ -214,7 +233,7 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 - Tamanho pequeno: a foto de quem está de sobreaviso, o nome, "até sex 08:00" e o próximo.
 - Tamanho largo: o mesmo e a semana, com a foto de cada dia e o dia de hoje marcado.
-- Lê só a escala aceita (`dias`): uma proposta, um pedido ou uma ausência não aparecem nele. O app do widget não mudou desde o 0.1.1, que lê o formato 2 porque ele exige só a leitura 1 (§3); o 0.1.0 recusa o formato 2, mostra "Atualize o app do widget." e fica na escala de antes.
+- Lê só a escala aceita (`dias`): uma proposta, um pedido, uma ausência ou um feriado não aparecem nele. O app do widget não mudou desde o 0.1.1, que lê os formatos 2 e 3 porque eles exigem só a leitura 1 (§3); o 0.1.0 recusa os dois, mostra "Atualize o app do widget." e fica na escala de antes.
 - Só existe no Android. No iPhone, o app é o PWA no Safari, sem widget.
 - Atualiza o desenho na hora da passagem e à meia-noite (alarme inexato, que o Android aceita sem permissão especial) e baixa a escala de tempos em tempos e no toque em "Atualizar".
 - Segue o tema claro ou escuro do sistema, com as cores dos tokens do Ângulo.
@@ -231,21 +250,26 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 ## 10. Como se prova
 
-Contagens medidas em 2026-12-03, no commit `32fed5c`:
+Contagens medidas em 2026-12-04, no commit `079e0c9` (o código da 0.3.0; a versão e os documentos vêm por cima). `npm run portoes` roda 546 testes em 20 arquivos, todos passando, e o portão do Ângulo, sem achado.
 
 | O quê | Como |
 | --- | --- |
-| Domínio: datas, dia de sobreaviso, modelo, edição, mesclagem, pedidos, propostas, ausências, mensagens, convite, número do WhatsApp | testes de unidade (`node --test`), escritos antes do código: 443 testes em 18 arquivos, todos passando; os de mesclagem conferem as três propriedades com casos sorteados |
+| Domínio: datas, dia de sobreaviso, edição, mesclagem, pedidos, propostas, ausências, mensagens, convite, número do WhatsApp | testes de unidade (`node --test`), escritos antes do código; os de mesclagem conferem as três propriedades com casos sorteados, feriados incluídos |
+| O construtor justo | `tests/justica.test.mjs` (39 testes): 300 casos sorteados, com semente fixa, em que valem as invariantes (nenhum ausente nem fora do revezamento em dia aberto; fixos e dias encerrados intactos; o bloco com uma pessoa só quando dá; a mesma entrada dá a mesma sugestão, sem relógio nem sorteio; nenhum movimento da melhoria local baixa o custo); as garantias de justiça (a exata do ótimo local, a ausência neutra, a volta das férias, os 16 feriados de 2027 simulados mês a mês); e as histórias (as férias da Ana, o Carnaval, Corpus Christi, o 1/5 no sábado, o bloco sem ninguém disponível, todos ausentes, dez dias fixos, o fixo no sábado), com o Refazer da proposta em `tests/propostas.test.mjs`. Cada teste traz, no comentário, o controle negativo: a mutação do código que o faz falhar |
+| Feriados | `tests/feriados.test.mjs` (22 testes): a Páscoa de 1583 a 2299 contra a conta de Gauss e as datas conhecidas, a lista de 2027 inteira, desligar, religar, acrescentar e remover, e que nada ali lê o relógio nem sorteia |
+| O rascunho do construtor | `tests/rascunho.test.mjs` (30 testes): por onde o rascunho começa, escolher e soltar, Sugerir de novo, a recusa do Propor (a ausência, a saída do revezamento e a escala aceita que mudou) e as frases da tela |
 | Cifra | ida e volta, chave errada, envelope adulterado e dado adicional trocado falham |
-| Cliente do GitHub, rodada e decisões | um GitHub falso em memória, com `sha`, 409 e falhas provocadas: dois aparelhos que editam ao mesmo tempo convergem; um aceite gravado entre a leitura e o PUT efetiva a proposta; decidir sem rede não muda nada; dois aparelhos que aceitam juntos terminam iguais, com uma efetivação só; a trava recusa a edição que muda `dias`; o GitHub mudo estoura o limite de tempo |
+| Cliente do GitHub, rodada e decisões | um GitHub falso em memória, com `sha`, 409 e falhas provocadas: dois aparelhos que editam ao mesmo tempo convergem; um aceite gravado entre a leitura e o PUT efetiva a proposta; decidir sem rede não muda nada; dois aparelhos que aceitam juntos terminam iguais, com uma efetivação só; a trava recusa a edição que muda `dias`; o GitHub mudo estoura o limite de tempo; o arquivo gravado é do formato 3 e exige só a leitura 1 |
+| A troca de formato | o formato 2 vira o 3 na normalização, sem conversão (`tests/escala.test.mjs`), e o formato mais novo para a sincronia sem gravar (`tests/sincronia.test.mjs`). Que a 0.3.0 só lendo não regrava o arquivo, e que a 0.2.0 para diante do formato 3 e sobe depois o que editou parada, foi conferido uma vez, em 2026-12-04, com o código das duas versões (`CHANGELOG.md`, 0.3.0): nenhum teste do repositório prende isso |
 | Padrão Ângulo | `tools/check_angulo.mjs`, com teste por mutação |
-| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos: 36 passos, da escala vazia à proposta aceita, aos pedidos, às ausências e às decisões sem rede; capturas nos dois temas. O relógio é fixo: `E2E_AGORA` vale no Playwright (`clock`) e nas contas do Node, e os dias são escolhidos por data. Conferido em 2026-12-03 com cinco relógios (o padrão, dia 1 às 05:00, dia 15, último dia do mês às 23:30 e 29 de fevereiro) |
-| Widget | vetores do JavaScript conferidos no JVM (2.289 verificações, 0 falhas); compilação do APK; a tela no celular de verdade, que ainda falta |
+| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos (um terceiro, num passo): 56 passos, da escala vazia ao construtor, à proposta aceita, aos pedidos, às ausências, aos feriados e às decisões sem rede; capturas nos dois temas. O relógio é fixo: `E2E_AGORA` vale no Playwright (`clock`) e nas contas do Node, e os dias são escolhidos por data. Conferido em 2026-12-04 com cinco relógios (o padrão, dia 1 às 05:00, dia 15, último dia do mês às 23:30 e 29 de fevereiro). No WebKit do Playwright, 55 dos 56 passos (AGENTS.md, §6) |
+| Widget | vetores do JavaScript conferidos no JVM (2.289 verificações, 0 falhas); o app do widget não mudou na 0.3.0, e o APK publicado é o do 0.1.1; a tela no celular de verdade, que ainda falta |
 
 ## 11. Etapas
 
-1. Domínio com testes; PWA local (pessoas, mês, semana, agora, modelo, WhatsApp). Feito.
+1. Domínio com testes; PWA local (pessoas, mês, semana, agora, WhatsApp). Feito.
 2. Sincronia pelo GitHub e convite. Feito.
 3. App Android do widget. Feito; o 0.1.1, que lê o formato 2, foi publicado em 2026-12-03.
 4. Publicação: repositório do app com Pages e repositório de dados. Feito em 2026-12-03.
-5. A escala por aceite (0.2.0): formato 2 no domínio, rodada com efetivação e decisões por compare-and-swap, telas de propostas, pedidos e ausências. Feito no código em 2026-12-03. Publica-se depois que cada celular com o widget tiver o app do widget 0.1.1 ou mais novo, e com o OK do dono.
+5. A escala por aceite (0.2.0): formato 2 no domínio, rodada com efetivação e decisões por compare-and-swap, telas de propostas, pedidos e ausências. Feito e publicado.
+6. O construtor justo (0.3.0): formato 3 com a coleção `feriados`, os feriados por regra, o saldo e a sugestão da escala (`justica.js`), o construtor na tela e a proposta no mesmo calendário. Feito no código em 2026-12-04. Publica-se com o OK do dono, depois de avisar os colegas de que a 0.2.0 para de sincronizar até atualizar (`CHANGELOG.md`, 0.3.0).

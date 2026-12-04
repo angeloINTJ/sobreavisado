@@ -10,11 +10,14 @@ import java.util.regex.Pattern;
  * Escala.java: o documento da escala, do jeito que o widget o lê.
  *
  * O formato é o de docs/PLANO.md §3 e de app/js/dominio/escala.js (a
- * referência): { formato, pessoas, dias, ajustes, modelo }. O widget só LÊ, e
- * só precisa de três coisas dele: os dias (quem está em cada um), as pessoas
- * (nome, telefone, foto) e os ajustes (hora da passagem, primeiro dia da
- * semana). Não há normalização completa como a do PWA: as leituras abaixo
- * tratam o que estiver fora do formato como ausente, e nunca lançam exceção.
+ * referência), e vale para os formatos 1 a 3. Do documento o widget lê só
+ * `formato`, `leitura`, `pessoas`, `dias` e `ajustes`; as outras coleções
+ * (pedidos, propostas, aceites, ausências e feriados, e o `modelo` dos
+ * formatos 1 e 2) ele ignora. O widget só LÊ, e só precisa de três coisas
+ * dele: os dias (quem está em cada um), as pessoas (nome, telefone, foto) e
+ * os ajustes (hora da passagem, primeiro dia da semana). Não há normalização
+ * completa como a do PWA: as leituras abaixo tratam o que estiver fora do
+ * formato como ausente, e nunca lançam exceção.
  *
  * SÓ SE RECUSA O QUE EXIGE UMA LEITURA MAIS NOVA
  * ----------------------------------------------

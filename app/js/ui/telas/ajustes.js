@@ -43,7 +43,7 @@ const FALHA_AO_GUARDAR = 'Não foi possível guardar os ajustes neste aparelho. 
 const ID_DE_SALVAR_A_ESCALA = 'ajustes-salvar-escala';
 
 /** A versão mostrada em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.2.0';
+export const VERSAO = '0.3.0';
 
 /** O nome do APK do widget publicado junto com o app (app/widget/). */
 const APK_DO_WIDGET = 'widget/sobreavisado-widget.apk';

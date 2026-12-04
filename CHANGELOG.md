@@ -1,5 +1,48 @@
 # Mudanças
 
+## 0.3.0 — 2026-12-04
+
+A escala do mês passa a ser montada por um construtor que sugere os dias pelo saldo de cada um, e o documento passa ao formato 3. **Antes de esta versão ser publicada, os colegas precisam saber que o PWA 0.2.0 recusa o formato 3 e, ao encontrá-lo, para de sincronizar, sem gravar, até atualizar.**
+
+A parada começa na primeira gravação, e não na publicação. Um aparelho na 0.3.0 que só abre o app e sincroniza não regrava o documento: o arquivo continua no formato 2 até a primeira edição, decisão ou efetivação de proposta feita por um aparelho na 0.3.0 (conferido em 2026-12-04, com o código das duas versões). A partir dela, cada aparelho na 0.2.0 deixa de sincronizar e mostra "A escala foi gravada por uma versão mais nova do app. Atualize o app para ver e editar a escala." **Atualizar todos os aparelhos antes da primeira edição evita a parada.** Atualizar é tocar, em Ajustes, em "Procurar atualização" e em "Atualizar agora": a escala não é tocada, e o que se editou na 0.2.0 enquanto o aparelho estava parado sobe na primeira sincronia depois de atualizar. O app do widget não muda: o 0.1.1 continua lendo a escala (leitura 1), e o 0.1.0 não lê o formato 2 nem o 3.
+
+O que muda para quem usa:
+
+- **O construtor da escala.** "Montar a escala do mês" abre uma tela só, com o mês já sugerido. Tocar num dia troca a pessoa e fixa o dia, com o alfinete; "Sugerir de novo" refaz só os dias soltos, e "Soltar os dias fixos" solta todos. O painel "Como fica o saldo" mostra, por pessoa, os dias e os feriados do mês e o saldo antes e depois, com uma faixa quando a diferença entre o maior e o menor passa de 3 dias. "Propor a escala de janeiro" grava a proposta e segue o aceite de antes. O rascunho de cada mês fica na memória da página até Propor ou Cancelar.
+- **A justiça.** O saldo de cada um, nos últimos 12 meses, é o que recebeu menos a parte justa, e a parte justa de cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não geram dívida, e cobrir um dia não gera crédito. Sexta a domingo fica com a mesma pessoa, e um feriado na quinta ou na segunda emenda no bloco, até 5 dias. Os feriados têm saldo à parte. A sugestão evita dias seguidos e fins de semana seguidos com a mesma pessoa e roda quatro começos, ficando com o de menor custo. As garantias e as medições estão no topo de `app/js/dominio/justica.js`.
+- **Feriados.** Os nacionais, o do Rio Grande do Sul (20/9) e os de Montenegro (5/5, São João em 24/6, Carnaval na segunda e na terça, Corpus Christi) valem por regra, para qualquer ano. Em Ajustes, a lista do ano permite desligar, ligar e marcar outros feriados, e qualquer pessoa da escala faz isso, sem aceite. No calendário, o número do feriado vem sublinhado.
+- **A proposta usa o mesmo calendário.** O calendário, a folha do dia e o painel do saldo (este só para ler) são os do construtor. "Refazer a proposta" dá os dias de quem não pode ficar com eles (ausente, ou fora do revezamento) a quem está mais atrás no saldo, e não à próxima da ordem. "Montar a escala de novo" abre o construtor com os dias da proposta.
+- **O modelo de semana saiu.** Montar o mês é só pelo construtor. `#/modelo` continua abrindo o construtor, para o link guardado e o histórico do navegador.
+- **O formato 3.** O documento ganha a coleção `feriados` (um registro por dia, mesclado pelo carimbo), perde o `modelo` e continua gravando `leitura: 1` (docs/PLANO.md §3).
+- **Menores.** Em Ajustes, a hora digitada e ainda não salva sobrevive a outra edição, como ligar um feriado, e "Salvar ajustes da escala" diz quando o aparelho não conseguiu guardar. Pessoas e Ajustes dizem o que a ordem da lista e o começo da semana fazem agora.
+
+O que as revisões acharam e foi corrigido antes de publicar:
+
+- **O Propor que desfazia uma troca.** O rascunho é montado antes, e uma troca aceita em outro aparelho depois dele muda a escala aceita: gravar o rascunho com a base de agora desfaria a troca sem ninguém ver, o mesmo defeito que a revisão da 0.2.0 achou na proposta. O rascunho passou a guardar a escala aceita que viu, e o Propor recusa, sem gravar, o dia não encerrado que mudou nela: "A escala de sex, 8 de jan mudou depois que você montou o mês: agora é de Bruno. Toque em Sugerir de novo para refazer esse dia." Sugerir de novo renova essa base. Quem refaz o mês pela proposta ("Montar a escala de novo") começa pelos dias dela, e um rascunho velho na memória oferece "Começar pela proposta".
+- **O dia que a saída do revezamento esvaziava.** Tirar alguém do revezamento esvazia os dias dele que ainda não acabaram, e a fusão do Refazer tratava esse dia como uma escolha de deixá-lo sem ninguém. Agora ele conta como não mudado e vai para a sugestão (ou fica com quem a proposta já tinha dado a ele).
+- **O saldo que não fechava de um mês para o outro.** No mês que se monta, quem saiu do revezamento não dividia a parte do dia, e o "depois" de um mês diferia do "antes" do seguinte. Agora ele divide até o último dia dele, como na janela, e um teste prende a igualdade.
+- **A sugestão que dependia da ordem do guloso.** A melhoria local para no primeiro ótimo local, e a ordem do guloso decidia em qual. A sugestão passou a rodar quatro começos e a ficar com o de menor custo (a medição está no topo de `justica.js`). Também: os dias de dentro do mesmo bloco não contam como seguidos, os avisos de um mesmo dia têm ordem fixa, e um mês sem ninguém no revezamento não gera aviso de "todos ausentes".
+- **O e2e que passava sem a correção.** A falha de gravação que o e2e provocava chegava por um `throw` na mesma tarefa do clique, e o botão voltava ao ar com o foco ainda nele: o e2e passava sem o `focus()` que devolve o foco depois da falha. Ela passou a chegar como a de verdade, pelo `onerror` depois de dois quadros, e sem o `focus()` o e2e agora falha.
+- **A hora digitada que sumia.** Ligar ou desligar um feriado, ou trocar quem usa o aparelho, redesenha Ajustes. A hora e o começo da semana digitados e ainda não salvos ficam agora num rascunho da tela e sobrevivem a isso, até salvar ou mudar de rota.
+- **A volta do ano e o foco, em Feriados.** A folha de "Marcar feriado" devolve o foco a "Salvar feriado" depois de uma falha, e a lista continua no ano de antes quando falha a gravação de um dia do ano seguinte.
+- **O rascunho que se perdia ao sair da tela.** Ir a Pessoas ou a Ausências e voltar mostra os fixos e as pessoas como estavam: cada mês guarda o seu rascunho, e só o Propor que grava e o Cancelar o descartam. A faixa só diz que a proposta "está aqui" quando a pendente é aquela de onde o rascunho começou, e deixa de dizer depois de Sugerir de novo ou de soltar um dia: a versão nova de outro aparelho não troca o rascunho calada.
+- **O alfinete sobre a foto.** O alfinete do dia fixo ficava sobre a foto; foi para o lado do número, no alto da célula, a 16 px (desvio registrado em AGENTS.md).
+- **O feriado acrescentado sem nome.** Um documento de fora pode trazer um feriado acrescentado com o nome vazio; ele seria listado e contado sem nome para mostrar, e agora não conta. Também: a frase do feriado desligado ("já tem o feriado Natal, que está desligado") concorda com qualquer nome.
+
+O que foi medido em 2026-12-04, no código de `079e0c9` com a versão 0.3.0 por cima, neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 546 testes em 20 arquivos, todos passando; o Ângulo sem achado | `npm run portoes` |
+| Teste de ponta a ponta | 56 passos em cada um dos cinco relógios (o padrão, 2027-01-01T05:00, 2026-12-15T12:00, 2026-12-31T23:30 e 2028-02-29T12:00), cerca de 65 s cada, rodados juntos | `npm run e2e`, com `E2E_AGORA` nos quatro últimos |
+| O mesmo e2e no WebKit | 55 dos 56 passos; o último, que confere o console, falha pelo ruído do WebKit (AGENTS.md, §6) | um calço no `NODE_PATH`, fora do repositório, que entrega o WebKit do Playwright quando o e2e pede `chromium` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.289 verificações, 0 falhas | `npm run android:teste` |
+| Uma sugestão, no Node | cerca de 2 ms, a mediana de 20 rodadas (1,95, 2,01 e 1,95 ms em três execuções); a primeira chamada de um processo novo, sem aquecer, leva cerca de 10 ms (10,08 a 10,15 ms em três processos) | script de medição fora do repositório, com `performance.now` |
+| O tamanho de 20 feriados | 1.779 bytes de JSON e 2.372 bytes no arquivo cifrado, 1,4% dos 169.732 bytes medidos na 0.2.0 | `gravarFeriado`, `cifrar` e `novoId` do app |
+
+A sugestão medida é a de janeiro de 2027 (31 dias, sem avisos) para três pessoas com 12 meses de história aceita (2026 inteiro, 365 dias, cada mês aceito como a própria sugestão o fez). O tempo no celular não foi medido.
+
 ## 0.2.0 — 2026-12-03
 
 A escala passa a mudar por aceite. **Antes de esta versão ser publicada, cada celular com o widget precisa ter o app do widget 0.1.1 ou mais novo**: ela grava a escala no formato 2, e o app do widget 0.1.0 mostra "Atualize o app do widget." e fica na escala de antes.
