@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<!-- A política do app (../index.html) sem a API do GitHub: esta página não fala
+     com ninguém além da própria origem. Sem script nem estilo inline. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<meta name="referrer" content="no-referrer" />
+<meta name="robots" content="noindex" />
+<!-- No iPhone, a página posta na tela de início abre sem a barra do Safari: é o
+     modo "app da tela de início" da prova. Ela não tem manifesto, para não
+     virar um segundo app instalável no Android. -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Prova da passkey" />
+<title>Prova da passkey · Sobreavisado</title>
+<script src="../tema.js"></script>
+<link rel="stylesheet" href="../assets/angulo.css" />
+<link rel="stylesheet" href="../css/app.css" />
+<script type="module" src="prova.js"></script>
+</head>
+<body>
+<div class="casca">
+  <header class="topo"><div class="topo-moldura"><span class="marca">Sobreavisado</span></div></header>
+  <main id="conteudo" class="conteudo">
+    <header class="cabeca">
+      <h1>Prova da passkey</h1>
+      <p class="cabeca-apoio">Esta página confere se o celular consegue confirmar cada gravação com a digital, antes de o app passar a pedir isso. Ela não mexe na escala nem no app, e os resultados ficam só neste celular até você tocar em Copiar o resultado.</p>
+    </header>
+    <div id="prova" class="pilha">
+      <p class="corpo-texto">Abrindo a prova…</p>
+      <noscript><p class="faixa faixa-perigo">A prova precisa de JavaScript. Ative o JavaScript e recarregue a página.</p></noscript>
+    </div>
+  </main>
+</div>
+</body>
+</html>

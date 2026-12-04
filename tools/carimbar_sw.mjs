@@ -12,6 +12,9 @@
  * usuário preso na antiga. Aqui a lista é a pasta app/, e a versão é o sha256
  * do conteúdo dela.
  *
+ * As pastas que não são o app (PASTAS_FORA_DO_APP) também vão no carimbo,
+ * como FORA_DO_APP: o service worker não as guarda nem as responde.
+ *
  * USO
  * ---
  *   node tools/carimbar_sw.mjs            # carimba app/sw.js
@@ -37,7 +40,15 @@ const FIM = '/* carimbo:fim */';
  * grande demais para ir em toda atualização do app).
  */
 const FORA_DO_CACHE = new Set(['sw.js', 'assets/fonts/OFL-BricolageGrotesque.txt']);
-const PASTAS_FORA_DO_CACHE = ['widget/'];
+
+/**
+ * As pastas de app/ que não são o app: páginas à parte, publicadas junto, que
+ * o service worker nem guarda nem responde. A navegação até elas vai à rede;
+ * sem isso, ele devolveria o index.html do app, como faz com toda navegação
+ * no escopo dele. prova/ é a página de prova da passkey.
+ */
+export const PASTAS_FORA_DO_APP = ['prova/'];
+const PASTAS_FORA_DO_CACHE = ['widget/', ...PASTAS_FORA_DO_APP];
 
 /**
  * Lista os arquivos do app que o service worker guarda, em ordem estável.
@@ -62,8 +73,9 @@ export function calcularCarimbo() {
     resumo.update(caminho).update('\0').update(readFileSync(join(APP, caminho))).update('\0');
   }
   // O próprio sw.js entra na versão (sem o carimbo, que depende dela): mudar
-  // a lógica do service worker também é uma versão nova.
-  resumo.update(semCarimbo(readFileSync(SW, 'utf8')));
+  // a lógica do service worker também é uma versão nova, e mudar as pastas
+  // que ele não responde também.
+  resumo.update(semCarimbo(readFileSync(SW, 'utf8'))).update('\0').update(JSON.stringify(PASTAS_FORA_DO_APP));
 
   // "./" é a URL de partida do manifesto; guardá-la faz o app abrir pelo ícone.
   const lista = ['./', ...arquivos].map((caminho) => `  ${JSON.stringify(caminho)},`).join('\n');
@@ -71,6 +83,7 @@ export function calcularCarimbo() {
     INICIO,
     `const VERSAO = ${JSON.stringify(resumo.digest('hex').slice(0, 16))};`,
     `const ARQUIVOS = [\n${lista}\n];`,
+    `const FORA_DO_APP = ${JSON.stringify(PASTAS_FORA_DO_APP)};`,
     FIM,
   ].join('\n');
 }

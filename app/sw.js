@@ -10,15 +10,18 @@
  * um módulo velho. A versão nova é baixada em segundo plano e assume na
  * próxima abertura do app, ou antes, pelo botão "Atualizar agora".
  *
- * VERSAO e ARQUIVOS são CARIMBADOS por tools/carimbar_sw.mjs, que lê a pasta
- * app/: não edite o bloco entre as marcas.
+ * VERSAO, ARQUIVOS e FORA_DO_APP são CARIMBADOS por tools/carimbar_sw.mjs,
+ * que lê a pasta app/: não edite o bloco entre as marcas.
  *
  * A escala não passa por aqui: ela fica no IndexedDB e sincroniza com a API
  * do GitHub, que é de outra origem e não é interceptada. O APK do widget
- * (widget/) fica fora do cache: é baixado uma vez, por quem quer. */
+ * (widget/) fica fora do cache: é baixado uma vez, por quem quer. As pastas
+ * de FORA_DO_APP (a página de prova da passkey, prova/) não são o app: o
+ * service worker não as guarda nem as responde, e o que se pede a elas,
+ * inclusive a navegação, vai à rede. */
 
 /* carimbo:inicio */
-const VERSAO = "648756b42d6c9a77";
+const VERSAO = "b7384f45d6f0e851";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",
@@ -78,9 +81,20 @@ const ARQUIVOS = [
   "manifest.webmanifest",
   "tema.js",
 ];
+const FORA_DO_APP = ["prova/"];
 /* carimbo:fim */
 
 const CACHE = `sobreavisado-${VERSAO}`;
+
+/** O caminho da pasta do app, de onde partem as pastas de FORA_DO_APP. */
+const RAIZ_DO_APP = new URL("./", self.location).pathname;
+
+/** Diz se um caminho é de uma pasta de FORA_DO_APP, com ou sem a barra do fim. */
+function foraDoApp(caminho) {
+  if (!caminho.startsWith(RAIZ_DO_APP)) return false;
+  const relativo = caminho.slice(RAIZ_DO_APP.length);
+  return FORA_DO_APP.some((pasta) => relativo === pasta.slice(0, -1) || relativo.startsWith(pasta));
+}
 
 self.addEventListener("install", (evento) => {
   // cache: "no-cache" faz o navegador revalidar com o servidor em vez de
@@ -107,7 +121,10 @@ self.addEventListener("message", (evento) => {
 
 self.addEventListener("fetch", (evento) => {
   const pedido = evento.request;
-  if (pedido.method !== "GET" || new URL(pedido.url).origin !== self.location.origin) return;
+  const url = new URL(pedido.url);
+  if (pedido.method !== "GET" || url.origin !== self.location.origin) return;
+  // O que não é o app vai à rede: nem o cache, nem o index.html do app.
+  if (foraDoApp(url.pathname)) return;
 
   evento.respondWith(caches.open(CACHE).then(async (cache) => {
     // Uma navegação (abrir o app, recarregar) é sempre o index.html.

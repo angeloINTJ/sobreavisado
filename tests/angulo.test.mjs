@@ -5,11 +5,11 @@
  * (ANGULO.md §13).
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { conferirCoresDeToken, conferirCss, conferirEmoji, conferirJs } from '../tools/check_angulo.mjs';
-import { carimboEmDia, listarArquivos } from '../tools/carimbar_sw.mjs';
+import { carimboEmDia, listarArquivos, PASTAS_FORA_DO_APP } from '../tools/carimbar_sw.mjs';
 
 const LIMPO = `
 /* um comentário com #fff e 5px não conta */
@@ -98,4 +98,15 @@ test('service worker: o carimbo corresponde à pasta do app e cobre o que a pág
   for (const [, caminho] of index.matchAll(/(?:src|href)="([^"#:]+)"/g)) {
     assert.ok(arquivos.has(caminho), `${caminho} fora do cache do service worker`);
   }
+});
+
+test('service worker: a página de prova (prova/) fica fora do app: fora do cache, e declarada ao sw.js para ele não responder', () => {
+  // Mutação: tirar 'prova/' de PASTAS_FORA_DO_APP em tools/carimbar_sw.mjs.
+  assert.ok(readdirSync(new URL('../app/prova/', import.meta.url)).length > 0, 'a pasta existe, e a exclusão não é vazia');
+  assert.ok(PASTAS_FORA_DO_APP.includes('prova/'));
+  assert.deepEqual(listarArquivos().filter((caminho) => caminho.startsWith('prova/')), [], 'nada de prova/ no cache');
+  // O sw.js recebe a lista no carimbo; quem prova que ele não responde a navegação é tests/e2e/prova.e2e.mjs.
+  const sw = readFileSync(new URL('../app/sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /^const FORA_DO_APP = \["prova\/"\];$/m);
+  assert.match(sw, /if \(foraDoApp\(url\.pathname\)\) return;/);
 });
