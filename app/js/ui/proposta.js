@@ -29,8 +29,9 @@
  * rótulo e, na legenda, a frase do sublinhado (ui/feriado.js, o mesmo de Mês).
  *
  * No construtor, o dia FIXO (o que a pessoa escolheu, e que Sugerir de novo
- * não refaz) leva o alfinete, o ícone `fixo`, sobre o canto da foto, e
- * "Fixo" no rótulo, logo depois da pessoa: "Sexta, 8 de janeiro: Carla Dias.
+ * não refaz) leva o alfinete, o ícone `fixo`, ao lado do número, fora da foto
+ * (que ele cobriria), e "Fixo" no rótulo, logo depois da pessoa: "Sexta, 8 de
+ * janeiro: Carla Dias.
  * Fixo. Feriado: Corpus Christi. Ausentes: Ana Lima (férias)". O construtor
  * não destaca o que muda em relação à escala aceita (a legenda dele não fala
  * disso), e o dia que se toca tem um id (idDoDia), para o foco voltar a ele
@@ -221,18 +222,19 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar, fixos = 
       dataset: { encerrado, muda, ausencia: ausentes.length > 0, feriado: feriado !== undefined, fixo },
       'aria-current': dia === hoje ? 'date' : null,
     };
-    // O alfinete fica sobre o canto da foto: o ícone é decorativo, e "Fixo" vai no rótulo.
-    const foto = fixo ? h('span', { class: 'calendario-foto' }, avatar(pessoa, 32), icone('fixo')) : avatar(pessoa, 32);
+    // O alto da célula: o número e, no dia fixo, o alfinete ao lado dele. O ícone é decorativo, e "Fixo" vai no rótulo.
+    const topo = (oculto) => h('span', { class: 'calendario-topo', 'aria-hidden': oculto && 'true' },
+      h('span', { class: 'calendario-numero' }, numero), fixo && icone('fixo', 16));
     if (aoTocar && !encerrado) {
       return h('button', { ...props, id: idDoDia(dia), type: 'button', 'aria-label': descricao, onclick: () => aoTocar(dia) },
-        h('span', { class: 'calendario-numero' }, numero),
-        foto,
+        topo(false),
+        avatar(pessoa, 32),
         h('span', { class: 'calendario-nome' }, pessoa ? primeiroNome(pessoa.nome) : ''));
     }
     // Só leitura: o desenho fica fora do leitor de tela, e a frase inteira vai num texto escondido.
     return h('div', props,
-      h('span', { class: 'calendario-numero', 'aria-hidden': 'true' }, numero),
-      foto,
+      topo(true),
+      avatar(pessoa, 32),
       h('span', { class: 'calendario-nome', 'aria-hidden': 'true' }, pessoa ? primeiroNome(pessoa.nome) : ''),
       h('span', { class: 'sr-only' }, descricao));
   };

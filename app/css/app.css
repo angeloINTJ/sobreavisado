@@ -57,6 +57,8 @@ a:hover { color: var(--acento-forte); }
   fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
 }
 .ic-24 { width: 24px; height: 24px; }
+/* 16 px só no alfinete do dia fixo, no calendário (desvio registrado em AGENTS.md). */
+.ic-16 { width: 16px; height: 16px; }
 
 /* ---------- casca: topo, conteúdo, navegação ---------- */
 
@@ -590,15 +592,17 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 
 /* ---------- o construtor da escala ---------- */
 
-/* O alfinete do dia fixo: o ícone `fixo` (Lucide pin), de 20 px como todo ícone,
-   sobre o canto de baixo da foto, num círculo de superficie para o desenho não
-   se perder na foto. Fica fora do número do dia, que mora no alto da célula e
-   não pode ser coberto. Nenhuma cor nova: tinta sobre superficie. */
-.calendario-foto { position: relative; display: inline-flex; flex: none; }
-.calendario-foto .ic {
-  position: absolute; right: calc(-1 * var(--espaco-2)); bottom: calc(-1 * var(--espaco-1));
-  border-radius: var(--raio-total); background: var(--superficie); color: var(--tinta);
-}
+/* O alto da célula: o número e, no dia fixo, o alfinete (o ícone `fixo`, Lucide
+   pin) ao lado dele, em tinta-2, fora da foto, que ele cobriria. O alfinete tem
+   16 px, e não 20: a 390 px de largura a célula tem 42 px por dentro, e o
+   número de hoje (24 px) e o alfinete ocupam 40 deles (desvio registrado em
+   AGENTS.md). Sem folga entre os dois: o desenho do alfinete já traz a dele. */
+.calendario-topo { display: inline-flex; align-items: center; max-width: 100%; }
+.calendario-topo .ic { color: var(--tinta-2); }
+/* No dia fixo, o alto da célula é do número e do alfinete, e o ponto da ausência
+   desce para o lado da foto (a margem, a linha do número de 20 px e a folga):
+   no canto de cima, ele encostaria no alfinete. */
+.calendario-dia[data-fixo][data-ausencia]::after { top: calc(2 * var(--espaco-1) + 20px); }
 
 /* O painel "Como fica o saldo": uma linha por pessoa, a foto ao lado do nome, dos
    dias do mês e dos saldos, separadas por linha (como o resumo do mês). */

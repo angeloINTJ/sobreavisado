@@ -80,6 +80,11 @@
  *      com a frase do plano e sem gravar; sem espaço no aparelho, o Propor diz
  *      que não guardou, sem gravar nem avisar, e o foco volta ao botão; com
  *      espaço, grava, avisa e leva à proposta, e montar de novo começa por ela;
+ *      o rascunho sobrevive a outra tela, com os fixos (o alfinete ao lado do
+ *      número, sem cobrir nada) e as pessoas, e a versão nova da proposta que
+ *      chega do aparelho B não o troca: a faixa diz só que há uma proposta
+ *      esperando aceite; "Cancelar" o descarta, e montar de novo começa do
+ *      zero, pela versão nova;
  *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
  *      ninguém, no aparelho e no GitHub; a proposta que ainda tem dias de quem
  *      saiu se refaz pela sugestão justa, e a frase diz quem fica com eles;
@@ -107,7 +112,8 @@
  *      volta ao botão; salvo, o foco fica no botão novo;
  *   5f. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
  *      monta passa a valer na hora; a proposta pronta que ainda não vale
- *      passa a valer por "Fazer a escala valer";
+ *      passa a valer por "Fazer a escala valer"; o rascunho que C monta na
+ *      escala dele fica para trás quando ele entra pelo convite na de A e B;
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP, e
  *      o único 409 do GitHub é o das edições simultâneas.
@@ -167,6 +173,7 @@ import { mensagemDaResposta, mensagemDoAceiteDoMes, mensagemDoPedido } from '../
 import { canonico } from '../../app/js/dominio/mesclagem.js';
 import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
 import { envolvidos, salvarProposta, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
+import { comecarRascunho } from '../../app/js/dominio/rascunho.js';
 import {
   agruparDias, diaCurto, diaLongo, fraseDeQuemFalta, fraseDoSaldo, intervaloDeDias, listarDias, maiuscula, quantosDias, tituloDoMes,
 } from '../../app/js/dominio/textos.js';
@@ -616,6 +623,69 @@ async function principal() {
         await folha.getByRole('button', { name: new RegExp(`^${nome}`) }).click();
         await folha.waitFor({ state: 'detached' });
       });
+    };
+    /** Os dias fixos do calendário à vista, em ordem. */
+    const fixosDoCalendario = (pagina) => pagina.locator('.calendario-dia[data-fixo]').evaluateAll((celulas) => (
+      celulas.map((celula) => celula.id.replace('calendario-dia-', '')).sort()));
+    /**
+     * Confere o alfinete de um dia fixo: o ícone `fixo` ao lado do número, no alto da célula, de 16 px e na cor do texto
+     * secundário (a do nome do dia), sem cruzar o número nem a foto e sem sair da célula; o ponto da ausência, quando há,
+     * não encosta em nada (na foto, que é redonda, pela distância ao centro). Confere também o pior caso, no mesmo dia: o
+     * número de hoje (o círculo de 24 px) com o ponto, pelos mesmos atributos que o calendário põe (e tira em seguida).
+     */
+    const conferirOAlfinete = async (pagina, dia) => {
+      const celula = celulaDoDia(pagina, dia);
+      assert.equal(await celula.locator('.calendario-topo svg use').getAttribute('href'), 'assets/icones.svg#i-fixo', `${dia}: o alfinete no alto`);
+      const medir = () => celula.evaluate((no) => {
+        const caixa = (elemento) => {
+          const { left, top, right, bottom } = elemento.getBoundingClientRect();
+          return { esquerda: left, topo: top, direita: right, base: bottom };
+        };
+        const quadro = caixa(no);
+        const ponto = getComputedStyle(no, '::after');
+        const comPonto = no.hasAttribute('data-ausencia');
+        const direita = quadro.direita - parseFloat(ponto.right);
+        const topo = quadro.topo + parseFloat(ponto.top);
+        const alfinete = no.querySelector('.calendario-topo svg');
+        return {
+          celula: quadro,
+          numero: caixa(no.querySelector('.calendario-numero')),
+          alfinete: caixa(alfinete),
+          foto: caixa(no.querySelector('.avatar')),
+          ponto: comPonto ? { esquerda: direita - parseFloat(ponto.width), topo, direita, base: topo + parseFloat(ponto.height) } : null,
+          cor: getComputedStyle(alfinete).color,
+          corDoApoio: getComputedStyle(no.querySelector('.calendario-nome')).color,
+        };
+      });
+      const cruzam = (p, q) => p.esquerda < q.direita && q.esquerda < p.direita && p.topo < q.base && q.topo < p.base;
+      const dentro = (p, q) => p.esquerda >= q.esquerda && p.topo >= q.topo && p.direita <= q.direita && p.base <= q.base;
+      const foraDoCirculo = (p, foto) => {
+        const [cx, cy, raio] = [(foto.esquerda + foto.direita) / 2, (foto.topo + foto.base) / 2, (foto.direita - foto.esquerda) / 2];
+        const [x, y] = [Math.min(Math.max(cx, p.esquerda), p.direita), Math.min(Math.max(cy, p.topo), p.base)];
+        return Math.hypot(x - cx, y - cy) >= raio;
+      };
+      const conferir = (m, caso) => {
+        assert.equal(Math.round(m.alfinete.direita - m.alfinete.esquerda), 16, `${dia}${caso}: o alfinete tem 16 px`);
+        assert.equal(m.cor, m.corDoApoio, `${dia}${caso}: o alfinete tem a cor do texto secundário`);
+        assert.ok(!cruzam(m.alfinete, m.numero), `${dia}${caso}: o alfinete não cobre o número`);
+        assert.ok(m.alfinete.base <= m.foto.topo, `${dia}${caso}: o alfinete fica acima da foto, fora dela`);
+        assert.ok(dentro(m.alfinete, m.celula) && dentro(m.numero, m.celula), `${dia}${caso}: o alto não sai da célula`);
+        if (m.ponto) {
+          assert.ok(!cruzam(m.ponto, m.alfinete) && !cruzam(m.ponto, m.numero), `${dia}${caso}: o ponto não encosta no alto`);
+          assert.ok(foraDoCirculo(m.ponto, m.foto) && dentro(m.ponto, m.celula), `${dia}${caso}: o ponto fica fora da foto, na célula`);
+        }
+      };
+      conferir(await medir(), '');
+      const [hoje, ausencia] = await celula.evaluate((no) => [no.getAttribute('aria-current'), no.getAttribute('data-ausencia')]);
+      await celula.evaluate((no) => { no.setAttribute('aria-current', 'date'); no.setAttribute('data-ausencia', ''); });
+      try {
+        conferir(await medir(), ', como hoje e com ausência');
+      } finally {
+        await celula.evaluate((no, [antes, ponto]) => {
+          if (antes === null) no.removeAttribute('aria-current');
+          if (ponto === null) no.removeAttribute('data-ausencia');
+        }, [hoje, ausencia]);
+      }
     };
     /** As regiões vivas do construtor: três (os avisos da sugestão, a faixa do saldo e o resultado do Propor), nenhuma dentro de outra. */
     const TRES_REGIOES_VIVAS = [{ viva: 'polite', dentroDeOutra: false }, { viva: 'polite', dentroDeOutra: false }, { viva: 'polite', dentroDeOutra: false }];
@@ -1841,7 +1911,7 @@ async function principal() {
       await esperarFoco(a, `calendario-dia-${dia}`, 'depois de fixar o dia');
       const celula = celulaDoDia(a, dia);
       assert.notEqual(await celula.getAttribute('data-fixo'), null, 'o dia fixo é marcado');
-      assert.equal(await celula.locator('.calendario-foto svg use').getAttribute('href'), 'assets/icones.svg#i-fixo', 'com o alfinete sobre a foto');
+      await conferirOAlfinete(a, dia);
       assert.ok((await celula.getAttribute('aria-label')).startsWith(`${rotuloDoDia(dia)}: Carla Dias. Fixo`), 'o rótulo diz a pessoa e "Fixo"');
       assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 1, 'só o dia tocado é fixo');
       rascunho[dia] = carla;
@@ -2067,6 +2137,101 @@ async function principal() {
       await a.locator('dialog.dialogo').getByRole('button', { name: 'Descartar a proposta' }).click();
       await a.getByText(`A proposta de ${nomeDoMes(mesD)} foi descartada. Para mudar ${nomeDoMes(mesD)}, monte outra proposta.`).waitFor();
       await convergir('os dois aparelhos depois do construtor');
+    });
+
+    await passo('construtor: o rascunho sobrevive a outra tela, com os fixos e as pessoas, e a versão nova da proposta, de outro aparelho, não o troca calada; "Cancelar" o descarta, e montar de novo começa do zero, pela versão nova', async () => {
+      const mesE = mesSeguinte(construtor.mesD);
+      const { bruno, carla } = proposta;
+      const doMes = nomeDoMes(mesE);
+      const titulo = `Proposta de ${tituloDe(mesE).toLocaleLowerCase('pt-BR')}`;
+      const ESTA_AQUI = `${maiuscula(doMes)} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`;
+      const ESPERA = `${maiuscula(doMes)} já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.`;
+      const naVersao = (versao) => async () => {
+        await sincronizar(a);
+        const chegou = (await lerDoArmazem(a, 'documento')).propostas[mesE];
+        return chegou?.t === versao.t && chegou?.por === versao.por;
+      };
+      await vigiarAvisos(b);
+
+      // B propõe o mês, e a proposta (a versão 1) chega a A.
+      await b.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(b, mesE);
+      await b.getByRole('button', { name: `Propor a escala de ${doMes}` }).click();
+      await b.getByRole('heading', { level: 1, name: titulo }).waitFor();
+      await esperarSemPendencia(b, 'a proposta de B subiu');
+      const versao1 = (await lerDoArmazem(b, 'documento')).propostas[mesE];
+      await esperarAte(naVersao(versao1), 'a proposta de B chegou a A', 20_000);
+
+      // A monta o mês, que começa pela proposta, e fixa dois dias de dois dígitos.
+      await a.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(a, mesE);
+      await a.getByText(ESTA_AQUI, { exact: true }).waitFor();
+      let documento = await lerDoArmazem(a, 'documento');
+      const rascunho = { ...comecarRascunho(documento, mesE, AGORA).rascunho.dias };
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesE), rascunho, 'o rascunho começa pela proposta de B');
+      const doisDigitos = diasDoMes(mesE).filter((dia) => Number(dia.slice(8)) >= 10);
+      const comCarla = doisDigitos.find((dia) => rascunho[dia] !== null && rascunho[dia] !== carla && !ausenteNoDia(documento, carla, dia));
+      const semNinguem = doisDigitos.find((dia) => dia > comCarla && rascunho[dia] !== null);
+      assert.ok(comCarla && semNinguem, 'o mês tem dois dias de dois dígitos para fixar');
+      await escolherNoConstrutor(a, documento, comCarla, carla);
+      await escolherNoConstrutor(a, documento, semNinguem, null);
+      Object.assign(rascunho, { [comCarla]: carla, [semNinguem]: null });
+      for (const dia of [comCarla, semNinguem]) await conferirOAlfinete(a, dia);
+      await capturar(a, '19e-construtor-fixos-de-dois-digitos');
+
+      // Outra tela, e de volta: o rascunho é o mesmo, com os dois dias fixos, e a proposta continua nele.
+      await a.locator('nav').getByRole('link', { name: 'Pessoas' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pessoas' }).waitFor();
+      await a.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(a, mesE);
+      assert.deepEqual(await fixosDoCalendario(a), [comCarla, semNinguem], 'de volta, os dois dias continuam fixos');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesE), rascunho, 'e com as mesmas pessoas');
+      await conferirOPainel(a, documento, mesE, rascunho);
+      await a.getByText(ESTA_AQUI, { exact: true }).waitFor();
+
+      // A sai de novo e, nesse meio tempo, B dá um dia a Bruno e substitui a proposta (a versão 2), que chega a A.
+      await a.locator('nav').getByRole('link', { name: 'Pessoas' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pessoas' }).waitFor();
+      await b.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(b, mesE);
+      const deB = await lerDoArmazem(b, 'documento');
+      const paraBruno = diasDoMes(mesE).find((dia) => ![comCarla, semNinguem].includes(dia) && rascunho[dia] !== null && rascunho[dia] !== bruno
+        && !ausenteNoDia(deB, bruno, dia));
+      await escolherNoConstrutor(b, deB, paraBruno, bruno);
+      await b.getByRole('button', { name: `Propor a escala de ${doMes}` }).click();
+      await b.locator('dialog.dialogo').getByRole('button', { name: 'Substituir a proposta' }).click();
+      await b.getByRole('heading', { level: 1, name: titulo }).waitFor();
+      await esperarSemPendencia(b, 'a versão 2 subiu');
+      const versao2 = (await lerDoArmazem(b, 'documento')).propostas[mesE];
+      assert.equal(versao2.dias[paraBruno], bruno, 'a versão 2 dá o dia a Bruno');
+      await esperarAte(naVersao(versao2), 'a versão 2 chegou a A', 20_000);
+
+      // A volta: o rascunho não foi trocado pela versão 2, e a faixa não diz que ela está aqui.
+      await a.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(a, mesE);
+      await a.getByText(ESPERA, { exact: true }).waitFor();
+      assert.equal(await a.getByText(ESTA_AQUI, { exact: true }).count(), 0, 'a versão 2 não está no rascunho, e a faixa não diz que está');
+      documento = await lerDoArmazem(a, 'documento');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesE), rascunho, 'o rascunho continua o de antes, sem o dia de Bruno');
+      assert.deepEqual(await fixosDoCalendario(a), [comCarla, semNinguem], 'e com os dois dias fixos');
+
+      // "Cancelar" descarta o rascunho do mês e volta a Mês; montar de novo começa do zero, pela versão 2, sem fixos.
+      await a.getByRole('link', { name: 'Cancelar', exact: true }).click();
+      await esperarAte(async () => new URL(a.url()).hash === `#/mes/${mesE}`, 'Cancelar leva a Mês');
+      await a.getByRole('heading', { level: 1, name: tituloDe(mesE) }).waitFor();
+      await a.goto(`${base}#/montar/${mesE}`);
+      await esperarOMes(a, mesE);
+      await a.getByText(ESTA_AQUI, { exact: true }).waitFor();
+      assert.deepEqual(await fixosDoCalendario(a), [], 'nenhum dia fixo');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesE), comecarRascunho(documento, mesE, AGORA).rascunho.dias,
+        'o rascunho começa de novo, pela versão 2');
+
+      // Os passos seguintes contam com o mês sem proposta: ela é descartada, depois de subir.
+      await a.goto(`${base}#/proposta/${mesE}`);
+      await a.getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.locator('dialog.dialogo').getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.getByText(`A proposta de ${doMes} foi descartada. Para mudar ${doMes}, monte outra proposta.`).waitFor();
+      await convergir('os dois aparelhos depois do rascunho que sobreviveu');
     });
 
     await passo('tirar do revezamento é uma decisão: os dias de Carla que ainda vêm ficam sem ninguém, no aparelho e no GitHub', async () => {
@@ -2575,6 +2740,31 @@ async function principal() {
       assert.equal(depois.propostas[mesB].estado, 'efetiva');
       assert.deepEqual(diasDoMes(mesB).filter((dia) => depois.dias[dia]?.p !== dora), [], 'o mês inteiro é de Dora na escala aceita');
       await capturar(c, '17c-sem-github-valeu');
+    });
+
+    await passo('o rascunho de outra escala fica para trás: C monta um rascunho na escala dele, entra pelo convite na de A e B, e o construtor começa do zero, com as pessoas de lá', async () => {
+      const { mesC } = proposta;
+      // Na escala de C, só Dora: o rascunho de mesC dá os dias a ela, e um dia fica fixo, sem ninguém.
+      await c.goto(`${base}#/montar/${mesC}`);
+      await esperarOMes(c, mesC);
+      const deC = await lerDoArmazem(c, 'documento');
+      const dia = diasDoMes(mesC).find((chave) => Number(chave.slice(8)) >= 10);
+      await vigiarAvisos(c);
+      await escolherNoConstrutor(c, deC, dia, null);
+      assert.deepEqual(await fixosDoCalendario(c), [dia]);
+
+      // C entra na escala de A e B pelo convite: a cópia dele é trocada pela de lá, e Dora não está nela.
+      await c.goto(linkDoConvite(await lerDoArmazem(a, 'conexao')));
+      await c.getByRole('button', { name: 'Entrar na escala' }).click();
+      await c.locator('.agora-nome').waitFor();
+      const documento = await lerDoArmazem(c, 'documento');
+      assert.equal(idDe(documento, 'Dora Melo'), undefined, 'a escala de lá não tem Dora');
+      await c.goto(`${base}#/montar/${mesC}`);
+      await c.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
+      await esperarOMes(c, mesC);
+      assert.deepEqual(await fixosDoCalendario(c), [], 'nenhum dia fixo do rascunho de antes');
+      assert.deepEqual(await pessoasDoCalendario(c, documento, mesC), comecarRascunho(documento, mesC, AGORA).rascunho.dias,
+        'o rascunho começa de novo, com as pessoas da escala de lá');
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

@@ -4,7 +4,8 @@
  *
  * O RASCUNHO
  * ----------
- * Um objeto {mes, dias, fixos, origem}, que vive só na memória da tela:
+ * Um objeto {mes, dias, fixos, origem, propostaVista}, que vive só na
+ * memória da tela:
  *   - dias: todos os dias do mês, dia -> id ou null ("Ninguém");
  *   - fixos: os dias que a pessoa escolheu, dia -> id ou null. Sugerir de
  *     novo refaz só os outros, os SOLTOS, em volta deles (justica.js,
@@ -13,7 +14,12 @@
  *     pendente do mês), 'aceita' (a escala aceita) ou 'mista' (soltar deixou
  *     num dia solto a escolha que ele tinha, e os soltos vêm de mais de um
  *     lugar). Sugerir de novo a torna 'sugestao'. A folha do dia e a faixa do
- *     saldo falam dela: "Mesmo com a sugestão" só vale para os dias dela.
+ *     saldo falam dela: "Mesmo com a sugestão" só vale para os dias dela;
+ *   - propostaVista: o carimbo ({t, por}) da versão da proposta pendente de
+ *     onde o rascunho começou, ou null. O rascunho vive enquanto a página
+ *     está aberta, e outra versão pode chegar nesse meio tempo (de outro
+ *     aparelho, ou da tela da proposta): ela não está no rascunho, e a faixa
+ *     da proposta (avisoDaPropostaDoMes) não diz que está.
  * Nada aqui grava: cada função devolve um rascunho novo, e o de antes não
  * muda. Propor é da tela, por salvarProposta (propostas.js), depois de
  * conferirRascunho.
@@ -119,7 +125,8 @@ function oQueMarcou(documento, pessoa, dia) {
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Date} agora
- * @returns {{rascunho: {mes: string, dias: Record<string, string|null>, fixos: {}, origem: 'sugestao'|'proposta'|'aceita'},
+ * @returns {{rascunho: {mes: string, dias: Record<string, string|null>, fixos: {}, origem: 'sugestao'|'proposta'|'aceita',
+ *   propostaVista: {t: number, por: string}|null},
  *   avisos: object[], substituicoes: Array<{dia: string, de: string, para: string|null, motivo: 'ausente'|'fora-do-revezamento'}>}}
  *   `avisos` são os de sugerirEscala; `substituicoes`, os dias da origem que não podiam ficar como estavam, em ordem de dia
  * @throws {TypeError} se o mês não existe
@@ -134,8 +141,9 @@ export function comecarRascunho(documento, mes, agora) {
   else if (Object.values(aceita).some((pessoa) => pessoa !== null)) [origem, base] = ['aceita', aceita];
   else {
     const { dias, avisos } = sugerirEscala(documento, mes, agora);
-    return { rascunho: { mes, dias, fixos: {}, origem: 'sugestao' }, avisos, substituicoes: [] };
+    return { rascunho: { mes, dias, fixos: {}, origem: 'sugestao', propostaVista: null }, avisos, substituicoes: [] };
   }
+  const propostaVista = origem === 'proposta' ? { t: proposta.t, por: proposta.por } : null;
 
   // Os dias que ficam como na origem entram presos na sugestão, que preenche só os outros. O encerrado fica de fora:
   // a sugestão o copia da escala aceita.
@@ -156,7 +164,7 @@ export function comecarRascunho(documento, mes, agora) {
   }
   const { dias, avisos } = sugerirEscala(documento, mes, agora, presos);
   return {
-    rascunho: { mes, dias, fixos: {}, origem },
+    rascunho: { mes, dias, fixos: {}, origem, propostaVista },
     avisos,
     substituicoes: impedidos.map(({ dia, de, motivo }) => ({ dia, de, para: dias[dia], motivo })),
   };
@@ -282,8 +290,10 @@ export function avisoDoMesAnterior(documento, mes, agora) {
 /**
  * O aviso de que o mês do rascunho já tem uma proposta esperando aceite, e
  * que propor de novo a substitui. "Ela está aqui para você mudar" só enquanto
- * o rascunho mostra a proposta (a origem dele); depois de Sugerir de novo, ou
- * num rascunho montado antes de ela chegar, não.
+ * o rascunho mostra a proposta: a origem dele é ela, e a versão pendente é a
+ * de onde ele começou (propostaVista). Depois de Sugerir de novo ou de
+ * soltar, num rascunho montado antes de ela chegar, ou com outra versão (de
+ * outro aparelho), não: o rascunho não é trocado por ela em silêncio.
  * @param {object} documento
  * @param {object} rascunho
  * @param {Date} agora
@@ -292,9 +302,25 @@ export function avisoDoMesAnterior(documento, mes, agora) {
 export function avisoDaPropostaDoMes(documento, rascunho, agora) {
   if (situacaoDaProposta(documento, rascunho.mes, agora).estado !== 'pendente') return null;
   const mes = maiuscula(nomeDoMes(rascunho.mes));
-  return rascunho.origem === 'proposta'
+  const { t, por } = documento.propostas[rascunho.mes];
+  const vista = rascunho.propostaVista;
+  return rascunho.origem === 'proposta' && vista?.t === t && vista?.por === por
     ? `${mes} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`
     : `${mes} já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.`;
+}
+
+/**
+ * Diz se o rascunho é da escala do documento: todas as pessoas dos dias dele
+ * estão no cadastro (quem sai do revezamento continua nele, como removida).
+ * O rascunho vive enquanto a página está aberta; se o aparelho sai da escala
+ * e entra noutra nesse meio tempo, o rascunho de antes fala de gente que o
+ * documento não conhece, e a tela começa outro.
+ * @param {object} documento
+ * @param {object} rascunho
+ * @returns {boolean}
+ */
+export function rascunhoDaEscala(documento, rascunho) {
+  return Object.values(rascunho.dias).every((pessoa) => pessoa === null || Object.hasOwn(documento.pessoas, pessoa));
 }
 
 /**

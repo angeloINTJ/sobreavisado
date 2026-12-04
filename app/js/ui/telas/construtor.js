@@ -14,18 +14,28 @@
  * dia FIXO, com o alfinete; "Soltar este dia" tira o alfinete. "Sugerir de
  * novo" refaz só os dias soltos, em volta dos fixos, e "Soltar os dias fixos"
  * solta todos. O painel "Como fica o saldo" (ui/justica.js) acompanha cada
- * escolha. "Propor a escala de janeiro" é o primário; "Cancelar" volta a Mês.
+ * escolha. "Propor a escala de janeiro" é o primário; "Cancelar" descarta o
+ * rascunho do mês e volta a Mês.
  *
  * O RASCUNHO
  * ----------
- * Vive só na memória deste módulo, um por mês (o seletor troca de mês e volta
- * sem perder o que se montou), enquanto a pessoa está no construtor: sair dele
- * (Propor, Cancelar, outra tela) o descarta, e a próxima visita começa de novo
- * pela proposta, pela escala aceita ou pela sugestão. É um formulário: uma
- * sincronia não redesenha a tela (app.js), para não apagar o que se monta; um
- * aviso diz que a escala mudou em outro aparelho. Escolher, soltar e Sugerir
- * de novo atualizam o próprio DOM (o calendário, a legenda, os avisos e o
- * painel), lendo o documento de agora; o resto fica como foi desenhado.
+ * Vive só na memória deste módulo, um por mês, enquanto a página está aberta:
+ * trocar de mês no seletor, ou ir a outra tela (Pessoas, Ausências) e voltar,
+ * não perde o que se montou. O Propor que grava e o Cancelar o descartam, e a
+ * visita seguinte começa de novo pela proposta, pela escala aceita ou pela
+ * sugestão. Fora deles, só sai o rascunho de outra escala (o aparelho saiu
+ * desta e entrou noutra com a página aberta), que fala de gente que o
+ * documento não conhece (rascunhoDaEscala). Ao voltar, a tela desenha o
+ * rascunho como estava, com os fixos, sobre o documento de agora: a ausência
+ * que chegou aparece no dia (o ponto e o rótulo), o Propor recusa o que ficou
+ * inválido, e Sugerir de novo refaz. A proposta que chegou de outro aparelho
+ * não troca o rascunho: a faixa diz que o mês tem uma proposta esperando
+ * aceite, e não que ela está aqui (avisoDaPropostaDoMes, pela versão de onde
+ * o rascunho começou). É um formulário: uma sincronia não redesenha a tela
+ * (app.js), para não apagar o que se monta; um aviso diz que a escala mudou
+ * em outro aparelho. Escolher, soltar e Sugerir de novo atualizam o próprio
+ * DOM (o calendário, a legenda, os avisos e o painel), lendo o documento de
+ * agora; o resto fica como foi desenhado.
  *
  * PROPOR
  * ------
@@ -68,7 +78,7 @@ import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { salvarProposta, situacaoDaProposta } from '../../dominio/propostas.js';
 import {
   avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia, fraseDaEscolha, fraseDoSoltar,
-  frasesDosAvisos, soltarDia, soltarTodos, sugerirDeNovo,
+  frasesDosAvisos, rascunhoDaEscala, soltarDia, soltarTodos, sugerirDeNovo,
 } from '../../dominio/rascunho.js';
 import { maiuscula } from '../../dominio/textos.js';
 import { ausentesDoDia } from '../ausencia.js';
@@ -103,7 +113,7 @@ const ID_DO_RESULTADO = 'construtor-resultado';
 const SOLTO = { sugestao: 'Na sugestão', proposta: 'Na proposta', aceita: 'Na escala aceita', mista: 'Neste dia' };
 
 /**
- * Os rascunhos desta visita ao construtor, por mês: {rascunho, avisos, resultado}.
+ * Os rascunhos, por mês, enquanto a página está aberta: {rascunho, avisos, resultado}.
  * `avisos` são as frases da última sugestão (ou do começo), e `resultado`, a
  * recusa ou a falha do último Propor ({texto, tom}), que volta a cada desenho.
  */
@@ -112,20 +122,6 @@ const rascunhos = new Map();
 let propondo = null;
 /** O seletor trocou o mês: o foco volta a ele no desenho do mês novo. */
 let focarNoMes = false;
-
-/**
- * Diz se a rota é do construtor (a de agora ou um apelido).
- * @param {string} rota o fragmento, com o "#"
- * @returns {boolean}
- */
-export function ehRotaDoConstrutor(rota) {
-  return /^#\/(montar|modelo)(\/|$)/.test(rota);
-}
-
-// Sair do construtor encerra a visita e os rascunhos dela; trocar de mês nele, não.
-window.addEventListener('hashchange', () => {
-  if (!ehRotaDoConstrutor(location.hash)) rascunhos.clear();
-});
 
 /** As frases do começo de um rascunho: quem saiu de um dia da origem e os avisos da sugestão, sem repetir. */
 function avisosDoComeco(documento, { avisos, substituicoes }) {
@@ -182,7 +178,7 @@ export function telaConstrutor(ctx, parametro) {
     };
   }
 
-  if (!rascunhos.has(mes)) {
+  if (!rascunhos.has(mes) || !rascunhoDaEscala(documento, rascunhos.get(mes).rascunho)) {
     const comeco = comecarRascunho(documento, mes, agora);
     rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
   }
@@ -317,6 +313,14 @@ export function telaConstrutor(ctx, parametro) {
     aoClicar: () => proporEsteMes(ctx, mes, rotuloDoPropor, desenharRascunho),
   });
   propor.id = ID_DE_PROPOR;
+  // Cancelar descarta o rascunho do mês (os dos outros meses ficam) e volta a Mês, pelo link. Abrir o link noutra aba
+  // (com Ctrl, Cmd ou Shift) deixa esta tela aberta, e com ela o rascunho.
+  const cancelar = botao({
+    rotulo: 'Cancelar', peso: 'discreto', href: voltar.href,
+    aoClicar: (evento) => {
+      if (!evento.ctrlKey && !evento.metaKey && !evento.shiftKey) rascunhos.delete(mes);
+    },
+  });
 
   const contexto = [
     [avisoDaPropostaDoMes(documento, inicial, agora), 'neutro'],
@@ -335,7 +339,7 @@ export function telaConstrutor(ctx, parametro) {
     // A região dos avisos e as ações são UM item da grade: vazia, a região não abre uma folga a mais.
     h('div', {}, regiaoDosAvisos, h('div', { class: 'acoes' }, sugerir, soltar)),
     painel.elemento,
-    h('div', {}, regiaoDoResultado, h('div', { class: 'acoes' }, propor, botao({ rotulo: 'Cancelar', peso: 'discreto', href: voltar.href }))),
+    h('div', {}, regiaoDoResultado, h('div', { class: 'acoes' }, propor, cancelar)),
   ];
   desenharRascunho();
   return { titulo: TITULO, formulario: true, conteudo };

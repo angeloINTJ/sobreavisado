@@ -58,12 +58,13 @@ export function h(tag, props = {}, ...filhos) {
  * Um ícone do sprite (assets/icones.svg). É decorativo por padrão: quem o usa
  * sozinho num botão dá o nome ao botão, com aria-label (ANGULO.md §6).
  * @param {string} nome o papel do ícone, como em tools/gen_sprite.mjs
- * @param {20|24} [tamanho] 20 em botões e campos, 24 em navegação e listas
+ * @param {16|20|24} [tamanho] 20 em botões e campos, 24 em navegação e listas; 16 só no alfinete do dia fixo, no
+ *   calendário (um desvio registrado em AGENTS.md)
  * @returns {SVGElement}
  */
 export function icone(nome, tamanho = 20) {
   const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', tamanho === 24 ? 'ic ic-24' : 'ic');
+  svg.setAttribute('class', { 16: 'ic ic-16', 24: 'ic ic-24' }[tamanho] ?? 'ic');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const uso = document.createElementNS(SVG, 'use');

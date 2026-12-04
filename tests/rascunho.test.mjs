@@ -12,8 +12,11 @@
  *     deixa a pessoa; Sugerir de novo refaz o resto em volta dos fixos, igual
  *     a sugerirEscala, e diz se algo mudou.
  *   - As frases: os avisos da sugestão, o mês anterior que espera aceite, a
- *     proposta do mês que já espera aceite, a recusa do Propor e a faixa da
- *     diferença do saldo.
+ *     proposta do mês que já espera aceite (a versão de onde o rascunho
+ *     começou está nele; a que chegou depois, não), a recusa do Propor e a
+ *     faixa da diferença do saldo.
+ *   - O rascunho de outra escala (gente que o cadastro não conhece) não é
+ *     deste documento.
  *
  * A RÉGUA NÃO É O MÓDULO
  * ----------------------
@@ -31,7 +34,7 @@ import { test } from 'node:test';
 
 import { diasDoMes, somarDias } from '../app/js/dominio/datas.js';
 import { sugerirEscala } from '../app/js/dominio/justica.js';
-import { descartarProposta, salvarProposta, validarDiaDaProposta } from '../app/js/dominio/propostas.js';
+import { aceitarProposta, descartarProposta, salvarProposta, validarDiaDaProposta } from '../app/js/dominio/propostas.js';
 import * as modulo from '../app/js/dominio/rascunho.js';
 import { listarDias } from '../app/js/dominio/textos.js';
 
@@ -99,7 +102,7 @@ test('rascunho: sem proposta nem escala aceita, começa pela sugestão, sem fixo
   const doc = documento();
   const sugestao = sugerirEscala(doc, AGOSTO, ANTES_DE_AGOSTO);
   const { rascunho, avisos, substituicoes } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
-  assert.deepEqual(rascunho, { mes: AGOSTO, dias: sugestao.dias, fixos: {}, origem: 'sugestao' });
+  assert.deepEqual(rascunho, { mes: AGOSTO, dias: sugestao.dias, fixos: {}, origem: 'sugestao', propostaVista: null });
   assert.deepEqual(avisos, sugestao.avisos);
   assert.deepEqual(substituicoes, []);
 });
@@ -109,7 +112,8 @@ test('rascunho: com proposta pendente, começa pelos dias dela, mesmo com outra 
   const aceitos = rodizio(diasDoMes(AGOSTO), ['bruno', 'carla', 'ana']);
   const doc = comProposta(documento({ dias: aceitos }));
   const { rascunho, substituicoes } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
-  assert.deepEqual(rascunho, { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'proposta' });
+  // O rascunho guarda a versão de onde começou: o carimbo da proposta pendente.
+  assert.deepEqual(rascunho, { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'proposta', propostaVista: { t: CARIMBO.t, por: CARIMBO.por } });
   assert.deepEqual(substituicoes, []);
 });
 
@@ -117,7 +121,8 @@ test('rascunho: com proposta pendente, começa pelos dias dela, mesmo com outra 
 test('rascunho: sem proposta pendente, num mês com escala aceita, começa pelos dias dela; a proposta descartada não conta', () => {
   const doc = documento({ dias: RODIZIO_DE_AGOSTO });
   assert.notDeepEqual(sugerirEscala(doc, AGOSTO, ANTES_DE_AGOSTO).dias, RODIZIO_DE_AGOSTO, 'a sugestão não é o rodízio: o teste distingue');
-  assert.deepEqual(comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO).rascunho, { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'aceita' });
+  assert.deepEqual(comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO).rascunho,
+    { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'aceita', propostaVista: null });
 
   const outra = rodizio(diasDoMes(AGOSTO), ['carla', 'ana', 'bruno']);
   const descartada = descartarProposta(comProposta(doc, outra), AGOSTO, { t: 9, por: 'x' }).documento;
@@ -368,16 +373,53 @@ test('rascunho: o aviso do mês anterior que espera aceite, também na virada do
   assert.equal(avisoDoMesAnterior(descartada, '2027-01', agora), null);
 });
 
-// Controle negativo: dizer "ela está aqui" sem olhar a origem do rascunho.
+// Controles negativos: dizer "ela está aqui" sem olhar a origem do rascunho; olhar só a origem, sem a versão, e dizer
+// que a versão nova de outro aparelho está no rascunho que começou pela de antes.
 test('rascunho: a proposta do mês que já espera aceite, dita pelo que o rascunho mostra', () => {
+  const ESTA_AQUI = 'Agosto já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.';
+  const ESPERA = 'Agosto já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.';
   const doc = comProposta(documento());
   const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
-  assert.equal(avisoDaPropostaDoMes(doc, rascunho, ANTES_DE_AGOSTO),
-    'Agosto já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.');
+  assert.equal(avisoDaPropostaDoMes(doc, rascunho, ANTES_DE_AGOSTO), ESTA_AQUI);
   const refeito = sugerirDeNovo(doc, rascunho, ANTES_DE_AGOSTO).rascunho;
-  assert.equal(avisoDaPropostaDoMes(doc, refeito, ANTES_DE_AGOSTO),
-    'Agosto já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.');
+  assert.equal(avisoDaPropostaDoMes(doc, refeito, ANTES_DE_AGOSTO), ESPERA);
   assert.equal(avisoDaPropostaDoMes(documento(), comecarRascunho(documento(), AGOSTO, ANTES_DE_AGOSTO).rascunho, ANTES_DE_AGOSTO), null);
+
+  // O aceite de alguém é outro registro: a versão é a mesma, e ela continua no rascunho.
+  const aceita = aceitarProposta(doc, AGOSTO, 'bruno', ANTES_DE_AGOSTO, { t: 6, por: 'outro' }).documento;
+  assert.notEqual(aceita, doc, 'o aceite foi gravado');
+  assert.equal(avisoDaPropostaDoMes(aceita, rascunho, ANTES_DE_AGOSTO), ESTA_AQUI);
+  // Outro aparelho grava outra versão (outros dias, outro carimbo) depois que o rascunho começou: ela não está nele.
+  const outros = rodizio(diasDoMes(AGOSTO), ['bruno', 'carla', 'ana']);
+  const nova = salvarProposta(doc, AGOSTO, outros, 'bruno', ANTES_DE_AGOSTO, { t: 7, por: 'outro' });
+  assert.equal(avisoDaPropostaDoMes(nova, rascunho, ANTES_DE_AGOSTO), ESPERA);
+  // A mesma versão vista de novo, de um rascunho que começa agora, está nele.
+  assert.equal(avisoDaPropostaDoMes(nova, comecarRascunho(nova, AGOSTO, ANTES_DE_AGOSTO).rascunho, ANTES_DE_AGOSTO), ESTA_AQUI);
+  // Os mesmos dias com outro carimbo também são outra versão: o carimbo é o que a distingue, e o "por" conta.
+  const mesmoT = salvarProposta(doc, AGOSTO, outros, 'bruno', ANTES_DE_AGOSTO, { t: CARIMBO.t, por: 'outro' });
+  assert.equal(avisoDaPropostaDoMes(mesmoT, rascunho, ANTES_DE_AGOSTO), ESPERA);
+  // A proposta que chega a um rascunho montado antes dela (pela sugestão) também não está nele.
+  const semProposta = comecarRascunho(documento(), AGOSTO, ANTES_DE_AGOSTO).rascunho;
+  assert.equal(avisoDaPropostaDoMes(doc, semProposta, ANTES_DE_AGOSTO), ESPERA);
+});
+
+// Controle negativo: aceitar qualquer rascunho (ou recusar o que tem alguém que saiu do revezamento, que continua no
+// cadastro como removida) faz a tela mostrar o rascunho de outra escala, ou perder o desta.
+test('rascunho: o rascunho é da escala quando todas as pessoas dele estão no cadastro, mesmo as que saíram', () => {
+  const doc = documento();
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
+  assert.equal(modulo.rascunhoDaEscala(doc, rascunho), true);
+  assert.equal(modulo.rascunhoDaEscala(semAPessoa(doc, 'carla'), rascunho), true, 'quem saiu do revezamento continua no cadastro');
+  const vazio = { ...rascunho, dias: Object.fromEntries(Object.keys(rascunho.dias).map((dia) => [dia, null])) };
+  assert.equal(modulo.rascunhoDaEscala(doc, vazio), true, '"Ninguém" é de qualquer escala');
+  // Outra escala: as mesmas pessoas, com outros ids (o cadastro de cada escala gera os seus).
+  const outra = documento({ pessoas: { ana2: cadastro('Ana', 0), bruno2: cadastro('Bruno', 1), carla2: cadastro('Carla', 2) } });
+  assert.equal(modulo.rascunhoDaEscala(outra, rascunho), false);
+  // Basta uma pessoa desconhecida, mesmo num dia só.
+  const umDia = { ...vazio, dias: { ...vazio.dias, [`${AGOSTO}-10`]: 'ana' } };
+  assert.equal(modulo.rascunhoDaEscala(outra, umDia), false);
+  // "constructor" não é uma pessoa do cadastro, embora todo objeto herde a função.
+  assert.equal(modulo.rascunhoDaEscala(doc, { ...vazio, dias: { ...vazio.dias, [`${AGOSTO}-10`]: 'constructor' } }), false);
 });
 
 // Controles negativos: sem a conferência, o Propor gravaria o dia de quem está ausente; conferir o dia encerrado recusaria
