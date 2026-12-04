@@ -18,6 +18,13 @@
  * região viva só, junto do botão e no mesmo item da grade que ele (o padrão
  * de telas/ausencias.js): vazia, ela não abre folga; e a faixa que entra nela
  * não leva `role`, porque uma região viva dentro de outra é lida duas vezes.
+ *
+ * "Salvar ajustes da escala" guarda antes de anunciar, como os feriados
+ * (ui/feriado.js): o botão fica desabilitado enquanto a edição corre, e o
+ * navegador tira o foco do botão desabilitado. Guardado, a edição redesenha
+ * Ajustes, e o foco vai ao botão novo; se o aparelho não guarda, o aviso diz
+ * isso, nada muda, o que se digitou continua no rascunho, e o foco volta ao
+ * botão, para tentar de novo.
  */
 import { salvarAjustes } from '../../dominio/edicao.js';
 import { ajustesDe, pessoasAtivas } from '../../dominio/escala.js';
@@ -29,6 +36,11 @@ import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarE
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { TEMAS, escolherTema, temaEscolhido } from '../preferencias.js';
+
+const ROTULO_DE_SALVAR = 'Salvar ajustes da escala';
+const FALHA_AO_GUARDAR = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+/** O id de "Salvar ajustes da escala": o foco volta a ele depois de salvar, e depois da falha. */
+const ID_DE_SALVAR_A_ESCALA = 'ajustes-salvar-escala';
 
 /** A versão mostrada em Ajustes. Acompanha o package.json. */
 export const VERSAO = '0.2.0';
@@ -66,6 +78,8 @@ function grupoDaEscala(ctx) {
     opcao.addEventListener('change', () => { naoSalvoDaEscala = { ...naoSalvoDaEscala, primeiroDia: domingo.checked ? 0 : 1 }; });
   }
 
+  const salvar = botao({ rotulo: ROTULO_DE_SALVAR, tipo: 'submit' });
+  salvar.id = ID_DE_SALVAR_A_ESCALA;
   const formulario = h('form', { class: 'formulario', novalidate: true },
     campo({
       id: 'ajuste-hora', rotulo: 'Hora da passagem do celular', controle: hora,
@@ -77,16 +91,31 @@ function grupoDaEscala(ctx) {
         h('label', { class: 'opcao' }, segunda, h('span', { class: 'opcao-nome' }, 'Na segunda')),
         h('label', { class: 'opcao' }, domingo, h('span', { class: 'opcao-nome' }, 'No domingo')),
       ),
-      h('p', { class: 'campo-ajuda' }, 'Começando na segunda, o sábado e o domingo ficam na mesma semana e giram juntos no modelo.'),
+      h('p', { class: 'campo-ajuda' }, 'Muda só o desenho da semana e do mês.'),
     ),
-    h('div', { class: 'acoes' }, botao({ rotulo: 'Salvar ajustes da escala', tipo: 'submit' })),
+    h('div', { class: 'acoes' }, salvar),
   );
   formulario.addEventListener('submit', async (evento) => {
     evento.preventDefault();
+    if (salvar.disabled) return;
     if (mostrarErros(formulario, ehHora(hora.value) ? {} : { horaPassagem: 'Escolha uma hora, como 08:00.' })) return;
     const novos = { horaPassagem: hora.value, primeiroDia: domingo.checked ? 0 : 1 };
-    await estado.editar((doc, carimbo) => salvarAjustes(doc, novos, carimbo));
+    salvar.disabled = true;
+    salvar.lastChild.textContent = 'Salvando…';
+    try {
+      await estado.editar((doc, carimbo) => salvarAjustes(doc, novos, carimbo));
+    } catch (erro) {
+      console.error(erro);
+      salvar.disabled = false;
+      salvar.lastChild.textContent = ROTULO_DE_SALVAR;
+      // A falha chega depois de um quadro, e o navegador já tirou o foco do botão desabilitado: sem isto, ele ficaria no <body>.
+      salvar.focus();
+      avisar(FALHA_AO_GUARDAR);
+      return;
+    }
     naoSalvoDaEscala = {};
+    // A edição redesenhou Ajustes e tirou do ar o botão tocado: o foco vai para o botão novo.
+    document.getElementById(ID_DE_SALVAR_A_ESCALA)?.focus();
     avisar('Ajustes da escala salvos.');
   });
   return secao('Escala', formulario);

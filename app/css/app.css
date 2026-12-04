@@ -588,6 +588,25 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 .linha-aceite-topo { justify-self: stretch; display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
 .linha-aceite-nome { flex: 1; min-width: 0; font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
 
+/* ---------- o construtor da escala ---------- */
+
+/* O alfinete do dia fixo: o ícone `fixo` (Lucide pin), de 20 px como todo ícone,
+   sobre o canto de baixo da foto, num círculo de superficie para o desenho não
+   se perder na foto. Fica fora do número do dia, que mora no alto da célula e
+   não pode ser coberto. Nenhuma cor nova: tinta sobre superficie. */
+.calendario-foto { position: relative; display: inline-flex; flex: none; }
+.calendario-foto .ic {
+  position: absolute; right: calc(-1 * var(--espaco-2)); bottom: calc(-1 * var(--espaco-1));
+  border-radius: var(--raio-total); background: var(--superficie); color: var(--tinta);
+}
+
+/* O painel "Como fica o saldo": uma linha por pessoa, a foto ao lado do nome, dos
+   dias do mês e dos saldos, separadas por linha (como o resumo do mês). */
+.linha-saldo { display: flex; align-items: flex-start; gap: var(--espaco-3); padding-block: var(--espaco-3); }
+.linha-saldo + .linha-saldo { border-top: 1px solid var(--linha); }
+.linha-saldo-texto { display: grid; gap: var(--espaco-1); min-width: 0; }
+.linha-saldo-nome { font: 400 16px/24px var(--font-texto); overflow-wrap: anywhere; }
+
 /* ---------- feriados ---------- */
 
 /* Uma linha da lista de feriados de Ajustes: o cartão de linha das pessoas

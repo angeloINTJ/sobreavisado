@@ -4,9 +4,10 @@
  *
  * A ORDEM
  * -------
- * A lista é a ordem do rodízio, que o modelo de semana gira (A passa para B,
- * B para C). Subir e descer mudam essa ordem; a tela diz isso, porque é a
- * única consequência que não se vê de imediato.
+ * A ordem da lista desempata a sugestão da escala (dominio/justica.js):
+ * entre duas pessoas iguais no saldo, a de cima fica com o dia. Subir e
+ * descer mudam essa ordem; a tela diz isso, porque é a única consequência que
+ * não se vê de imediato.
  *
  * REMOVER
  * -------
@@ -104,7 +105,7 @@ export function telaPessoas(ctx) {
     titulo: 'Pessoas',
     conteudo: [
       cabeca,
-      h('p', { class: 'apoio-texto' }, 'A ordem da lista é a ordem do rodízio: ao girar a semana modelo, cada dia passa para a pessoa de baixo.'),
+      h('p', { class: 'apoio-texto' }, 'A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.'),
       h('ol', { class: 'lista' }, pessoas.map((pessoa, indice) => {
         const conversa = linkDaConversa(pessoa);
         return h('li', { class: 'linha-pessoa' },

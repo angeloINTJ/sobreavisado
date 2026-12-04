@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  agruparDias, diaCurto, diaLongo, emQuantoTempo, fraseDeQuemFalta, fraseDoConflito, iniciais, intervaloDeDias, listarDias, listarNomes,
-  maiuscula, primeiroNome, quandoMuda, quandoSincronizou, tipoDeAusencia, tituloDoMes,
+  agruparDias, diaCurto, diaLongo, emQuantoTempo, fraseDeQuemFalta, fraseDoConflito, fraseDoSaldo, iniciais, intervaloDeDias, listarDias,
+  listarNomes, maiuscula, primeiroNome, quandoMuda, quandoSincronizou, quantosDias, tipoDeAusencia, tituloDoMes,
 } from '../app/js/dominio/textos.js';
 
 const AGORA = new Date(2026, 11, 3, 14, 30); // quinta, 3 de dezembro de 2026, 14:30
@@ -116,4 +116,49 @@ test('textos: quem falta aceitar a escala do mês concorda em número', () => {
   assert.equal(fraseDeQuemFalta(['Carla'], 'janeiro'), 'Falta Carla aceitar a escala de janeiro.');
   assert.equal(fraseDeQuemFalta(['Bruno', 'Carla'], 'janeiro'), 'Falta Bruno e Carla aceitarem a escala de janeiro.');
   assert.equal(fraseDeQuemFalta(['Ana', 'Bruno', 'Carla'], 'março'), 'Falta Ana, Bruno e Carla aceitarem a escala de março.');
+});
+
+// O saldo chega em inteiros de 1/unidade de dia (justica.js): com três pessoas a unidade é 6, e 9 é um dia e meio.
+// Controles negativos: sem o plural, "2 dia a mais" falha; com o plural a partir de 1, "1,5 dias" falha; arredondando
+// antes de tirar o sinal (Math.round de um negativo arredonda para cima), -0,05 dia vira "em dia" e falha.
+test('textos: o saldo numa frase: "em dia", "1,5 dia a mais", "2 dias a menos"', () => {
+  assert.equal(fraseDoSaldo(0, 6), 'em dia');
+  assert.equal(fraseDoSaldo(9, 6), '1,5 dia a mais');
+  assert.equal(fraseDoSaldo(-9, 6), '1,5 dia a menos');
+  assert.equal(fraseDoSaldo(12, 6), '2 dias a mais');
+  assert.equal(fraseDoSaldo(-12, 6), '2 dias a menos');
+  assert.equal(fraseDoSaldo(6, 6), '1 dia a mais', 'um dia, no singular');
+  assert.equal(fraseDoSaldo(-3, 6), '0,5 dia a menos', 'meio dia, no singular');
+  assert.equal(fraseDoSaldo(60, 6), '10 dias a mais');
+  assert.equal(fraseDoSaldo(25, 6), '4,2 dias a mais', 'uma casa: 4,1666... vira 4,2');
+  assert.equal(fraseDoSaldo(3, 1), '3 dias a mais', 'com a unidade 1, o saldo já é em dias');
+});
+
+test('textos: o saldo arredonda a uma casa: o que dá 0 é "em dia", e o plural vale para o valor arredondado', () => {
+  assert.equal(fraseDoSaldo(1, 6), '0,2 dia a mais', '1/6 de dia é 0,1666...');
+  assert.equal(fraseDoSaldo(1, 60), 'em dia', '1/60 de dia arredonda para 0');
+  assert.equal(fraseDoSaldo(-1, 60), 'em dia', 'e do lado de baixo também, sem "-0"');
+  assert.equal(fraseDoSaldo(1, 20), '0,1 dia a mais', 'a metade (0,05) sobe');
+  assert.equal(fraseDoSaldo(-1, 20), '0,1 dia a menos', 'e do lado de baixo, pelo mesmo tamanho');
+  assert.equal(fraseDoSaldo(113, 60), '1,9 dia a mais', '1,88... ainda é singular');
+  assert.equal(fraseDoSaldo(117, 60), '2 dias a mais', '1,95 arredonda para 2, e 2 é plural');
+  assert.equal(fraseDoSaldo(-119, 60), '2 dias a menos');
+});
+
+test('textos: quantos dias, sem o sinal: o que a faixa do saldo diz ("4 dias à frente")', () => {
+  assert.equal(quantosDias(24, 6), '4 dias');
+  assert.equal(quantosDias(6, 6), '1 dia');
+  assert.equal(quantosDias(3, 6), '0,5 dia');
+  assert.equal(quantosDias(21, 6), '3,5 dias');
+  assert.equal(quantosDias(19, 6), '3,2 dias');
+  assert.equal(quantosDias(-24, 6), '4 dias', 'o sinal não entra: quem diz o lado é a frase');
+  // Zero leva o plural, como na fala ("zero dias"); de 0,1 a 1,9 fica no singular.
+  assert.equal(quantosDias(0, 6), '0 dias');
+});
+
+test('textos: o saldo recusa o que não é inteiro e a unidade que não é positiva', () => {
+  assert.throws(() => fraseDoSaldo(1.5, 6), TypeError);
+  assert.throws(() => fraseDoSaldo(1, 0), TypeError);
+  assert.throws(() => fraseDoSaldo(1, -6), TypeError);
+  assert.throws(() => quantosDias(1, 2.5), TypeError);
 });

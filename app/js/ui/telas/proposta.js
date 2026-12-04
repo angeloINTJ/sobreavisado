@@ -72,7 +72,7 @@ import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
   ID_DOS_MEUS_DIAS, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes, frasesDosConflitos,
-  legendaDoCalendario, nomeDoMes, partesDoMes, rotaDaProposta, rotaDoModelo, tituloDaChave,
+  legendaDoCalendario, nomeDoMes, opcaoDoDia, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
 } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { enderecoDoApp } from './conexao.js';
@@ -333,17 +333,6 @@ async function refazer(ctx, mes) {
   }
 }
 
-/** Uma opção da folha do dia: a pessoa, e o motivo quando ela não pode ficar com o dia. */
-function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
-  return h('li', {},
-    h('button', { class: 'opcao-pessoa', type: 'button', 'aria-pressed': escolhida ? 'true' : 'false', disabled: Boolean(motivo), onclick: aoEscolher },
-      avatar(pessoa, 40),
-      h('span', { class: 'opcao-pessoa-texto' },
-        h('span', { class: 'opcao-pessoa-nome' }, rotulo),
-        motivo && h('span', { class: 'opcao-pessoa-motivo' }, motivo)),
-      escolhida && h('span', { class: 'opcao-pessoa-marca' }, 'Neste dia')));
-}
-
 /**
  * A folha de um dia da proposta: quem está nele, na proposta e na escala
  * aceita, e quem pode ficar com ele. Quem está ausente ou fora do
@@ -575,7 +564,7 @@ export function telaProposta(ctx, mes) {
   const situacao = situacaoDaProposta(documento, mes, agora);
   if (situacao.estado === 'pendente') return propostaPendente(ctx, mes, situacao);
 
-  const montar = (peso) => botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoModelo(mes) });
+  const montar = (peso) => botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoConstrutor(mes) });
   let vazio;
   if (situacao.estado === 'efetiva') {
     vazio = estadoVazio(`A escala de ${doMes} já vale: todos aceitaram a proposta.`,
@@ -588,7 +577,8 @@ export function telaProposta(ctx, mes) {
         botao({ rotulo: 'Sincronizar agora', peso: 'primario', icone: 'sincronizar', aoClicar: () => estado.sincronizarAgora() }),
         montar('secundario')));
   } else {
-    vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês com a semana modelo.`, montar('primario'));
+    // A semana modelo saiu da tela (o construtor a substitui): a frase é a do plano do construtor.
+    vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês: o app sugere os dias pelo saldo de cada um.`, montar('primario'));
   }
   return { titulo, conteudo: [cabecalho({ titulo, voltar }), vazio, linhaDeSincronia(ctx)] };
 }

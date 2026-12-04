@@ -1,16 +1,17 @@
 /**
  * proposta.js (ui) — a proposta da escala do mês fora da tela dela
- * (telas/proposta.js): o calendário de uma proposta, as frases de quem cede o
- * dia e de quem não pode ficar com ele, a faixa que Mês e Agora mostram
- * enquanto falta aceite, e o passo que faz a escala valer num aparelho sem
- * GitHub. A tela do modelo (telas/modelo.js) e a da proposta usam as mesmas
- * peças, para mostrarem o mês do mesmo jeito.
+ * (telas/proposta.js): o calendário de uma proposta, a folha de escolher quem
+ * fica com um dia, as frases de quem cede o dia e de quem não pode ficar com
+ * ele, a faixa que Mês e Agora mostram enquanto falta aceite, e o passo que
+ * faz a escala valer num aparelho sem GitHub. O construtor da escala
+ * (telas/construtor.js) e a tela da proposta usam as mesmas peças, para
+ * mostrarem o mês do mesmo jeito.
  *
  * A REGRA (dominio/propostas.js)
  * ------------------------------
  * A escala nova de um mês é uma proposta até todos os envolvidos aceitarem;
  * até lá vale a escala aceita, e o mês sem escala aceita fica sem ninguém. O
- * domínio responde (situacaoDaProposta, propostaDoModelo); aqui só se decide
+ * domínio responde (situacaoDaProposta, rebasearProposta); aqui só se decide
  * como mostrar.
  *
  * O CALENDÁRIO DA PROPOSTA
@@ -26,6 +27,14 @@
  * de fora do mês não são da proposta: só o número, recuado, e fora do leitor
  * de tela. O dia de feriado ativo leva o número sublinhado, "Feriado: Natal" no
  * rótulo e, na legenda, a frase do sublinhado (ui/feriado.js, o mesmo de Mês).
+ *
+ * No construtor, o dia FIXO (o que a pessoa escolheu, e que Sugerir de novo
+ * não refaz) leva o alfinete, o ícone `fixo`, sobre o canto da foto, e
+ * "Fixo" no rótulo, logo depois da pessoa: "Sexta, 8 de janeiro: Carla Dias.
+ * Fixo. Feriado: Corpus Christi. Ausentes: Ana Lima (férias)". O construtor
+ * não destaca o que muda em relação à escala aceita (a legenda dele não fala
+ * disso), e o dia que se toca tem um id (idDoDia), para o foco voltar a ele
+ * depois que a escolha redesenha o calendário.
  *
  * FAZER VALER SEM GITHUB
  * ----------------------
@@ -46,13 +55,13 @@
  */
 import { ausentesNoDia } from '../dominio/ausencias.js';
 import { chaveDe, diaDaSemana, diasDaSemana, diasDoMes, ehMes, gradeDoMes } from '../dominio/datas.js';
-import { ajustesDe, nomeDe } from '../dominio/escala.js';
+import { ajustesDe, nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { diaEncerrado, pessoaDoDia } from '../dominio/plantao.js';
-import { situacaoDaProposta } from '../dominio/propostas.js';
+import { situacaoDaProposta, validarDiaDaProposta } from '../dominio/propostas.js';
 import { DIAS_CURTOS, diaLongo, fraseDeQuemFalta, listarDias, maiuscula, primeiroNome, tituloDoMes } from '../dominio/textos.js';
 import { ausentesDoDia, hojeDePlantao } from './ausencia.js';
-import { avisar, faixa } from './componentes.js';
-import { h } from './dom.js';
+import { abrirFolha, avisar, botao, faixa } from './componentes.js';
+import { h, icone } from './dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from './feriado.js';
 import { avatar } from './pessoa.js';
 
@@ -108,9 +117,9 @@ export function focarNaProposta(mes) {
   (document.getElementById(ID_DOS_MEUS_DIAS) ?? document.querySelector('#conteudo h1'))?.focus();
 }
 
-/** A rota do modelo, já no mês. */
-export function rotaDoModelo(mes) {
-  return `#/modelo/${mes}`;
+/** A rota do construtor da escala, já no mês (#/modelo, a de antes, é apelido dela). */
+export function rotaDoConstrutor(mes) {
+  return `#/montar/${mes}`;
 }
 
 /**
@@ -155,16 +164,28 @@ function quem(documento, id) {
 }
 
 /**
- * O calendário de uma proposta, ou da prévia dela.
+ * O id do botão de um dia, no calendário que se toca: o foco volta a ele
+ * depois que uma escolha redesenha o calendário.
+ * @param {string} dia
+ * @returns {string}
+ */
+export function idDoDia(dia) {
+  return `calendario-dia-${dia}`;
+}
+
+/**
+ * O calendário de uma proposta, ou do rascunho do construtor.
  * @param {object} ctx o contexto do app
  * @param {object} opcoes
  * @param {string} opcoes.mes "AAAA-MM"
  * @param {Record<string, string|null>} opcoes.dias quem fica com cada dia do mês
  * @param {string} opcoes.rotulo o nome do grupo para o leitor de tela
  * @param {(dia: string) => void} [opcoes.aoTocar] sem ele, nenhum dia se toca
+ * @param {Record<string, string|null>} [opcoes.fixos] os dias fixos do construtor, que levam o alfinete
+ * @param {boolean} [opcoes.destacar] destaca o dia que muda de pessoa em relação à escala aceita (a proposta, sim; o construtor, não)
  * @returns {HTMLElement}
  */
-export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
+export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar, fixos = null, destacar = true }) {
   const { estado, agora } = ctx;
   const documento = estado.documento;
   const { primeiroDia, horaPassagem } = ajustesDe(documento);
@@ -183,11 +204,13 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
     const pessoa = id !== null && Object.hasOwn(documento.pessoas, id) ? documento.pessoas[id] : null;
     const encerrado = diaEncerrado(dia, agora, horaPassagem);
     // Muda de pessoa: o dia é de alguém na escala aceita, e a proposta o dá a outra pessoa ou a ninguém.
-    const muda = !encerrado && aceita[dia] !== null && id !== aceita[dia];
+    const muda = destacar && !encerrado && aceita[dia] !== null && id !== aceita[dia];
+    const fixo = fixos !== null && Object.hasOwn(fixos, dia);
     const ausentes = ausentesDoDia(documento, dia);
     const feriado = feriados.get(dia);
     const descricao = [
       `${maiuscula(diaLongo(dia))}${dia === hoje ? ', hoje' : ''}: ${id === null ? 'ninguém' : nomeDe(documento, id)}`,
+      fixo && 'Fixo',
       muda && `Na escala aceita: ${nomeDe(documento, aceita[dia])}`,
       encerrado && 'Já passou',
       feriado !== undefined && fraseDoFeriado(feriado),
@@ -195,19 +218,21 @@ export function calendarioDaProposta(ctx, { mes, dias, rotulo, aoTocar }) {
     ].filter(Boolean).join('. ');
     const props = {
       class: 'calendario-dia',
-      dataset: { encerrado, muda, ausencia: ausentes.length > 0, feriado: feriado !== undefined },
+      dataset: { encerrado, muda, ausencia: ausentes.length > 0, feriado: feriado !== undefined, fixo },
       'aria-current': dia === hoje ? 'date' : null,
     };
+    // O alfinete fica sobre o canto da foto: o ícone é decorativo, e "Fixo" vai no rótulo.
+    const foto = fixo ? h('span', { class: 'calendario-foto' }, avatar(pessoa, 32), icone('fixo')) : avatar(pessoa, 32);
     if (aoTocar && !encerrado) {
-      return h('button', { ...props, type: 'button', 'aria-label': descricao, onclick: () => aoTocar(dia) },
+      return h('button', { ...props, id: idDoDia(dia), type: 'button', 'aria-label': descricao, onclick: () => aoTocar(dia) },
         h('span', { class: 'calendario-numero' }, numero),
-        avatar(pessoa, 32),
+        foto,
         h('span', { class: 'calendario-nome' }, pessoa ? primeiroNome(pessoa.nome) : ''));
     }
     // Só leitura: o desenho fica fora do leitor de tela, e a frase inteira vai num texto escondido.
     return h('div', props,
       h('span', { class: 'calendario-numero', 'aria-hidden': 'true' }, numero),
-      avatar(pessoa, 32),
+      foto,
       h('span', { class: 'calendario-nome', 'aria-hidden': 'true' }, pessoa ? primeiroNome(pessoa.nome) : ''),
       h('span', { class: 'sr-only' }, descricao));
   };
@@ -239,6 +264,69 @@ export function legendaDoCalendario(ctx, mes, calendario, { tocavel }) {
   return h('p', { class: 'apoio-texto' }, frases.join(' '));
 }
 
+/**
+ * Uma opção da folha de um dia: a pessoa, e o motivo quando ela não pode
+ * ficar com o dia (a opção fica desabilitada, com o motivo legível: o desvio
+ * registrado em AGENTS.md).
+ * @param {object} opcoes
+ * @param {{nome: string, foto: string|null}|null} opcoes.pessoa null é "Ninguém"
+ * @param {string} opcoes.rotulo
+ * @param {string|null} opcoes.motivo
+ * @param {boolean} opcoes.escolhida quem está no dia agora
+ * @param {() => void} opcoes.aoEscolher
+ * @returns {HTMLElement}
+ */
+export function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
+  return h('li', {},
+    h('button', { class: 'opcao-pessoa', type: 'button', 'aria-pressed': escolhida ? 'true' : 'false', disabled: Boolean(motivo), onclick: aoEscolher },
+      avatar(pessoa, 40),
+      h('span', { class: 'opcao-pessoa-texto' },
+        h('span', { class: 'opcao-pessoa-nome' }, rotulo),
+        motivo && h('span', { class: 'opcao-pessoa-motivo' }, motivo)),
+      escolhida && h('span', { class: 'opcao-pessoa-marca' }, 'Neste dia')));
+}
+
+/**
+ * A folha comum de um dia em que se escolhe quem fica com o celular (o
+ * construtor): as frases do dia, "Quem fica com o celular", com quem não pode
+ * ficar com ele desabilitado e com o motivo (validarDiaDaProposta), e
+ * "Ninguém"; embaixo, uma ação a mais, se vier ("Soltar este dia"). Escolher
+ * e a ação fecham a folha antes de chamar quem a abriu, que redesenha a tela e
+ * leva o foco: fechar devolve o foco ao dia que abriu a folha, e o redesenho
+ * o tira do ar.
+ * @param {object} ctx
+ * @param {object} opcoes
+ * @param {string} opcoes.dia
+ * @param {string[]} opcoes.linhas as frases do dia, cada uma com o ponto
+ * @param {string|null} opcoes.atual quem está no dia
+ * @param {(pessoa: string|null) => void} opcoes.aoEscolher
+ * @param {{rotulo: string, aoClicar: () => void}|null} [opcoes.extra]
+ * @returns {Promise<string>} resolve quando a folha fecha
+ */
+export function abrirFolhaDoDia(ctx, { dia, linhas, atual, aoEscolher, extra = null }) {
+  const documento = ctx.estado.documento;
+  return abrirFolha({
+    titulo: maiuscula(diaLongo(dia)),
+    conteudo: (fechar) => {
+      const depoisDeFechar = (acao) => () => {
+        fechar();
+        acao();
+      };
+      return h('div', { class: 'pilha' },
+        linhas.map((linha) => h('p', { class: 'corpo-texto' }, linha)),
+        h('section', { class: 'secao' },
+          h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular'),
+          h('ul', { class: 'lista-pessoas' },
+            pessoasAtivas(documento).map((pessoa) => opcaoDoDia({
+              pessoa, rotulo: pessoa.nome, motivo: validarDiaDaProposta(documento, dia, pessoa.id),
+              escolhida: pessoa.id === atual, aoEscolher: depoisDeFechar(() => aoEscolher(pessoa.id)),
+            })),
+            opcaoDoDia({ pessoa: null, rotulo: 'Ninguém', motivo: null, escolhida: atual === null, aoEscolher: depoisDeFechar(() => aoEscolher(null)) }))),
+        extra && h('div', { class: 'acoes' }, botao({ rotulo: extra.rotulo, aoClicar: depoisDeFechar(extra.aoClicar) })));
+    },
+  });
+}
+
 /** "de férias" ou "indisponível": a ausência de alguém num dia, no meio da frase. */
 function comoEstaAusente(documento, pessoa, dia) {
   const ausencia = ausentesNoDia(documento, dia).find((registro) => registro.pessoa === pessoa);
@@ -260,7 +348,8 @@ function agrupar(itens, chaveDe) {
 }
 
 /**
- * As substituições (propostaDoModelo, rebasearProposta) em frases, uma por
+ * As substituições (propostaDoModelo, rebasearProposta e o começo do rascunho
+ * do construtor, dominio/rascunho.js) em frases, uma por
  * quem cede e quem fica: "Ana está de férias: Bruno fica com seg, 7 e qui, 10
  * de dez." e, no Refazer, "Velho saiu do revezamento: Bruno fica com sáb, 9 de
  * jan." Com todos ausentes, o dia fica sem ninguém; no modelo, o dia de quem
@@ -333,7 +422,7 @@ export function faixaDoMes(ctx, mes, { semEscala, montar }) {
     else frases.push(`Todos aceitaram a escala de ${doMes}. ${estado.ligada ? 'Ela passa a valer na próxima sincronia.' : 'Abra a proposta para ela passar a valer.'}`);
     acao = h('a', { href: rotaDaProposta(mes) }, `Ver a proposta de ${doMes}`);
   } else if (montar && frases.length) {
-    acao = h('a', { href: rotaDoModelo(mes) }, `Montar a escala de ${doMes}`);
+    acao = h('a', { href: rotaDoConstrutor(mes) }, `Montar a escala de ${doMes}`);
   }
   if (!frases.length) return null;
   return faixa(h('div', { class: 'pilha-curta' }, frases.map((frase) => h('p', {}, frase)), acao), situacao.estado === 'pendente' ? 'alerta' : 'neutro');

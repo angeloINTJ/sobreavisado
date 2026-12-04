@@ -14,9 +14,14 @@
  *
  * USO
  * ---
- *   npm pack lucide-static            # baixa lucide-static-<versão>.tgz
+ *   npm pack lucide-static@1.87.0     # baixa lucide-static-1.87.0.tgz
  *   tar xzf lucide-static-*.tgz       # extrai em ./package
  *   node tools/gen_sprite.mjs package/icons
+ *
+ * O sprite de hoje é o do lucide-static 1.87.0: gerado com ele, o anterior ao
+ * ícone `fixo` saiu igual byte a byte (conferido em 2026-12-04). Com outra
+ * versão, o desenho de um ícone pode mudar: confira o diff do sprite antes de
+ * gravar, e anote aqui a versão nova.
  *
  * O traço (1,5 px), a cor (currentColor) e os tamanhos (20 e 24) não ficam no
  * sprite: são da classe .ic, em app/css/app.css.
@@ -69,6 +74,7 @@ const ICONES = {
   pessoa: 'user-round',
   entrar: 'log-in',
   ausencia: 'calendar-x',
+  fixo: 'pin',
 };
 
 /**

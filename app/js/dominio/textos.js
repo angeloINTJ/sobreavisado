@@ -1,5 +1,5 @@
 /**
- * textos.js — como datas, prazos e nomes aparecem na tela.
+ * textos.js — como datas, prazos, nomes e saldos aparecem na tela.
  *
  * Escrito à mão, e não com Intl.DateTimeFormat, por dois motivos: o formato
  * de "sex, 4 de dez" muda entre versões de navegador (com e sem ponto, com e
@@ -213,6 +213,49 @@ export function fraseDeQuemFalta(nomes, doMes) {
  */
 export function fraseDoConflito(dias) {
   return `Você tem ${contar(dias, 'dia', 'dias')} de sobreaviso durante ${dias === 1 ? 'a sua ausência' : 'as suas ausências'}.`;
+}
+
+/**
+ * Quantos décimos de dia há num valor em 1/unidade de dia, sem o sinal,
+ * arredondados à casa mais perto (a metade sobe). Só com inteiros: o valor e a
+ * unidade são inteiros (justica.js), e a conta não passa por vírgula
+ * flutuante, que poderia arredondar uma metade exata para baixo.
+ */
+function decimosDeDia(valor, unidade) {
+  if (!Number.isInteger(valor) || !Number.isInteger(unidade) || unidade < 1) {
+    throw new TypeError(`Saldo inválido: ${String(valor)} em 1/${String(unidade)} de dia`);
+  }
+  return Math.floor((20 * Math.abs(valor) + unidade) / (2 * unidade));
+}
+
+/**
+ * Um número de dias, sem o sinal e com uma casa: "4 dias", "1 dia", "0,5
+ * dia", "3,5 dias". O plural vale a partir de 2 e no zero ("zero dias"); de
+ * 0,1 a 1,9 fica no singular ("1,5 dia"), como se fala.
+ * @param {number} valor inteiro, em 1/unidade de dia
+ * @param {number} unidade inteiro positivo: quantas partes tem um dia
+ * @returns {string}
+ * @throws {TypeError} se o valor ou a unidade não são inteiros, ou a unidade não é positiva
+ */
+export function quantosDias(valor, unidade) {
+  const decimos = decimosDeDia(valor, unidade);
+  const numero = decimos % 10 === 0 ? String(decimos / 10) : `${Math.floor(decimos / 10)},${decimos % 10}`;
+  return `${numero} ${decimos === 0 || decimos >= 20 ? 'dias' : 'dia'}`;
+}
+
+/**
+ * Um saldo da justiça da escala numa frase (o painel do construtor):
+ * "em dia", "1,5 dia a mais", "2 dias a menos". O saldo positivo quer dizer
+ * que a pessoa ficou com mais dias que a parte justa. Arredondado a uma casa,
+ * o que dá zero é "em dia", dos dois lados.
+ * @param {number} saldo inteiro, em 1/unidade de dia (justica.js, balancoDoMes)
+ * @param {number} unidade inteiro positivo
+ * @returns {string}
+ * @throws {TypeError} se o saldo ou a unidade não são inteiros, ou a unidade não é positiva
+ */
+export function fraseDoSaldo(saldo, unidade) {
+  if (decimosDeDia(saldo, unidade) === 0) return 'em dia';
+  return `${quantosDias(saldo, unidade)} ${saldo > 0 ? 'a mais' : 'a menos'}`;
 }
 
 /**

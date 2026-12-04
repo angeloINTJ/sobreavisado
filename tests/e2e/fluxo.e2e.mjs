@@ -12,10 +12,12 @@
  *      chega com EXIF e é guardada sem ele; o formulário tem uma região viva
  *      só, que vazia não afasta a foto do Nome;
  *   2. a proposta do mês: o aparelho A monta a escala do mês do dia de
- *      plantão e a do próximo com a semana modelo (escolhendo quem usa o
- *      aparelho ali mesmo), e os dias continuam sem ninguém na escala aceita;
- *      Mês e Agora dizem quem falta aceitar; substituir a proposta pede
- *      confirmação; o segundo mês continua o rodízio sem regravar o modelo;
+ *      plantão e a do próximo no construtor justo (escolhendo quem usa o
+ *      aparelho ali mesmo), que abre com a sugestão do domínio, e os dias
+ *      continuam sem ninguém na escala aceita; o segundo mês, aberto pelo
+ *      apelido #/modelo, avisa que o anterior ainda espera aceite; Mês e Agora
+ *      dizem quem falta aceitar; montar de novo começa pela proposta, e
+ *      substituí-la pede confirmação;
  *   3. ligar ao GitHub: no arquivo só há cifra; o formulário e o de trocar o
  *      token têm uma região viva só, sem alerta dentro; "Pedir aceite" abre o
  *      WhatsApp de Bruno com o endereço da proposta e sem o convite, e diz
@@ -60,13 +62,24 @@
  *      escala não conhece, abrem "não encontrada" (a proposta de um mês que
  *      não existe e o pedido de id herdado ou malformado também); um endereço
  *      mal codificado abre "Página não encontrada", sem exceção;
- *   5c. a prévia do modelo diz quem fica no lugar de quem está de férias; a
- *      folha da proposta mostra quem está ausente desabilitado, com o motivo;
+ *   5c. o construtor deixa de fora quem está de férias; a folha da proposta
+ *      mostra quem está ausente desabilitado, com o motivo;
  *      Ana fica com um dia vazio (por decisão, e a folha diz o que a proposta
  *      põe nele), e a proposta fica para trás: ela não se aceita nem pede
  *      aceite, e "Refazer a proposta" é o primário; ela se refaz e mostra o
  *      choque; descartar pede confirmação, desistir não grava nada, e a
  *      descartada não muda a escala aceita;
+ *   5g. o construtor justo, num mês sem nada (aparelho A, com B ao lado):
+ *      #/modelo e #/montar abrem a mesma tela, e o seletor oferece 12 meses e
+ *      troca o mês com o foco nele, cada mês com o seu rascunho; tocar num dia
+ *      o fixa (o alfinete, o rótulo, o aviso e o foco, também com "Ninguém");
+ *      Sugerir de novo mantém os fixos e refaz o resto igual ao domínio;
+ *      soltar um dia e soltar todos; o painel bate com balancoDoMes e
+ *      fraseDoSaldo, a cada escolha, e a faixa diz quem fica à frente; uma
+ *      ausência marcada no aparelho B depois do rascunho faz o Propor recusar,
+ *      com a frase do plano e sem gravar; sem espaço no aparelho, o Propor diz
+ *      que não guardou, sem gravar nem avisar, e o foco volta ao botão; com
+ *      espaço, grava, avisa e leva à proposta, e montar de novo começa por ela;
  *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
  *      ninguém, no aparelho e no GitHub; a proposta que ainda tem dias de quem
  *      saiu se refaz pela sugestão justa, e a frase diz quem fica com eles;
@@ -88,6 +101,10 @@
  *      ligado ou desligado, e o que se salvou deixa de ser rascunho. O que se
  *      espera sai do AGORA e do domínio, nunca de datas escritas: cada relógio
  *      muda o ano, e com ele a Páscoa;
+ *   5h. as frases de Pessoas (a ordem desempata a sugestão) e de Ajustes ("A
+ *      semana começa" muda só o desenho); "Salvar ajustes da escala" sem
+ *      espaço diz que não guardou, sem prometer salvo, nada muda, e o foco
+ *      volta ao botão; salvo, o foco fica no botão novo;
  *   5f. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
  *      monta passa a valer na hora; a proposta pronta que ainda não vale
  *      passa a valer por "Fazer a escala valer";
@@ -96,8 +113,9 @@
  *      o único 409 do GitHub é o das edições simultâneas.
  * Depois de cada ação que tira o botão tocado da tela (aceitar, recusar,
  * cancelar, descartar, refazer, fazer valer, escolher o dia na proposta,
- * ficar com o dia), o foco vai para o título ou para os dias de quem usa o
- * aparelho, e não cai no <body>.
+ * ficar com o dia, fixar e soltar o dia no construtor), o foco vai para o
+ * título, para os dias de quem usa o aparelho ou para o dia tocado, e não cai
+ * no <body>.
  *
  * Grava capturas de tela dos dois temas em tests/e2e/saida/ (fora do git),
  * para a revisão visual do checklist do ANGULO.md §8.
@@ -141,14 +159,16 @@ import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
 import { chaveDe, diasDoMes, gradeDoMes, somarDias } from '../../app/js/dominio/datas.js';
 import { proximoCarimbo } from '../../app/js/dominio/edicao.js';
-import { ajustesDe, maiorCarimbo, ordemDoRodizio } from '../../app/js/dominio/escala.js';
+import { ajustesDe, maiorCarimbo } from '../../app/js/dominio/escala.js';
+import { ausentesNoDia } from '../../app/js/dominio/ausencias.js';
 import { ehFeriado, feriadosDoAno, feriadosEntre } from '../../app/js/dominio/feriados.js';
+import { balancoDoMes, sugerirEscala } from '../../app/js/dominio/justica.js';
 import { mensagemDaResposta, mensagemDoAceiteDoMes, mensagemDoPedido } from '../../app/js/dominio/mensagens.js';
 import { canonico } from '../../app/js/dominio/mesclagem.js';
 import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
-import { envolvidos, propostaDoModelo, salvarProposta, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
+import { envolvidos, salvarProposta, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
 import {
-  agruparDias, diaCurto, diaLongo, fraseDeQuemFalta, intervaloDeDias, listarDias, maiuscula, tituloDoMes,
+  agruparDias, diaCurto, diaLongo, fraseDeQuemFalta, fraseDoSaldo, intervaloDeDias, listarDias, maiuscula, quantosDias, tituloDoMes,
 } from '../../app/js/dominio/textos.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -188,6 +208,10 @@ const FALHA_AO_GUARDAR_FERIADO = 'Não foi possível guardar o feriado neste apa
 /** Como cada tipo de feriado se lê na lista. */
 const TIPOS_DE_FERIADO = { nacional: 'Nacional', estadual: 'Estadual (RS)', municipal: 'Municipal (Montenegro)', marcado: 'Marcado por vocês' };
 const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
+/** As frases do construtor e do painel do saldo que não dependem dos dados, como o plano as dá. */
+const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
+const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
+const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -482,6 +506,9 @@ async function principal() {
      */
     const vigiarAvisos = (pagina) => pagina.evaluate(() => {
       window.avisosVistos = [];
+      // Um vigia por página: chamar de novo só zera o registro (dois vigias registrariam cada aviso duas vezes).
+      if (window.vigiandoAvisos) return;
+      window.vigiandoAvisos = true;
       new MutationObserver((mutacoes) => {
         for (const mutacao of mutacoes) for (const no of mutacao.addedNodes) window.avisosVistos.push(no.textContent);
       }).observe(document.getElementById('avisos'), { childList: true });
@@ -508,6 +535,90 @@ async function principal() {
       await esperarAte(async () => (await lerDoArmazem(pagina, 'aparelho')).eu === esperado, `${rotulo} usa o aparelho`);
     };
     const proposta = {};
+
+    // ---- o construtor: o que a tela mostra, lido do que o leitor de tela ouve, e o que o domínio diz que ela deve mostrar
+    const construtor = {};
+    /** A célula de um dia do mês no calendário à vista, pelo começo do rótulo ("Sexta, 8 de janeiro"). */
+    const celulaDoDia = (pagina, dia) => pagina.locator(`.calendario-dia:not([data-fora])[aria-label^="${rotuloDoDia(dia)}"]`);
+    /**
+     * Quem o calendário à vista põe em cada dia do mês, lido do rótulo de cada dia (o do botão, ou o texto escondido do dia
+     * que não se toca): "Sexta, 8 de janeiro: Carla Dias. Fixo" é de Carla. Devolve dia -> id, ou null para "ninguém".
+     */
+    const pessoasDoCalendario = async (pagina, documento, mes) => {
+      await pagina.locator('.calendario').waitFor();
+      const rotulos = await pagina.locator('.calendario-dia:not([data-fora])').evaluateAll((celulas) => celulas.map((celula) => (
+        celula.getAttribute('aria-label') ?? celula.querySelector('.sr-only')?.textContent ?? '')));
+      const dias = diasDoMes(mes);
+      assert.equal(rotulos.length, dias.length, `${mes}: uma célula para cada dia do mês`);
+      const porNome = new Map(Object.entries(documento.pessoas).map(([id, cadastro]) => [cadastro.nome, id]));
+      return Object.fromEntries(dias.map((dia, indice) => {
+        const rotulo = rotulos[indice];
+        assert.ok(rotulo.startsWith(rotuloDoDia(dia)), `${dia}: o rótulo começa pelo dia: ${rotulo}`);
+        const nome = rotulo.slice(rotulo.indexOf(': ') + 2).split('. ')[0];
+        assert.ok(nome === 'ninguém' || porNome.has(nome), `${dia}: o rótulo diz uma pessoa da escala: ${rotulo}`);
+        return [dia, nome === 'ninguém' ? null : porNome.get(nome)];
+      }));
+    };
+    /**
+     * Espera o construtor desenhar o calendário do mês. A troca de mês muda a rota, e a URL muda antes de a tela nova ser
+     * desenhada (o hashchange vem depois): sem esperar o calendário do mês, o passo leria a tela de antes.
+     */
+    const esperarOMes = (pagina, mes) => pagina.getByRole('group', { name: `Rascunho da escala de ${nomeDoMes(mes)}`, exact: true }).waitFor();
+    /** Diz se a pessoa está ausente no dia, pelo domínio. */
+    const ausenteNoDia = (documento, pessoa, dia) => ausentesNoDia(documento, dia).some((ausente) => ausente.pessoa === pessoa);
+    /** "1 dia", "2 dias": a contagem das linhas do painel. */
+    const contagem = (quantos, um, varios) => (quantos === 1 ? `1 ${um}` : `${quantos} ${varios}`);
+    /**
+     * Confere o painel "Como fica o saldo" contra balancoDoMes com os dias que o calendário deve mostrar, cada saldo pela
+     * fraseDoSaldo; devolve o balanço.
+     */
+    const conferirOPainel = async (pagina, documento, mes, dias) => {
+      const balanco = balancoDoMes(documento, mes, dias);
+      const doMes = nomeDoMes(mes);
+      const linhas = await pagina.locator('.linha-saldo').evaluateAll((itens) => itens.map((item) => ({
+        nome: item.querySelector('.linha-saldo-nome').textContent,
+        dias: item.querySelector('.linha-saldo-dias').textContent,
+        total: item.querySelector('.linha-saldo-total').textContent,
+        feriados: item.querySelector('.linha-saldo-feriados').textContent,
+      })));
+      assert.deepEqual(linhas, balanco.pessoas.map((linha) => ({
+        nome: documento.pessoas[linha.pessoa].nome,
+        dias: `${linha.dias === 0 ? `Nenhum dia em ${doMes}` : `${contagem(linha.dias, 'dia', 'dias')} em ${doMes}`}${linha.feriados ? `, ${contagem(linha.feriados, 'feriado', 'feriados')}` : ''}`,
+        total: `Saldo antes: ${fraseDoSaldo(linha.antes.total, balanco.unidade)}. Depois: ${fraseDoSaldo(linha.depois.total, balanco.unidade)}.`,
+        feriados: `Feriados: ${fraseDoSaldo(linha.depois.feriados, balanco.unidade)}.`,
+      })), `${mes}: o painel é o balanço do domínio, nas frases de fraseDoSaldo`);
+      assert.equal(await pagina.getByText(NOTA_DO_SALDO, { exact: true }).count(), 1, 'a nota do painel é a do plano');
+      return balanco;
+    };
+    /** A maior diferença entre os saldos "depois" de um balanço, e quem está à frente e atrás (o primeiro na ordem, no empate). */
+    const diferencaDoBalanco = ({ pessoas }) => {
+      let [frente, atras] = [pessoas[0], pessoas[0]];
+      for (const linha of pessoas) {
+        if (linha.depois.total > frente.depois.total) frente = linha;
+        if (linha.depois.total < atras.depois.total) atras = linha;
+      }
+      return { frente: frente.pessoa, atras: atras.pessoa, diferenca: frente.depois.total - atras.depois.total };
+    };
+    /** Faz a ação e espera o aviso passageiro com esta frase aparecer depois dela (o registro de vigiarAvisos), mesmo que repita o anterior. */
+    const comAviso = async (pagina, frase, acao) => {
+      const antes = (await avisosVistos(pagina)).length;
+      await acao();
+      await esperarAte(async () => (await avisosVistos(pagina)).slice(antes).includes(frase), `o aviso "${frase}"`);
+    };
+    /** Escolhe quem fica com um dia no construtor: toca no dia, escolhe na folha e espera o aviso. */
+    const escolherNoConstrutor = async (pagina, documento, dia, pessoa) => {
+      const folha = pagina.locator('dialog.folha');
+      const nome = pessoa === null ? 'Ninguém' : documento.pessoas[pessoa].nome;
+      const aviso = `${maiuscula(diaCurto(dia))} ${pessoa === null ? 'fica sem ninguém' : `fica com ${nome.split(' ')[0]}`}. O dia ficou fixo.`;
+      await comAviso(pagina, aviso, async () => {
+        await celulaDoDia(pagina, dia).click();
+        await folha.getByRole('heading', { name: rotuloDoDia(dia) }).waitFor();
+        await folha.getByRole('button', { name: new RegExp(`^${nome}`) }).click();
+        await folha.waitFor({ state: 'detached' });
+      });
+    };
+    /** As regiões vivas do construtor: três (os avisos da sugestão, a faixa do saldo e o resultado do Propor), nenhuma dentro de outra. */
+    const TRES_REGIOES_VIVAS = [{ viva: 'polite', dentroDeOutra: false }, { viva: 'polite', dentroDeOutra: false }, { viva: 'polite', dentroDeOutra: false }];
 
     await passo('primeira abertura: estado vazio que diz o que fazer; a página vê o AGORA do teste, na hora local do Node', async () => {
       // O instrumento antes do alvo: o relógio da página é o AGORA, e a hora local dela é a do Node.
@@ -564,8 +675,8 @@ async function principal() {
       await a.getByRole('link', { name: 'Cancelar' }).click();
     });
 
-    await passo('montar a escala do mês: quem usa o aparelho é escolhido ali mesmo, e a proposta não mexe na escala aceita', async () => {
-      // O mês do dia de plantão do AGORA (o primeiro que o modelo oferece, e o da faixa da tela Agora) e o seguinte:
+    await passo('montar a escala do mês: quem usa o aparelho é escolhido ali mesmo, o construtor abre com a sugestão do domínio, e a proposta não mexe na escala aceita', async () => {
+      // O mês do dia de plantão do AGORA (o primeiro que o construtor oferece, e o da faixa da tela Agora) e o seguinte:
       // aceitos os dois, há alguém de sobreaviso agora e dias de sobra daqui para a frente. No dia 1, antes da
       // passagem, é o mês que está acabando; no último dia, depois da passagem, só um dia dele ainda não acabou.
       const inicial = await lerDoArmazem(a, 'documento');
@@ -577,18 +688,24 @@ async function principal() {
       await a.goto(`${base}#/mes/${mesA}`);
       await a.getByText(`${maiuscula(nomeDoMes(mesA))} ainda não tem escala aceita.`).waitFor();
       await a.getByRole('link', { name: 'Montar a escala do mês' }).click();
+      assert.equal(new URL(a.url()).hash, `#/montar/${mesA}`, 'Mês abre o construtor já no mês');
       // Quem monta conta como tendo aceitado: sem saber quem usa o aparelho, a tela pergunta ali mesmo.
       await a.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
       const escolhaDoMes = a.getByLabel('Mês', { exact: true });
       await escolhaDoMes.waitFor();
-      await esperarAte(() => a.evaluate(() => document.activeElement?.id === 'modelo-mes'), 'o foco foi para o Mês depois de escolher quem usa o aparelho');
-      assert.equal(await escolhaDoMes.inputValue(), mesA, 'o modelo abre no mês da tela Mês');
+      await esperarFoco(a, 'construtor-mes', 'depois de escolher quem usa o aparelho');
+      assert.equal(await escolhaDoMes.inputValue(), mesA, 'o construtor abre no mês da tela Mês');
       assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês');
-      assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'o formulário do modelo tem uma região viva só');
-      // Num mês sem escala aceita, muda cada dia que ainda não acabou (o modelo põe alguém em todos): um só, no último dia do mês.
-      await a.getByText(`${abertos.length === 1 ? 'Muda 1 dia' : `Mudam ${abertos.length} dias`} em relação à escala aceita de ${nomeDoMes(mesA)}.`).waitFor();
-      assert.equal(await a.locator('.previa .calendario-dia[data-muda]').count(), 0, 'num mês sem escala aceita, o destaque não pinta o mês inteiro');
-      await capturar(a, '04-modelo');
+      assert.deepEqual(await regioesDaProposta(a), TRES_REGIOES_VIVAS, 'o construtor tem três regiões vivas, nenhuma dentro de outra');
+      // Sem proposta nem escala aceita, o rascunho é a sugestão do domínio, sem nenhum dia fixo.
+      const sugestao = sugerirEscala(inicial, mesA, AGORA).dias;
+      assert.deepEqual(await pessoasDoCalendario(a, inicial, mesA), sugestao, 'o calendário é a sugestão do domínio');
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 0, 'nenhum dia começa fixo');
+      assert.equal(await a.locator('.calendario-dia[data-muda]').count(), 0, 'o construtor não pinta o que muda em relação à escala aceita');
+      assert.match(await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).getAttribute('class'), /\bbotao-primario\b/, 'Propor é o primário');
+      assert.equal(await a.locator('main .botao-primario').count(), 1, 'e o único primário da tela');
+      assert.equal(await a.getByRole('button', { name: 'Soltar os dias fixos' }).isDisabled(), true, 'sem dia fixo, não há o que soltar');
+      await capturar(a, '04-construtor');
 
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesA).toLocaleLowerCase('pt-BR')}` }).waitFor();
@@ -598,9 +715,9 @@ async function principal() {
       assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'a escolha fica guardada neste aparelho');
       assert.equal(documento.propostas[mesA].autor, ana);
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
-      assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'o modelo põe alguém em cada dia que ainda não acabou');
-      assert.equal(documento.modelo.girar, true);
-      assert.equal(documento.modelo.ancora, `${mesA}-01`, 'sem modelo gravado, o rodízio começa no dia 1 do mês');
+      assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
+      assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
+      assert.equal(documento.modelo, null, 'o construtor não grava a semana modelo');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -626,17 +743,27 @@ async function principal() {
       assert.ok(rotulos.length >= 28 && rotulos.every((rotulo) => /: ninguém(\.|$)/.test(rotulo)), 'no calendário, os dias do mês continuam sem ninguém');
     });
 
-    await passo('a proposta do mês seguinte continua o rodízio sem regravar o modelo; substituí-la pede confirmação; Mês e Agora dizem quem falta aceitar', async () => {
-      const { mesB } = proposta;
+    await passo('a proposta do mês seguinte, pelo apelido #/modelo: o aviso do mês anterior que espera aceite; montar de novo começa pela proposta, e substituí-la pede confirmação; Mês e Agora dizem quem falta aceitar', async () => {
+      const { mesA, mesB } = proposta;
       const antes = await lerDoArmazem(a, 'documento');
+      // #/modelo/<mês>, a rota da semana modelo, abre o construtor no mês da rota.
       await a.goto(`${base}#/modelo/${mesB}`);
-      assert.equal(await a.getByLabel('Mês', { exact: true }).inputValue(), mesB, 'o modelo abre no mês da rota');
+      await esperarOMes(a, mesB);
+      assert.equal(await a.getByLabel('Mês', { exact: true }).inputValue(), mesB, 'o construtor abre no mês da rota');
+      // A sugestão só conta a escala aceita: com a proposta do mês anterior esperando aceite, a tela diz isso.
+      const avisoDoAnterior = `A proposta de ${nomeDoMes(mesA)} ainda espera aceite, e a sugestão de ${nomeDoMes(mesB)} não a conta. Para um ${nomeDoMes(mesB)} mais justo, monte-o depois que ${nomeDoMes(mesA)} valer.`;
+      const anteriorEspera = situacaoDaProposta(antes, mesA, AGORA).estado === 'pendente';
+      assert.equal(anteriorEspera, !proposta.soQuemMontou, 'o mês de antes espera aceite, a não ser que já valha');
+      assert.equal(await a.getByText(avisoDoAnterior, { exact: true }).count(), anteriorEspera ? 1 : 0,
+        `o aviso do mês anterior ${anteriorEspera ? 'aparece' : 'não aparece, porque o mês anterior já vale'}`);
+      const sugestao = sugerirEscala(antes, mesB, AGORA).dias;
+      assert.deepEqual(await pessoasDoCalendario(a, antes, mesB), sugestao, 'o rascunho é a sugestão do domínio');
+      if (anteriorEspera) await capturar(a, '04a-construtor-mes-anterior-espera');
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesB)}` }).click();
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
-      assert.deepEqual(depois.modelo, antes.modelo, 'a semana e a repetição não mudaram: o modelo, com a âncora, fica como estava');
-      assert.deepEqual(depois.propostas[mesB].dias, propostaDoModelo(antes, antes.modelo, ordemDoRodizio(antes), mesB).dias,
-        'os dias são os do modelo com a âncora gravada');
+      assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
+      assert.equal(depois.modelo, null, 'o construtor não grava a semana modelo');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -648,13 +775,17 @@ async function principal() {
       assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês', 'a rota da proposta acende o destino Mês');
       await capturar(a, '05-proposta');
 
-      // Montar de novo um mês que já tem proposta esperando aceite: o aviso vem antes, a confirmação depois, e desistir não grava nada.
-      await a.goto(`${base}#/modelo/${mesB}`);
-      await a.getByText(`${maiuscula(nomeDoMes(mesB))} já tem uma proposta esperando aceite.`).waitFor();
+      // Montar de novo um mês que já tem proposta esperando aceite: o rascunho começa por ela, sem dia fixo, o aviso vem
+      // antes, a confirmação depois, e desistir não grava nada.
+      await a.goto(`${base}#/montar/${mesB}`);
+      await esperarOMes(a, mesB);
+      await a.getByText(`${maiuscula(nomeDoMes(mesB))} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`, { exact: true }).waitFor();
+      assert.deepEqual(await pessoasDoCalendario(a, depois, mesB), depois.propostas[mesB].dias, 'o rascunho começa pelos dias da proposta');
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 0, 'e nenhum dia começa fixo');
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesB)}` }).click();
       const dialogo = a.locator('dialog.dialogo');
       await dialogo.getByRole('heading', { name: `Substituir a proposta de ${nomeDoMes(mesB)}?` }).waitFor();
-      await capturar(a, '04b-modelo-substituir');
+      await capturar(a, '04b-construtor-substituir');
       await dialogo.getByRole('button', { name: 'Cancelar' }).click();
       await dialogo.waitFor({ state: 'detached' });
       assert.deepEqual(await lerDoArmazem(a, 'documento'), depois, 'desistir não grava nada');
@@ -756,7 +887,7 @@ async function principal() {
       // Os dias que a tela mostra como de Bruno são os dele na proposta.
       const documento = await lerDoArmazem(b, 'documento');
       const dias = Object.keys(documento.propostas[mesB].dias).filter((dia) => documento.propostas[mesB].dias[dia] === bruno).sort();
-      assert.ok(dias.length > 0, 'o modelo dá dias a Bruno no mês');
+      assert.ok(dias.length > 0, 'a sugestão dá dias a Bruno no mês');
       assert.deepEqual(await b.locator('#proposta-meus-dias li > span:first-child').allInnerTexts(),
         agruparDias(dias).map((bloco) => maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))));
       // Uma região viva só, sem outra dentro, e fora da grade: vazia, ela não afasta o botão da lista.
@@ -1100,7 +1231,7 @@ async function principal() {
       const bruno = Object.keys(docB.pessoas).find((id) => docB.pessoas[id].nome === 'Bruno Reis');
       const hoje = hojeDe(docB);
       const diasDeBruno = Object.keys(docB.dias).filter((dia) => dia >= hoje && docB.dias[dia].p === bruno).sort();
-      assert.ok(diasDeBruno.length >= 2, 'o modelo dá a Bruno pelo menos dois dias daqui para a frente');
+      assert.ok(diasDeBruno.length >= 2, 'a sugestão dá a Bruno pelo menos dois dias daqui para a frente');
       Object.assign(ferias, { bruno, hoje, fim: diasDeBruno[1] });
 
       await b.getByRole('link', { name: 'Marcar ausência' }).click();
@@ -1501,9 +1632,9 @@ async function principal() {
       await contextoA.setOffline(false);
     });
 
-    await passo('o modelo diz quem fica no lugar de quem está de férias; a folha da proposta desabilita quem está ausente; Ana fica com um dia vazio, e a proposta que ficou para trás se refaz e mostra o choque', async () => {
-      const { ana, bruno } = proposta;
-      // O mês depois do seguinte: sem escala aceita, e as férias de Ana numa semana inteira dele (ela tem dia em toda semana).
+    await passo('o construtor deixa de fora quem está de férias; a folha da proposta desabilita quem está ausente; Ana fica com um dia vazio, e a proposta que ficou para trás se refaz e mostra o choque', async () => {
+      const { ana } = proposta;
+      // O mês depois do seguinte: sem escala aceita, e as férias de Ana numa semana inteira dele.
       const mesC = mesSeguinte(proposta.mesB);
       proposta.mesC = mesC;
       const [inicio, fim] = [`${mesC}-08`, `${mesC}-14`];
@@ -1515,14 +1646,18 @@ async function principal() {
       await a.getByRole('button', { name: 'Salvar ausência' }).click();
       await a.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
 
-      // A prévia diz quem cede e quem fica, numa frase por par, com os dias juntos.
+      // O rascunho é a sugestão do domínio, que não dá a Ana nenhum dia das férias; o dia delas tem o ponto e o nome dela no rótulo.
       const documento = await lerDoArmazem(a, 'documento');
-      const { substituicoes } = propostaDoModelo(documento, documento.modelo, ordemDoRodizio(documento), mesC);
-      const cedidos = substituicoes.map((troca) => troca.dia);
-      assert.ok(cedidos.length > 0 && substituicoes.every((troca) => troca.de === ana && troca.para === bruno), 'Ana cede os dias dela a Bruno, o próximo da ordem');
-      await a.goto(`${base}#/modelo/${mesC}`);
-      await a.locator('.previa .faixa').getByText(`Ana está de férias: Bruno fica com ${listarDias(cedidos)}.`).waitFor();
-      await capturar(a, '15a-modelo-com-ferias');
+      const sugestao = sugerirEscala(documento, mesC, AGORA).dias;
+      assert.deepEqual(diasDoMes(mesC).filter((dia) => dia >= inicio && dia <= fim && sugestao[dia] === ana), [], 'a sugestão não dá a Ana nenhum dia das férias');
+      await a.goto(`${base}#/montar/${mesC}`);
+      await esperarOMes(a, mesC);
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesC), sugestao, 'o calendário é a sugestão do domínio');
+      assert.notEqual(await celulaDoDia(a, inicio).getAttribute('data-ausencia'), null, 'o dia das férias tem o ponto');
+      assert.match(await celulaDoDia(a, inicio).getAttribute('aria-label'), /Ausentes: Ana Lima \(férias\)/, 'e o rótulo diz quem está ausente');
+      await a.getByText(`${LEGENDA_DO_CONSTRUTOR}`).waitFor();
+      await a.getByText('Ponto: alguém ausente.').waitFor();
+      await capturar(a, '15a-construtor-com-ferias');
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesC)}` }).click();
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesC).toLocaleLowerCase('pt-BR')}` }).waitFor();
       // O calendário da proposta marca os feriados do mês como o de Mês (aqui, com os dias tocáveis).
@@ -1640,6 +1775,298 @@ async function principal() {
         assert.equal(canonico(documento.dias), canonico(antes.dias), `e a escala aceita não mudou ${onde}`);
       }
       await capturar(a, '15f-proposta-descartada');
+    });
+
+    // ---- o construtor justo, num mês sem nada: o aparelho A monta, e o B marca uma ausência no meio
+    await passo('construtor: #/modelo e #/montar abrem a mesma tela; o seletor oferece 12 meses a partir do de plantão e troca o mês com o foco nele', async () => {
+      const { mesA, mesC } = proposta;
+      const mesD = mesSeguinte(mesC);
+      construtor.mesD = mesD;
+      const documento = await lerDoArmazem(a, 'documento');
+      assert.equal((await lerDoArmazem(a, 'aparelho')).eu, proposta.ana, 'o aparelho A está com Ana');
+      await vigiarAvisos(a);
+      const titulo = a.getByRole('heading', { level: 1, name: 'Montar a escala do mês' });
+      const escolhaDoMes = a.getByLabel('Mês', { exact: true });
+      // #/modelo, a rota da semana modelo, é apelido do construtor; sem mês, vale o do dia de plantão.
+      await a.goto(`${base}#/modelo`);
+      await titulo.waitFor();
+      await esperarOMes(a, mesA);
+      assert.equal(await escolhaDoMes.inputValue(), mesA, 'sem mês na rota, o do dia de plantão');
+      assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês', 'o construtor acende o destino Mês');
+      const oferecidos = [mesA];
+      while (oferecidos.length < 12) oferecidos.push(mesSeguinte(oferecidos.at(-1)));
+      assert.deepEqual(await escolhaDoMes.locator('option').evaluateAll((opcoes) => opcoes.map((opcao) => opcao.value)), oferecidos,
+        'doze meses, a partir do de plantão');
+      assert.deepEqual(await escolhaDoMes.locator('option').allInnerTexts(), oferecidos.map(tituloDe), 'cada um com o título do mês');
+      await a.goto(`${base}#/modelo/${mesD}`);
+      await esperarOMes(a, mesD);
+      assert.equal(await escolhaDoMes.inputValue(), mesD, '#/modelo/<mês> abre o mês da rota');
+      // O seletor troca o mês pela rota, e o foco continua nele (a troca de rota levaria o foco ao título).
+      await a.goto(`${base}#/montar`);
+      await esperarOMes(a, mesA);
+      await escolhaDoMes.selectOption(mesD);
+      await esperarAte(async () => new URL(a.url()).hash === `#/montar/${mesD}`, 'a rota passou ao mês escolhido');
+      await esperarOMes(a, mesD);
+      await esperarFoco(a, 'construtor-mes', 'depois de trocar o mês no seletor');
+      assert.equal(await escolhaDoMes.inputValue(), mesD);
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), sugerirEscala(documento, mesD, AGORA).dias,
+        'o mês sem proposta e sem escala aceita abre com a sugestão do domínio');
+      assert.equal(await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesD)}` }).count(), 1, 'o primário diz o mês');
+      await a.getByText(LEGENDA_DO_CONSTRUTOR).waitFor();
+    });
+
+    await passo('construtor: tocar num dia o fixa (o alfinete, o rótulo, o aviso e o foco), também com "Ninguém"; o painel acompanha a escolha; cada mês guarda o seu rascunho', async () => {
+      const { mesA } = proposta;
+      const { mesD } = construtor;
+      const { bruno, carla } = proposta;
+      const documento = await lerDoArmazem(a, 'documento');
+      const rascunho = { ...sugerirEscala(documento, mesD, AGORA).dias };
+      // Um dia de Bruno vai para Carla, que não está ausente nele.
+      const dia = diasDoMes(mesD).find((chave) => rascunho[chave] === bruno && !ausenteNoDia(documento, carla, chave));
+      assert.ok(dia, 'a sugestão dá a Bruno um dia em que Carla pode ficar');
+      const folha = a.locator('dialog.folha');
+      await celulaDoDia(a, dia).click();
+      await folha.getByRole('heading', { name: rotuloDoDia(dia) }).waitFor();
+      // A folha comum: quem está no dia e de onde vem, e quem fica com o celular, com "Ninguém".
+      await folha.getByText('Na sugestão: Bruno Reis.', { exact: true }).waitFor();
+      await folha.getByRole('heading', { name: 'Quem fica com o celular' }).waitFor();
+      await folha.getByRole('button', { name: /^Ninguém/ }).waitFor();
+      assert.equal(await folha.getByRole('button', { name: 'Soltar este dia' }).count(), 0, 'o dia solto não oferece soltar');
+      await capturar(a, '19a-construtor-folha-do-dia');
+      await comAviso(a, `${maiuscula(diaCurto(dia))} fica com Carla. O dia ficou fixo.`, async () => {
+        await folha.getByRole('button', { name: /^Carla Dias/ }).click();
+        await folha.waitFor({ state: 'detached' });
+      });
+      // O calendário se redesenhou com o alfinete: o foco volta ao dia tocado, e não cai no <body>.
+      await esperarFoco(a, `calendario-dia-${dia}`, 'depois de fixar o dia');
+      const celula = celulaDoDia(a, dia);
+      assert.notEqual(await celula.getAttribute('data-fixo'), null, 'o dia fixo é marcado');
+      assert.equal(await celula.locator('.calendario-foto svg use').getAttribute('href'), 'assets/icones.svg#i-fixo', 'com o alfinete sobre a foto');
+      assert.ok((await celula.getAttribute('aria-label')).startsWith(`${rotuloDoDia(dia)}: Carla Dias. Fixo`), 'o rótulo diz a pessoa e "Fixo"');
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 1, 'só o dia tocado é fixo');
+      rascunho[dia] = carla;
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), rascunho, 'só o dia tocado mudou');
+      // O painel acompanha a escolha, sem esperar Sugerir de novo.
+      await conferirOPainel(a, documento, mesD, rascunho);
+      assert.equal(await a.getByRole('button', { name: 'Soltar os dias fixos' }).isEnabled(), true, 'com um dia fixo, há o que soltar');
+
+      // "Ninguém" também fixa o dia.
+      const vazio = diasDoMes(mesD).find((chave) => chave > dia && rascunho[chave] !== null);
+      await escolherNoConstrutor(a, documento, vazio, null);
+      await esperarFoco(a, `calendario-dia-${vazio}`, 'depois de fixar o dia com "Ninguém"');
+      assert.ok((await celulaDoDia(a, vazio).getAttribute('aria-label')).startsWith(`${rotuloDoDia(vazio)}: ninguém. Fixo`), '"Ninguém" fixo');
+      rascunho[vazio] = null;
+      await conferirOPainel(a, documento, mesD, rascunho);
+      await capturar(a, '19b-construtor-dias-fixos');
+
+      // Cada mês guarda o seu rascunho: ir a outro mês pelo seletor e voltar não perde os dias fixos.
+      const escolhaDoMes = a.getByLabel('Mês', { exact: true });
+      await escolhaDoMes.selectOption(mesA);
+      await esperarAte(async () => new URL(a.url()).hash === `#/montar/${mesA}`, 'a rota passou ao mês de plantão');
+      await esperarOMes(a, mesA);
+      await esperarFoco(a, 'construtor-mes', 'depois de trocar o mês');
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 0, 'o outro mês tem o rascunho dele, sem os fixos deste');
+      await escolhaDoMes.selectOption(mesD);
+      await esperarAte(async () => new URL(a.url()).hash === `#/montar/${mesD}`, 'a rota voltou ao mês do rascunho');
+      await esperarOMes(a, mesD);
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 2, 'de volta, os dois dias continuam fixos');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), rascunho, 'e o rascunho é o mesmo');
+      Object.assign(construtor, { rascunho, fixos: { [dia]: carla, [vazio]: null } });
+    });
+
+    await passo('construtor: "Sugerir de novo" mantém os fixos e refaz o resto, igual ao domínio, e diz se algo mudou', async () => {
+      const { mesD, fixos } = construtor;
+      const documento = await lerDoArmazem(a, 'documento');
+      const esperado = sugerirEscala(documento, mesD, AGORA, fixos).dias;
+      const mudou = diasDoMes(mesD).some((dia) => esperado[dia] !== construtor.rascunho[dia]);
+      const sugerir = a.getByRole('button', { name: 'Sugerir de novo' });
+      await comAviso(a, mudou ? 'Sugestão refeita em volta de 2 dias fixos.' : 'A sugestão continua a mesma.', () => sugerir.click());
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), esperado, 'o calendário é a sugestão do domínio em volta dos fixos');
+      for (const [dia, pessoa] of Object.entries(fixos)) {
+        assert.equal(esperado[dia], pessoa, `${dia} continua com a escolha`);
+        assert.notEqual(await celulaDoDia(a, dia).getAttribute('data-fixo'), null, `${dia} continua com o alfinete`);
+      }
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 2);
+      await esperarFoco(a, 'construtor-sugerir', 'depois de Sugerir de novo');
+      await conferirOPainel(a, documento, mesD, esperado);
+      // Sem nada mudado na escala, de novo dá o mesmo.
+      await comAviso(a, 'A sugestão continua a mesma.', () => sugerir.click());
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), esperado);
+      construtor.rascunho = esperado;
+    });
+
+    await passo('construtor: soltar um dia tira o alfinete e deixa a pessoa; "Soltar os dias fixos" solta o resto, fica desabilitado e o foco vai para Sugerir de novo', async () => {
+      const { mesD, fixos, rascunho } = construtor;
+      const documento = await lerDoArmazem(a, 'documento');
+      const [primeiro, segundo] = Object.keys(fixos).sort();
+      const nome = (id) => (id === null ? 'ninguém' : documento.pessoas[id].nome);
+      const folha = a.locator('dialog.folha');
+      await celulaDoDia(a, primeiro).click();
+      await folha.getByText(`Fixo: ${nome(fixos[primeiro])}.`, { exact: true }).waitFor();
+      await comAviso(a, `${maiuscula(diaCurto(primeiro))} deixou de ser fixo.`, async () => {
+        await folha.getByRole('button', { name: 'Soltar este dia' }).click();
+        await folha.waitFor({ state: 'detached' });
+      });
+      await esperarFoco(a, `calendario-dia-${primeiro}`, 'depois de soltar o dia');
+      assert.equal(await celulaDoDia(a, primeiro).getAttribute('data-fixo'), null, 'o dia solto perde o alfinete');
+      assert.equal((await celulaDoDia(a, primeiro).getAttribute('aria-label')).includes('Fixo'), false, 'e o "Fixo" do rótulo');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), rascunho, 'soltar não muda a pessoa do dia');
+      // O dia solto ficou com a escolha de antes, e não com a sugestão: a folha diz só quem está nele.
+      await celulaDoDia(a, primeiro).click();
+      await folha.getByText(`Neste dia: ${nome(fixos[primeiro])}.`, { exact: true }).waitFor();
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      const soltarTodos = a.getByRole('button', { name: 'Soltar os dias fixos' });
+      await comAviso(a, `${maiuscula(diaCurto(segundo))} deixou de ser fixo.`, () => soltarTodos.click());
+      assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 0, 'nenhum dia fixo');
+      assert.equal(await soltarTodos.isDisabled(), true, 'sem dia fixo, o botão fica desabilitado');
+      // O navegador tira o foco do botão desabilitado: ele vai para a ação seguinte, e não cai no <body>.
+      await esperarFoco(a, 'construtor-sugerir', 'depois de soltar os dias fixos');
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), rascunho, 'e as pessoas continuam onde estavam');
+    });
+
+    await passo('construtor: o painel bate com balancoDoMes e fraseDoSaldo; com dias fixos demais para Ana, a faixa diz quem fica à frente; soltos, a faixa manda sugerir; sugerido de novo, o saldo volta', async () => {
+      const { mesD } = construtor;
+      const { ana, carla } = proposta;
+      const documento = await lerDoArmazem(a, 'documento');
+      const rascunho = { ...construtor.rascunho };
+      await conferirOPainel(a, documento, mesD, rascunho);
+      const faixaDoSaldo = a.locator('#construtor-saldo-alerta');
+      assert.equal(await faixaDoSaldo.innerText(), '', 'com a sugestão, a diferença não passa de 3 dias');
+      // Os dias de Carla vão para Ana, um a um, até a diferença passar de 3 dias.
+      const deCarla = diasDoMes(mesD).filter((dia) => rascunho[dia] === carla && !ausenteNoDia(documento, ana, dia));
+      let balanco = balancoDoMes(documento, mesD, rascunho);
+      const fixados = [];
+      while (diferencaDoBalanco(balanco).diferenca <= 3 * balanco.unidade) {
+        const dia = deCarla[fixados.length];
+        assert.ok(dia, 'Carla tem dias que Ana pode pegar');
+        await escolherNoConstrutor(a, documento, dia, ana);
+        rascunho[dia] = ana;
+        fixados.push(dia);
+        balanco = balancoDoMes(documento, mesD, rascunho);
+      }
+      assert.ok(fixados.length >= 2, 'mais de um dia, para "Soltar os dias fixos" falar no plural');
+      await conferirOPainel(a, documento, mesD, rascunho);
+      const { frente, atras, diferenca } = diferencaDoBalanco(balanco);
+      assert.equal(frente, ana, 'Ana, com os dias fixos, fica à frente');
+      const [deFrente, deTras] = [documento.pessoas[frente].nome.split(' ')[0], documento.pessoas[atras].nome.split(' ')[0]];
+      const quanto = quantosDias(diferenca, balanco.unidade);
+      await faixaDoSaldo.locator('.faixa-alerta').getByText(
+        `Com os dias fixos, ${deFrente} fica ${quanto} à frente de ${deTras}. Solte alguns dias de ${deFrente} e toque em Sugerir de novo.`, { exact: true }).waitFor();
+      assert.deepEqual(await regioesDaProposta(a), TRES_REGIOES_VIVAS, 'com a faixa, ainda três regiões vivas, nenhuma dentro de outra');
+      await capturar(a, '19c-construtor-saldo-com-faixa');
+
+      // Soltos, os dias continuam com Ana: a faixa manda sugerir, sem dizer que é a sugestão.
+      await comAviso(a, `${fixados.length} dias deixaram de ser fixos.`, () => a.getByRole('button', { name: 'Soltar os dias fixos' }).click());
+      await faixaDoSaldo.getByText(`${deFrente} fica ${quanto} à frente de ${deTras} neste mês. Toque em Sugerir de novo para dividir os dias pelo saldo.`, { exact: true }).waitFor();
+      await conferirOPainel(a, documento, mesD, rascunho);
+
+      // Sugerido de novo, sem fixos, o mês volta à sugestão do domínio, e a faixa sai.
+      const esperado = sugerirEscala(documento, mesD, AGORA).dias;
+      await comAviso(a, 'Sugestão refeita, sem dias fixos.', () => a.getByRole('button', { name: 'Sugerir de novo' }).click());
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), esperado);
+      const final = await conferirOPainel(a, documento, mesD, esperado);
+      assert.ok(diferencaDoBalanco(final).diferenca <= 3 * final.unidade, 'a sugestão deixa a diferença em até 3 dias');
+      await esperarAte(async () => (await faixaDoSaldo.innerText()) === '', 'a faixa do saldo saiu');
+      construtor.rascunho = esperado;
+    });
+
+    await passo('construtor: uma ausência marcada no aparelho B depois do rascunho faz "Propor" recusar com a frase do plano, sem gravar', async () => {
+      const { mesD, rascunho } = construtor;
+      const { bruno } = proposta;
+      // Bruno, no aparelho B, marca que está indisponível num dia que o rascunho de A dá a ele.
+      const dia = diasDoMes(mesD).find((chave) => rascunho[chave] === bruno);
+      assert.ok(dia, 'o rascunho dá a Bruno algum dia');
+      assert.equal((await lerDoArmazem(b, 'aparelho')).eu, bruno, 'o aparelho B está com Bruno');
+      await b.goto(`${base}#/ausencias/nova`);
+      await b.getByLabel('Indisponível').check();
+      await b.getByLabel('Início').fill(dia);
+      await b.getByLabel('Fim', { exact: true }).fill(dia);
+      await b.getByRole('button', { name: 'Salvar ausência' }).click();
+      await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      await esperarSemPendencia(b, 'a ausência de Bruno subiu');
+      // A sincroniza: a ausência chega, e o construtor (um formulário) não se redesenha sozinho.
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return ausenteNoDia(await lerDoArmazem(a, 'documento'), bruno, dia);
+      }, 'a ausência de Bruno chegou ao aparelho A', 20_000);
+      await esperarSemPendencia(a, 'A sem nada para subir');
+      assert.equal(await a.getByRole('heading', { level: 1, name: 'Montar a escala do mês' }).count(), 1, 'A continua no construtor');
+      assert.deepEqual(await pessoasDoCalendario(a, await lerDoArmazem(a, 'documento'), mesD), rascunho, 'com o rascunho de antes');
+      assert.equal(await celulaDoDia(a, dia).getAttribute('data-ausencia'), null, 'e sem o ponto no dia, que a sincronia não desenhou');
+
+      const antes = await lerDoArmazem(a, 'documento');
+      const sincroniaAntes = await lerDoArmazem(a, 'sincronia');
+      const propor = a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesD)}` });
+      await propor.click();
+      const regiao = a.locator('#construtor-resultado');
+      await regiao.locator('.faixa-alerta').getByText(
+        `Bruno marcou que está indisponível em ${diaCurto(dia)} depois que você montou o mês. Toque em Sugerir de novo para refazer esse dia.`, { exact: true }).waitFor();
+      // A tela, que a sincronia não redesenhou, passa a mostrar a ausência no dia que a recusa cita, com a mesma pessoa.
+      assert.notEqual(await celulaDoDia(a, dia).getAttribute('data-ausencia'), null, 'o dia citado ganha o ponto');
+      assert.match(await celulaDoDia(a, dia).getAttribute('aria-label'), /Ausentes: Bruno Reis \(indisponível\)/, 'e o rótulo diz quem está ausente');
+      assert.deepEqual(await pessoasDoCalendario(a, antes, mesD), rascunho, 'a recusa não muda o rascunho');
+      assert.deepEqual(await lerDoArmazem(a, 'documento'), antes, 'a recusa não grava nada');
+      assert.deepEqual(await lerDoArmazem(a, 'sincronia'), sincroniaAntes, 'nem deixa nada para subir');
+      assert.equal(antes.propostas[mesD], undefined, 'o mês continua sem proposta');
+      assert.equal(await a.getByRole('heading', { level: 1, name: 'Montar a escala do mês' }).count(), 1, 'e a tela fica');
+      await esperarFoco(a, 'construtor-propor', 'depois da recusa, no botão tocado');
+      assert.deepEqual(await regioesDaProposta(a), TRES_REGIOES_VIVAS, 'a recusa entra numa região viva que já existia');
+      await capturar(a, '19d-construtor-propor-recusado');
+    });
+
+    await passo('construtor: sem espaço, "Propor" diz que não guardou, sem gravar nem avisar, e o foco volta ao botão; com espaço, grava a sugestão de agora, avisa e leva à proposta; montar de novo começa pela proposta', async () => {
+      const { mesD } = construtor;
+      const { ana } = proposta;
+      const documento = await lerDoArmazem(a, 'documento');
+      const esperado = sugerirEscala(documento, mesD, AGORA).dias;
+      await comAviso(a, 'Sugestão refeita, sem dias fixos.', () => a.getByRole('button', { name: 'Sugerir de novo' }).click());
+      assert.deepEqual(await pessoasDoCalendario(a, documento, mesD), esperado, 'Sugerir de novo refaz o dia de quem ficou ausente');
+      assert.equal(await a.locator('#construtor-resultado').innerText(), '', 'e tira a recusa, que já não vale');
+
+      // Sem espaço no aparelho, a falha fica junto do botão, nenhum aviso de "salva" sai, nada é gravado, a tela fica, e o
+      // foco volta ao botão: a falha de verdade chega depois de um quadro, quando o navegador já tirou o foco do botão
+      // desabilitado (falharProximaGravacao).
+      const propor = a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesD)}` });
+      await esperarSemPendencia(a, 'A sem nada para subir');
+      await falharProximaGravacao(a, 'documento');
+      const avisosAntes = (await avisosVistos(a)).length;
+      await propor.click();
+      await a.locator('#construtor-resultado .faixa-perigo').getByText(
+        'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.', { exact: true }).waitFor();
+      assert.deepEqual((await avisosVistos(a)).slice(avisosAntes), [], 'salvar antes de anunciar: sem espaço, nenhum "Proposta salva"');
+      assert.deepEqual(await lerDoArmazem(a, 'documento'), documento, 'sem espaço, nada é gravado');
+      assert.equal(await a.getByRole('heading', { level: 1, name: 'Montar a escala do mês' }).count(), 1, 'a tela fica, com o rascunho');
+      assert.equal(await propor.isEnabled(), true, 'o botão volta, para tentar de novo');
+      await esperarFoco(a, 'construtor-propor', 'depois da falha ao guardar a proposta');
+      assert.deepEqual(await regioesDaProposta(a), TRES_REGIOES_VIVAS, 'a falha entra numa região viva que já existia');
+
+      await comAviso(a, `Proposta de ${nomeDoMes(mesD)} salva. Ela vale quando todos com dia no mês aceitarem.`,
+        () => a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesD)}` }).click());
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesD).toLocaleLowerCase('pt-BR')}` }).waitFor();
+      // A rota mudou: o foco vai para o título da proposta, e não cai no <body>.
+      await esperarFoco(a, 'H1', 'depois de propor');
+      const depois = await lerDoArmazem(a, 'documento');
+      assert.deepEqual(depois.propostas[mesD].dias, esperado, 'o gravado é o rascunho, a sugestão do domínio');
+      assert.equal(depois.propostas[mesD].estado, 'pendente');
+      assert.equal(depois.propostas[mesD].autor, ana);
+      assert.ok(depois.aceites[`${mesD}/${ana}`], 'quem propõe conta como tendo aceitado');
+      assert.equal(canonico(depois.dias), canonico(documento.dias), 'propor não muda a escala aceita');
+
+      // Montar de novo começa pela proposta.
+      await a.goto(`${base}#/montar/${mesD}`);
+      await esperarOMes(a, mesD);
+      await a.getByText(`${maiuscula(nomeDoMes(mesD))} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`, { exact: true }).waitFor();
+      assert.deepEqual(await pessoasDoCalendario(a, depois, mesD), depois.propostas[mesD].dias, 'o rascunho começa pelos dias da proposta');
+
+      // Os passos seguintes contam com o mês sem proposta: ela é descartada, depois de subir.
+      await esperarSemPendencia(a, 'a proposta subiu');
+      await a.goto(`${base}#/proposta/${mesD}`);
+      await a.getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.locator('dialog.dialogo').getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.getByText(`A proposta de ${nomeDoMes(mesD)} foi descartada. Para mudar ${nomeDoMes(mesD)}, monte outra proposta.`).waitFor();
+      await convergir('os dois aparelhos depois do construtor');
     });
 
     await passo('tirar do revezamento é uma decisão: os dias de Carla que ainda vêm ficam sem ninguém, no aparelho e no GitHub', async () => {
@@ -2064,6 +2491,42 @@ async function principal() {
       await convergir('os dois aparelhos com os ajustes de antes');
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
       assert.deepEqual(ajustesDe(await lerDoArmazem(b, 'documento')), original, 'B também volta à hora e ao começo da semana de antes');
+    });
+
+    await passo('Pessoas e Ajustes dizem o que a ordem e o começo da semana fazem agora; sem espaço, "Salvar ajustes da escala" diz que não guardou, nada muda e o foco volta ao botão; salvo, o foco fica no botão', async () => {
+      await a.goto(`${base}#/pessoas`);
+      await a.getByText('A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.', { exact: true }).waitFor();
+      assert.equal(await a.getByText('semana modelo').count(), 0, 'Pessoas não fala mais da semana modelo');
+
+      await a.goto(`${base}#/ajustes`);
+      await vigiarAvisos(a);
+      await a.locator('[data-campo="primeiroDia"] .campo-ajuda').getByText('Muda só o desenho da semana e do mês.', { exact: true }).waitFor();
+      const original = ajustesDe(await lerDoArmazem(a, 'documento'));
+      const hora = a.getByLabel('Hora da passagem do celular');
+      const salvar = a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true });
+      const outraHora = original.horaPassagem === '04:44' ? '05:55' : '04:44';
+      await hora.fill(outraHora);
+
+      // A falha chega como a de verdade, depois de um quadro, quando o navegador já tirou o foco do botão desabilitado.
+      await esperarSemPendencia(a, 'a escala sem nada para subir');
+      await falharProximaGravacao(a, 'documento');
+      const avisosAntes = (await avisosVistos(a)).length;
+      await salvar.click();
+      await avisoDe(a, FALHA_AO_GUARDAR_AJUSTES).waitFor();
+      assert.deepEqual((await avisosVistos(a)).slice(avisosAntes), [FALHA_AO_GUARDAR_AJUSTES],
+        'salvar antes de anunciar: sem espaço, só o aviso da falha, e nenhum "Ajustes da escala salvos."');
+      assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original, 'sem espaço, nada é gravado');
+      assert.equal(await salvar.isEnabled(), true, 'o botão volta, para tentar de novo');
+      await esperarFoco(a, 'ajustes-salvar-escala', 'depois da falha ao guardar os ajustes');
+      assert.equal(await hora.inputValue(), outraHora, 'o que se digitou continua lá');
+      await capturar(a, '18g-ajustes-falha-ao-salvar');
+
+      // Com espaço, salva: a edição redesenha Ajustes, e o foco vai ao botão novo. A hora volta à de antes.
+      await hora.fill(original.horaPassagem);
+      await comAviso(a, 'Ajustes da escala salvos.', () => salvar.click());
+      await esperarFoco(a, 'ajustes-salvar-escala', 'depois de salvar os ajustes');
+      assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
+      await esperarSemPendencia(a, 'os ajustes subiram');
     });
 
     // ---- sem GitHub: o aparelho C, de uma pessoa só

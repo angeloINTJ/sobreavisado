@@ -26,7 +26,8 @@
  * O calendário é a escala aceita. A escala nova de um mês é uma proposta até
  * todos aceitarem (dominio/propostas.js): uma faixa no alto diz quem falta e
  * leva à proposta, e diz quando o mês ainda não tem escala aceita (os dias
- * ficam sem ninguém). "Montar a escala do mês" abre o modelo já neste mês.
+ * ficam sem ninguém). "Montar a escala do mês" abre o construtor da escala
+ * (telas/construtor.js) já neste mês.
  * Embaixo das ações, o acesso aos pedidos de troca (ui/pedido.js).
  */
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
@@ -42,7 +43,7 @@ import { h } from '../dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
-import { faixaDoMes, mesDePlantao, rotaDoModelo } from '../proposta.js';
+import { faixaDoMes, mesDePlantao, rotaDoConstrutor } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
 /** O carimbo da conferência que não grava (a prévia do pedido de troca). */
@@ -253,7 +254,7 @@ export function telaMes(ctx, parametro) {
       grade,
       legenda(grade),
       h('div', { class: 'acoes' },
-        botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoModelo(chave) }),
+        botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
       ),
       acessoAosPedidos(ctx),

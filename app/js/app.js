@@ -34,8 +34,8 @@ import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
 import { telaAusencia, telaAusencias } from './ui/telas/ausencias.js';
 import { telaConectar, telaConvite, telaEntrar } from './ui/telas/conexao.js';
+import { telaConstrutor } from './ui/telas/construtor.js';
 import { rotaDoMes, telaMes } from './ui/telas/mes.js';
-import { telaModelo } from './ui/telas/modelo.js';
 import { telaPassar } from './ui/telas/passar.js';
 import { telaPedido, telaPedidos } from './ui/telas/pedido.js';
 import { telaPessoa, telaPessoas } from './ui/telas/pessoas.js';
@@ -51,7 +51,7 @@ const DESTINOS = [
 
 /** Telas que pertencem a um destino sem começar com o nome dele. */
 const DESTINO_DE = {
-  modelo: 'mes', passar: 'mes', proposta: 'mes', pedido: 'mes', pedidos: 'mes', ausencias: 'pessoas', conectar: 'ajustes', convite: 'ajustes', entrar: '',
+  montar: 'mes', modelo: 'mes', passar: 'mes', proposta: 'mes', pedido: 'mes', pedidos: 'mes', ausencias: 'pessoas', conectar: 'ajustes', convite: 'ajustes', entrar: '',
 };
 
 /** As rotas. ":x" captura o segmento. A ordem importa: "pessoas/nova" antes de "pessoas/:id", e "ausencias/nova" antes de "ausencias/:id". */
@@ -59,8 +59,11 @@ const ROTAS = [
   ['', (ctx) => telaAgora(ctx)],
   ['mes', (ctx) => telaMes(ctx)],
   ['mes/:mes', (ctx, mes) => telaMes(ctx, mes)],
-  ['modelo', (ctx) => telaModelo(ctx)],
-  ['modelo/:mes', (ctx, mes) => telaModelo(ctx, mes)],
+  // O construtor da escala; #/modelo, a rota da semana modelo que ele substituiu, é apelido dele.
+  ['montar', (ctx) => telaConstrutor(ctx)],
+  ['montar/:mes', (ctx, mes) => telaConstrutor(ctx, mes)],
+  ['modelo', (ctx) => telaConstrutor(ctx)],
+  ['modelo/:mes', (ctx, mes) => telaConstrutor(ctx, mes)],
   ['proposta/:mes', (ctx, mes) => telaProposta(ctx, mes)],
   ['passar', (ctx) => telaPassar(ctx)],
   ['pedidos', (ctx) => telaPedidos(ctx)],

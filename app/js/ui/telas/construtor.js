@@ -1,0 +1,432 @@
+/**
+ * construtor.js (tela) — o construtor justo da escala do mês
+ * (#/montar/AAAA-MM; #/montar, #/modelo e #/modelo/AAAA-MM são apelidos).
+ * Mês e a proposta entram por aqui, pelo "Montar a escala do mês". O que se
+ * grava é uma proposta: ela só vale quando todos com dia no mês aceitarem, e
+ * até lá vale a escala aceita (dominio/propostas.js).
+ *
+ * UMA TELA SÓ
+ * -----------
+ * O calendário já vem sugerido (dominio/justica.js, sugerirEscala), ou com a
+ * proposta pendente do mês, ou com a escala aceita dele (dominio/rascunho.js,
+ * POR ONDE COMEÇA). Tocar num dia abre a folha dele (ui/proposta.js,
+ * abrirFolhaDoDia): escolher uma pessoa, ou "Ninguém", troca a pessoa e deixa o
+ * dia FIXO, com o alfinete; "Soltar este dia" tira o alfinete. "Sugerir de
+ * novo" refaz só os dias soltos, em volta dos fixos, e "Soltar os dias fixos"
+ * solta todos. O painel "Como fica o saldo" (ui/justica.js) acompanha cada
+ * escolha. "Propor a escala de janeiro" é o primário; "Cancelar" volta a Mês.
+ *
+ * O RASCUNHO
+ * ----------
+ * Vive só na memória deste módulo, um por mês (o seletor troca de mês e volta
+ * sem perder o que se montou), enquanto a pessoa está no construtor: sair dele
+ * (Propor, Cancelar, outra tela) o descarta, e a próxima visita começa de novo
+ * pela proposta, pela escala aceita ou pela sugestão. É um formulário: uma
+ * sincronia não redesenha a tela (app.js), para não apagar o que se monta; um
+ * aviso diz que a escala mudou em outro aparelho. Escolher, soltar e Sugerir
+ * de novo atualizam o próprio DOM (o calendário, a legenda, os avisos e o
+ * painel), lendo o documento de agora; o resto fica como foi desenhado.
+ *
+ * PROPOR
+ * ------
+ * Confere o rascunho contra o documento de agora (conferirRascunho): uma
+ * ausência marcada em outro aparelho depois do rascunho recusa sem gravar, a
+ * frase manda Sugerir de novo, e o calendário se redesenha com a ausência.
+ * Substituir uma proposta que já espera aceite pede confirmação. Grava por
+ * estado.editar(salvarProposta), conferindo de novo no documento que vai ser
+ * gravado (a sincronia pode ter chegado entre a conferência e a gravação), e
+ * só então avisa, vai para a proposta e a faz valer no aparelho sem GitHub
+ * (fazerValerNoAparelho). Se o aparelho não guarda, a tela diz isso junto do
+ * botão, e nenhum aviso de "salva" sai. Quem propõe conta como tendo aceitado,
+ * e por isso a tela precisa saber quem usa o aparelho: sem isso, pergunta ali
+ * mesmo.
+ *
+ * AS REGIÕES VIVAS
+ * ----------------
+ * Três, nenhuma dentro de outra: os avisos da sugestão, junto de "Sugerir de
+ * novo"; a faixa do saldo, no painel; e o resultado do Propor (a recusa, a
+ * falha ao guardar), junto do botão e no mesmo item da grade que ele (o padrão
+ * de telas/ausencias.js: vazia, ela não abre folga). Cada uma só muda quando
+ * o texto muda. O aviso de cada escolha vai no aviso passageiro.
+ *
+ * O FOCO
+ * ------
+ * Escolher e soltar redesenham o calendário, e o dia tocado sai do ar: o foco
+ * volta ao botão do mesmo dia (idDoDia). "Soltar os dias fixos" fica
+ * desabilitado sem fixo, e o navegador tira o foco do botão desabilitado: ele
+ * vai para "Sugerir de novo". O Propor desabilita o botão enquanto grava; se
+ * a gravação falha ou é recusada, o foco volta a ele. Trocar o mês muda a rota,
+ * e o foco volta ao seletor, e não ao título.
+ *
+ * O RELÓGIO
+ * ---------
+ * O desenho usa ctx.agora, o relógio do app. As ações usam o instante do
+ * toque: a tela é um formulário, que o relógio de cada minuto não redesenha, e
+ * um dia que se encerrou com ela aberta já fica com a escala aceita.
+ */
+import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { salvarProposta, situacaoDaProposta } from '../../dominio/propostas.js';
+import {
+  avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia, fraseDaEscolha, fraseDoSoltar,
+  frasesDosAvisos, soltarDia, soltarTodos, sugerirDeNovo,
+} from '../../dominio/rascunho.js';
+import { maiuscula } from '../../dominio/textos.js';
+import { ausentesDoDia } from '../ausencia.js';
+import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa } from '../componentes.js';
+import { h, preencher } from '../dom.js';
+import { LEGENDA_DO_FERIADO, feriadoDoDia, fraseDoFeriado } from '../feriado.js';
+import { painelDoSaldo } from '../justica.js';
+import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
+import {
+  abrirFolhaDoDia, calendarioDaProposta, fazerValerNoAparelho, frasesDasSubstituicoes, idDoDia, mesDePlantao, mesSeguinte, nomeDoMes,
+  partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
+} from '../proposta.js';
+import { rotaDoMes } from './mes.js';
+
+/** Quantos meses o seletor oferece, a partir do mês de plantão. */
+const MESES_OFERECIDOS = 12;
+const TITULO = 'Montar a escala do mês';
+const FALHA_AO_GUARDAR = 'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+
+const ID_DO_MES = 'construtor-mes';
+const ID_DE_SUGERIR = 'construtor-sugerir';
+const ID_DE_SOLTAR = 'construtor-soltar';
+const ID_DE_PROPOR = 'construtor-propor';
+const ID_DOS_AVISOS = 'construtor-avisos';
+const ID_DO_RESULTADO = 'construtor-resultado';
+
+/**
+ * Quem está num dia solto, na folha do dia, pela origem do rascunho: "Na
+ * sugestão: Bruno Reis." Depois de soltar (origem 'mista'), o dia solto pode
+ * ter a escolha de antes, e a folha diz só "Neste dia", como a de Mês.
+ */
+const SOLTO = { sugestao: 'Na sugestão', proposta: 'Na proposta', aceita: 'Na escala aceita', mista: 'Neste dia' };
+
+/**
+ * Os rascunhos desta visita ao construtor, por mês: {rascunho, avisos, resultado}.
+ * `avisos` são as frases da última sugestão (ou do começo), e `resultado`, a
+ * recusa ou a falha do último Propor ({texto, tom}), que volta a cada desenho.
+ */
+const rascunhos = new Map();
+/** O mês que está sendo proposto, para o botão continuar "Propondo…" se a tela for redesenhada no meio. */
+let propondo = null;
+/** O seletor trocou o mês: o foco volta a ele no desenho do mês novo. */
+let focarNoMes = false;
+
+/**
+ * Diz se a rota é do construtor (a de agora ou um apelido).
+ * @param {string} rota o fragmento, com o "#"
+ * @returns {boolean}
+ */
+export function ehRotaDoConstrutor(rota) {
+  return /^#\/(montar|modelo)(\/|$)/.test(rota);
+}
+
+// Sair do construtor encerra a visita e os rascunhos dela; trocar de mês nele, não.
+window.addEventListener('hashchange', () => {
+  if (!ehRotaDoConstrutor(location.hash)) rascunhos.clear();
+});
+
+/** As frases do começo de um rascunho: quem saiu de um dia da origem e os avisos da sugestão, sem repetir. */
+function avisosDoComeco(documento, { avisos, substituicoes }) {
+  return [...new Set([...frasesDasSubstituicoes(documento, substituicoes), ...frasesDosAvisos(documento, avisos)])];
+}
+
+/** A legenda do calendário do construtor: o que é o alfinete e o que Sugerir de novo faz e, à vista, o resto. */
+function legendaDoConstrutor(calendario) {
+  const frases = ['Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.'];
+  if (calendario.querySelector('[data-encerrado]')) frases.push('Os dias que já passaram ficam como estão na escala aceita.');
+  if (calendario.querySelector('[data-feriado]')) frases.push(LEGENDA_DO_FERIADO);
+  if (calendario.querySelector('[data-ausencia]')) frases.push('Ponto: alguém ausente.');
+  return frases.join(' ');
+}
+
+/** A faixa dos avisos: uma lista de frases, no tom de alerta, sem `role` (ela entra numa região viva). */
+function faixaDosAvisos(frases) {
+  return frases.length > 0 && faixa(h('ul', { class: 'lista-simples' }, frases.map((frase) => h('li', { class: 'linha-bloco' }, frase))), 'alerta');
+}
+
+/**
+ * O construtor da escala do mês.
+ * @param {object} ctx
+ * @param {string} [parametro] o mês da rota ("AAAA-MM"); fora dos meses oferecidos, vale o de plantão
+ * @returns {{titulo: string, conteudo: Node[], formulario: true}}
+ */
+export function telaConstrutor(ctx, parametro) {
+  const { estado, agora } = ctx;
+  const documento = estado.documento;
+  const primeiro = mesDePlantao(ctx);
+  const meses = Array.from({ length: MESES_OFERECIDOS }, (_, passo) => mesSeguinte(primeiro, passo));
+  const mes = meses.includes(parametro) ? parametro : primeiro;
+  const doMes = nomeDoMes(mes);
+  const voltar = { href: rotaDoMes(...partesDoMes(mes)), rotulo: 'Mês' };
+  const cabeca = cabecalho({ titulo: TITULO, voltar });
+
+  if (!pessoasAtivas(documento).length) {
+    return {
+      titulo: TITULO,
+      formulario: true,
+      conteudo: [cabeca, estadoVazio('Cadastre as pessoas do revezamento antes de montar a escala.',
+        botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
+    };
+  }
+  if (!pessoaDoAparelho(estado)) {
+    return {
+      titulo: TITULO,
+      formulario: true,
+      conteudo: [cabeca, seletorDeQuemUsa(ctx, {
+        id: 'construtor-eu',
+        explicacao: 'Quem monta a escala do mês conta como tendo aceitado a proposta. Diga quem usa este aparelho; dá para mudar depois em Ajustes.',
+        foco: () => document.getElementById(ID_DO_MES),
+      })],
+    };
+  }
+
+  if (!rascunhos.has(mes)) {
+    const comeco = comecarRascunho(documento, mes, agora);
+    rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
+  }
+  const { rascunho: inicial, resultado } = rascunhos.get(mes);
+
+  // ---- o mês
+  const escolhaDoMes = h('select', {
+    name: 'mes',
+    onchange: () => {
+      focarNoMes = true;
+      ctx.navegar(rotaDoConstrutor(escolhaDoMes.value));
+    },
+  }, meses.map((valor) => h('option', { value: valor, selected: valor === mes }, tituloDaChave(valor))));
+  if (focarNoMes) {
+    focarNoMes = false;
+    // app.js leva o foco ao título na troca de rota, logo depois deste desenho: o seletor o pega de volta em seguida.
+    requestAnimationFrame(() => escolhaDoMes.focus());
+  }
+
+  // ---- as partes que cada escolha redesenha
+  const lugarDoCalendario = h('div', {});
+  const legenda = h('p', { class: 'apoio-texto' });
+  const regiaoDosAvisos = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DOS_AVISOS });
+  const painel = painelDoSaldo(ctx, mes, doMes);
+  let avisosMostrados = null;
+
+  const focarNoDia = (dia) => (document.getElementById(idDoDia(dia)) ?? document.getElementById(ID_DE_SUGERIR))?.focus();
+
+  /** Guarda o rascunho novo e limpa o resultado do último Propor, que já não fala dele. */
+  const guardar = (mudancas) => {
+    rascunhos.set(mes, { ...rascunhos.get(mes), ...mudancas, resultado: null });
+    document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
+  };
+
+  /** Redesenha o calendário, a legenda, os avisos e o painel com o rascunho e o documento de agora. */
+  const desenharRascunho = () => {
+    const { rascunho, avisos } = rascunhos.get(mes);
+    const calendario = calendarioDaProposta({ ...ctx, agora: new Date() }, {
+      mes, dias: rascunho.dias, rotulo: `Rascunho da escala de ${doMes}`, aoTocar: abrirDia, fixos: rascunho.fixos, destacar: false,
+    });
+    preencher(lugarDoCalendario, calendario);
+    legenda.textContent = legendaDoConstrutor(calendario);
+    const texto = avisos.join('\n');
+    if (texto !== avisosMostrados) {
+      avisosMostrados = texto;
+      preencher(regiaoDosAvisos, faixaDosAvisos(avisos));
+    }
+    soltar.disabled = Object.keys(rascunho.fixos).length === 0;
+    painel.atualizar(rascunho);
+  };
+
+  /** Escolhe quem fica com o dia: o dia fica fixo, ou a frase diz por que não pode. */
+  const escolher = (dia, pessoa) => {
+    const atual = estado.documento;
+    const { rascunho, motivo } = escolherNoDia(atual, rascunhos.get(mes).rascunho, dia, pessoa, new Date());
+    if (motivo) {
+      // A folha mostrou a pessoa como possível, e a escala mudou depois (uma sincronia): o calendário se redesenha com ela.
+      desenharRascunho();
+      focarNoDia(dia);
+      avisar(motivo);
+      return;
+    }
+    guardar({ rascunho });
+    desenharRascunho();
+    focarNoDia(dia);
+    avisar(fraseDaEscolha(atual, dia, pessoa));
+  };
+
+  /** Solta um dia: ele fica com a pessoa e perde o alfinete. */
+  const soltarUm = (dia) => {
+    guardar({ rascunho: soltarDia(rascunhos.get(mes).rascunho, dia) });
+    desenharRascunho();
+    focarNoDia(dia);
+    avisar(fraseDoSoltar([dia]));
+  };
+
+  /** A folha do dia: quem está nele e se é fixo, o feriado, quem está ausente, e quem pode ficar com ele. */
+  function abrirDia(dia) {
+    const { rascunho } = rascunhos.get(mes);
+    const atual = estado.documento;
+    const pessoa = rascunho.dias[dia];
+    const nome = pessoa === null ? 'ninguém' : nomeDe(atual, pessoa);
+    const fixo = Object.hasOwn(rascunho.fixos, dia);
+    const feriado = feriadoDoDia(atual, dia);
+    const ausentes = ausentesDoDia(atual, dia);
+    abrirFolhaDoDia(ctx, {
+      dia,
+      atual: pessoa,
+      linhas: [
+        fixo ? `Fixo: ${nome}.` : `${SOLTO[rascunho.origem]}: ${nome}.`,
+        feriado !== null && `${fraseDoFeriado(feriado)}.`,
+        ausentes.length > 0 && `Ausentes neste dia: ${ausentes.join(', ')}.`,
+      ].filter(Boolean),
+      aoEscolher: (escolhida) => escolher(dia, escolhida),
+      extra: fixo ? { rotulo: 'Soltar este dia', aoClicar: () => soltarUm(dia) } : null,
+    });
+  }
+
+  // ---- as ações do rascunho
+  const sugerir = botao({
+    rotulo: 'Sugerir de novo', icone: 'sincronizar',
+    aoClicar: () => {
+      const atual = estado.documento;
+      const refeito = sugerirDeNovo(atual, rascunhos.get(mes).rascunho, new Date());
+      guardar({ rascunho: refeito.rascunho, avisos: frasesDosAvisos(atual, refeito.avisos) });
+      desenharRascunho();
+      avisar(refeito.frase);
+    },
+  });
+  sugerir.id = ID_DE_SUGERIR;
+  const soltar = botao({
+    rotulo: 'Soltar os dias fixos',
+    aoClicar: () => {
+      const { rascunho } = rascunhos.get(mes);
+      const dias = Object.keys(rascunho.fixos).sort();
+      if (!dias.length) return;
+      guardar({ rascunho: soltarTodos(rascunho) });
+      desenharRascunho();
+      // O botão ficou desabilitado, e o navegador tira o foco dele: o foco vai para a ação que vem depois de soltar.
+      document.getElementById(ID_DE_SUGERIR)?.focus();
+      avisar(fraseDoSoltar(dias));
+    },
+  });
+  soltar.id = ID_DE_SOLTAR;
+
+  // ---- propor
+  const rotuloDoPropor = `Propor a escala de ${doMes}`;
+  const regiaoDoResultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DO_RESULTADO },
+    resultado && faixa(resultado.texto, resultado.tom));
+  const propor = botao({
+    rotulo: propondo === mes ? 'Propondo…' : rotuloDoPropor, peso: 'primario', icone: 'modelo', desabilitado: propondo === mes,
+    aoClicar: () => proporEsteMes(ctx, mes, rotuloDoPropor, desenharRascunho),
+  });
+  propor.id = ID_DE_PROPOR;
+
+  const contexto = [
+    [avisoDaPropostaDoMes(documento, inicial, agora), 'neutro'],
+    [avisoDoMesAnterior(documento, mes, agora), 'alerta'],
+  ].filter(([frase]) => frase).map(([frase, tom]) => faixa(frase, tom));
+
+  const conteudo = [
+    cabeca,
+    campo({
+      id: ID_DO_MES, rotulo: 'Mês', controle: escolhaDoMes,
+      ajuda: 'A proposta cobre o mês inteiro e só vale quando todos com dia no mês aceitarem. Os dias que já passaram ficam como estão.',
+    }),
+    contexto,
+    lugarDoCalendario,
+    legenda,
+    // A região dos avisos e as ações são UM item da grade: vazia, a região não abre uma folga a mais.
+    h('div', {}, regiaoDosAvisos, h('div', { class: 'acoes' }, sugerir, soltar)),
+    painel.elemento,
+    h('div', {}, regiaoDoResultado, h('div', { class: 'acoes' }, propor, botao({ rotulo: 'Cancelar', peso: 'discreto', href: voltar.href }))),
+  ];
+  desenharRascunho();
+  return { titulo: TITULO, formulario: true, conteudo };
+}
+
+/**
+ * Mostra a recusa ou a falha do Propor na região viva e a guarda para os
+ * próximos desenhos do mês; a região rola até ficar à vista.
+ */
+function mostrarResultado(mes, texto, tom) {
+  const entrada = rascunhos.get(mes);
+  if (entrada) rascunhos.set(mes, { ...entrada, resultado: { texto, tom } });
+  const regiao = document.getElementById(ID_DO_RESULTADO);
+  regiao?.replaceChildren(faixa(texto, tom));
+  regiao?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Devolve o botão do Propor ao ar, com o rótulo e o foco: a falha e a recusa deixam a pessoa tentar de novo. */
+function devolverOPropor(rotulo) {
+  const botaoDoPropor = document.getElementById(ID_DE_PROPOR);
+  if (!botaoDoPropor) return;
+  botaoDoPropor.disabled = false;
+  botaoDoPropor.lastChild.textContent = rotulo;
+  botaoDoPropor.focus();
+}
+
+/**
+ * Propõe o rascunho do mês (veja PROPOR, no começo do arquivo).
+ * @param {object} ctx
+ * @param {string} mes
+ * @param {string} rotulo o rótulo do botão, para quando ele volta
+ * @param {() => void} redesenhar redesenha o rascunho com o documento de agora: a recusa mostra no calendário o que mudou
+ */
+async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
+  const { estado } = ctx;
+  const entrada = rascunhos.get(mes);
+  if (propondo || !entrada) return;
+  const { rascunho } = entrada;
+  const doMes = nomeDoMes(mes);
+  const agoraDoToque = new Date();
+  // Uma tentativa nova: o resultado da anterior sai da tela e da memória (um redesenho no meio o traria de volta).
+  rascunhos.set(mes, { ...entrada, resultado: null });
+  document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
+
+  // A escala pode ter mudado em outro aparelho depois do rascunho: conferir antes evita gravar (e subir) nada. A tela,
+  // que a sincronia não redesenhou, passa a mostrar a ausência (o ponto e o rótulo) no dia que a recusa cita.
+  const recusa = conferirRascunho(estado.documento, rascunho, agoraDoToque);
+  if (recusa) {
+    redesenhar();
+    mostrarResultado(mes, recusa, 'alerta');
+    return;
+  }
+  if (situacaoDaProposta(estado.documento, mes, agoraDoToque).estado === 'pendente' && !(await confirmar({
+    titulo: `Substituir a proposta de ${doMes}?`,
+    texto: `${maiuscula(doMes)} já tem uma proposta esperando aceite. A nova fica no lugar dela, e quem tiver algum dia mudado precisa aceitar de novo.`,
+    rotulo: 'Substituir a proposta',
+  }))) return;
+  // Quem usa o aparelho pode ter saído do revezamento enquanto a tela estava aberta.
+  const autor = pessoaDoAparelho(estado);
+  if (!autor) {
+    mostrarResultado(mes, 'Quem usa este aparelho saiu do revezamento. Escolha outra pessoa em Ajustes e tente de novo.', 'perigo');
+    return;
+  }
+
+  propondo = mes;
+  const botaoDoPropor = document.getElementById(ID_DE_PROPOR);
+  if (botaoDoPropor) {
+    botaoDoPropor.disabled = true;
+    botaoDoPropor.lastChild.textContent = 'Propondo…';
+  }
+  let motivo = null;
+  try {
+    await estado.editar((documento, carimbo) => {
+      motivo = conferirRascunho(documento, rascunho, agoraDoToque);
+      return motivo ? documento : salvarProposta(documento, mes, rascunho.dias, autor.id, agoraDoToque, carimbo);
+    });
+  } catch (erro) {
+    console.error(erro);
+    propondo = null;
+    mostrarResultado(mes, FALHA_AO_GUARDAR, 'perigo');
+    devolverOPropor(rotulo);
+    return;
+  }
+  propondo = null;
+  if (motivo) {
+    mostrarResultado(mes, motivo, 'alerta');
+    devolverOPropor(rotulo);
+    return;
+  }
+  rascunhos.delete(mes);
+  avisar(`Proposta de ${doMes} salva. Ela vale quando todos com dia no mês aceitarem.`);
+  ctx.navegar(rotaDaProposta(mes));
+  await fazerValerNoAparelho(ctx, mes);
+}
