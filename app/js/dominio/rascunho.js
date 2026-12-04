@@ -4,8 +4,8 @@
  *
  * O RASCUNHO
  * ----------
- * Um objeto {mes, dias, fixos, origem, propostaVista}, que vive só na
- * memória da tela:
+ * Um objeto {mes, dias, fixos, origem, propostaVista, baseVista}, que vive só
+ * na memória da tela:
  *   - dias: todos os dias do mês, dia -> id ou null ("Ninguém");
  *   - fixos: os dias que a pessoa escolheu, dia -> id ou null. Sugerir de
  *     novo refaz só os outros, os SOLTOS, em volta deles (justica.js,
@@ -19,7 +19,11 @@
  *     onde o rascunho começou, ou null. O rascunho vive enquanto a página
  *     está aberta, e outra versão pode chegar nesse meio tempo (de outro
  *     aparelho, ou da tela da proposta): ela não está no rascunho, e a faixa
- *     da proposta (avisoDaPropostaDoMes) não diz que está.
+ *     da proposta (avisoDaPropostaDoMes) não diz que está;
+ *   - baseVista: a escala aceita do mês que o rascunho viu, dia a dia (null
+ *     no dia sem ninguém), tomada quando ele começa e de novo a cada Sugerir
+ *     de novo. É contra ela que o Propor confere se a escala aceita mudou
+ *     depois (veja A ESCALA QUE MUDOU).
  * Nada aqui grava: cada função devolve um rascunho novo, e o de antes não
  * muda. Propor é da tela, por salvarProposta (propostas.js), depois de
  * conferirRascunho.
@@ -49,6 +53,23 @@
  * depois que o mês foi montado, e a tela de formulário não se redesenha
  * sozinha. A recusa diz o que mudou e manda Sugerir de novo, que refaz os
  * dias soltos e descarta, com aviso, o fixo que deixou de valer.
+ *
+ * A ESCALA QUE MUDOU
+ * ------------------
+ * É o defeito que a revisão da 0.2.0 achou na proposta, no construtor: o
+ * rascunho é montado antes, e uma troca aceita em outro aparelho depois dele
+ * (ou uma passagem, ou um dia vazio que alguém pegou) muda a escala aceita.
+ * Gravar os dias do rascunho com a base de agora desfaria a troca calado.
+ * Por isso o Propor (conferirRascunho, antes de gravar e dentro da edição)
+ * recusa o dia não encerrado cuja escala aceita mudou desde a baseVista, com
+ * "A escala de sex, 8 de jan mudou depois que você montou o mês: agora é de
+ * Bruno." Ficam de fora o dia em que o rascunho já dá a pessoa nova, que não
+ * desfaz nada, e o dia que a saída do revezamento esvaziou, como no Refazer
+ * (propostas.rebasearProposta): a recusa de quem saiu já o explica, e, com
+ * outra pessoa no rascunho, ninguém mais o queria. Sugerir de novo renova a
+ * base: o dia solto que mudou vem da escala nova (a sugestão é feita em
+ * volta dele, como em volta dos fixos), e o dia fixo continua com a escolha
+ * de quem o fixou, que a recusa já avisou.
  *
  * AS FRASES
  * ---------
@@ -112,6 +133,27 @@ function impedimento(documento, ordem, dia, pessoa) {
   return ausentesNoDia(documento, dia).some((ausente) => ausente.pessoa === pessoa) ? 'ausente' : null;
 }
 
+/** A escala aceita do mês, dia a dia: a pessoa do dia, ou null no dia sem ninguém (e no que não tem registro). */
+function escalaAceitaDe(documento, mes) {
+  return Object.fromEntries(diasDoMes(mes).map((dia) => [dia, Object.hasOwn(documento.dias, dia) ? documento.dias[dia].p ?? null : null]));
+}
+
+/**
+ * Diz se a escala aceita do dia mudou desde que o rascunho a viu. O dia que a
+ * saída do revezamento esvaziou (quem estava nele saiu, e ele ficou sem
+ * ninguém) não conta: veja A ESCALA QUE MUDOU.
+ * @param {object} rascunho
+ * @param {Record<string, string|null>} aceita a escala aceita de agora (escalaAceitaDe)
+ * @param {string[]} ordem os ids do revezamento
+ * @param {string} dia
+ * @returns {boolean}
+ */
+function mudouNaEscala(rascunho, aceita, ordem, dia) {
+  const vista = Object.hasOwn(rascunho.baseVista, dia) ? rascunho.baseVista[dia] : null;
+  if (aceita[dia] === vista) return false;
+  return !(aceita[dia] === null && vista !== null && !ordem.includes(vista));
+}
+
 /** "marcou férias" ou "marcou que está indisponível": a ausência da pessoa no dia (a de menor id, como em motivoDaAusencia). */
 function oQueMarcou(documento, pessoa, dia) {
   const ausencia = ausentesNoDia(documento, dia).find((ausente) => ausente.pessoa === pessoa);
@@ -126,7 +168,7 @@ function oQueMarcou(documento, pessoa, dia) {
  * @param {string} mes "AAAA-MM"
  * @param {Date} agora
  * @returns {{rascunho: {mes: string, dias: Record<string, string|null>, fixos: {}, origem: 'sugestao'|'proposta'|'aceita',
- *   propostaVista: {t: number, por: string}|null},
+ *   propostaVista: {t: number, por: string}|null, baseVista: Record<string, string|null>},
  *   avisos: object[], substituicoes: Array<{dia: string, de: string, para: string|null, motivo: 'ausente'|'fora-do-revezamento'}>}}
  *   `avisos` são os de sugerirEscala; `substituicoes`, os dias da origem que não podiam ficar como estavam, em ordem de dia
  * @throws {TypeError} se o mês não existe
@@ -134,14 +176,14 @@ function oQueMarcou(documento, pessoa, dia) {
 export function comecarRascunho(documento, mes, agora) {
   conferirMes(mes);
   const proposta = Object.hasOwn(documento.propostas, mes) ? documento.propostas[mes] : null;
-  const aceita = Object.fromEntries(diasDoMes(mes).map((dia) => [dia, Object.hasOwn(documento.dias, dia) ? documento.dias[dia].p ?? null : null]));
+  const aceita = escalaAceitaDe(documento, mes);
   let origem;
   let base;
   if (proposta?.estado === 'pendente') [origem, base] = ['proposta', proposta.dias];
   else if (Object.values(aceita).some((pessoa) => pessoa !== null)) [origem, base] = ['aceita', aceita];
   else {
     const { dias, avisos } = sugerirEscala(documento, mes, agora);
-    return { rascunho: { mes, dias, fixos: {}, origem: 'sugestao', propostaVista: null }, avisos, substituicoes: [] };
+    return { rascunho: { mes, dias, fixos: {}, origem: 'sugestao', propostaVista: null, baseVista: aceita }, avisos, substituicoes: [] };
   }
   const propostaVista = origem === 'proposta' ? { t: proposta.t, por: proposta.por } : null;
 
@@ -164,7 +206,7 @@ export function comecarRascunho(documento, mes, agora) {
   }
   const { dias, avisos } = sugerirEscala(documento, mes, agora, presos);
   return {
-    rascunho: { mes, dias, fixos: {}, origem, propostaVista },
+    rascunho: { mes, dias, fixos: {}, origem, propostaVista, baseVista: aceita },
     avisos,
     substituicoes: impedidos.map(({ dia, de, motivo }) => ({ dia, de, para: dias[dia], motivo })),
   };
@@ -222,15 +264,27 @@ export function soltarTodos(rascunho) {
  * Sugerir de novo: os dias soltos passam a ser os da sugestão (sugerirEscala)
  * em volta dos fixos. O fixo que deixou de valer (o dia encerrado, quem ficou
  * ausente ou saiu do revezamento) sai dos fixos, e o aviso da sugestão diz
- * por quê. A frase diz se algo mudou: "Sugestão refeita em volta de 3 dias
- * fixos." ou "A sugestão continua a mesma."
+ * por quê. A base se renova com a escala aceita de agora, e o dia solto cuja
+ * escala aceita mudou desde a base de antes vem da escala nova, se a pessoa
+ * dele pode ficar com ele (veja A ESCALA QUE MUDOU). A frase diz se algo
+ * mudou: "Sugestão refeita em volta de 3 dias fixos." ou "A sugestão
+ * continua a mesma."
  * @param {object} documento o de agora
  * @param {object} rascunho
  * @param {Date} agora
  * @returns {{rascunho: object, avisos: object[], mudou: boolean, frase: string}}
  */
 export function sugerirDeNovo(documento, rascunho, agora) {
-  const { dias, avisos } = sugerirEscala(documento, rascunho.mes, agora, rascunho.fixos);
+  const { horaPassagem } = ajustesDe(documento);
+  const ordem = ordemDoRodizio(documento);
+  const aceita = escalaAceitaDe(documento, rascunho.mes);
+  const daEscalaNova = {};
+  for (const dia of diasDoMes(rascunho.mes)) {
+    if (Object.hasOwn(rascunho.fixos, dia) || diaEncerrado(dia, agora, horaPassagem) || aceita[dia] === null) continue;
+    if (mudouNaEscala(rascunho, aceita, ordem, dia) && impedimento(documento, ordem, dia, aceita[dia]) === null) daEscalaNova[dia] = aceita[dia];
+  }
+  // Os dias da escala nova entram presos, como os fixos, mas não viram fixos: não têm o alfinete nem entram na frase.
+  const { dias, avisos } = sugerirEscala(documento, rascunho.mes, agora, { ...daEscalaNova, ...rascunho.fixos });
   const descartados = new Set(avisos.filter((aviso) => aviso.tipo === 'fixo-descartado').map((aviso) => aviso.dia));
   const fixos = Object.fromEntries(Object.entries(rascunho.fixos).filter(([dia]) => !descartados.has(dia)));
   const mudou = Object.keys(dias).some((dia) => dias[dia] !== rascunho.dias[dia]);
@@ -238,7 +292,7 @@ export function sugerirDeNovo(documento, rascunho, agora) {
   let frase = 'A sugestão continua a mesma.';
   if (mudou && quantos === 0) frase = 'Sugestão refeita, sem dias fixos.';
   else if (mudou) frase = `Sugestão refeita em volta de ${quantos === 1 ? '1 dia fixo' : `${quantos} dias fixos`}.`;
-  return { rascunho: { ...rascunho, dias, fixos, origem: 'sugestao' }, avisos, mudou, frase };
+  return { rascunho: { ...rascunho, dias, fixos, origem: 'sugestao', baseVista: aceita }, avisos, mudou, frase };
 }
 
 /**
@@ -288,12 +342,27 @@ export function avisoDoMesAnterior(documento, mes, agora) {
 }
 
 /**
+ * Diz se o rascunho mostra a proposta pendente do mês: a origem dele é ela,
+ * e a versão pendente é a de onde ele começou (propostaVista). Depois de
+ * Sugerir de novo ou de soltar, num rascunho montado antes de ela chegar, ou
+ * com outra versão (de outro aparelho), não: o rascunho não é trocado por ela
+ * em silêncio, e a tela oferece começar por ela.
+ * @param {object} documento
+ * @param {object} rascunho
+ * @param {Date} agora
+ * @returns {boolean} false também sem proposta pendente
+ */
+export function mostraAProposta(documento, rascunho, agora) {
+  if (situacaoDaProposta(documento, rascunho.mes, agora).estado !== 'pendente') return false;
+  const { t, por } = documento.propostas[rascunho.mes];
+  const vista = rascunho.propostaVista;
+  return rascunho.origem === 'proposta' && vista?.t === t && vista?.por === por;
+}
+
+/**
  * O aviso de que o mês do rascunho já tem uma proposta esperando aceite, e
  * que propor de novo a substitui. "Ela está aqui para você mudar" só enquanto
- * o rascunho mostra a proposta: a origem dele é ela, e a versão pendente é a
- * de onde ele começou (propostaVista). Depois de Sugerir de novo ou de
- * soltar, num rascunho montado antes de ela chegar, ou com outra versão (de
- * outro aparelho), não: o rascunho não é trocado por ela em silêncio.
+ * o rascunho mostra a proposta (mostraAProposta).
  * @param {object} documento
  * @param {object} rascunho
  * @param {Date} agora
@@ -302,9 +371,7 @@ export function avisoDoMesAnterior(documento, mes, agora) {
 export function avisoDaPropostaDoMes(documento, rascunho, agora) {
   if (situacaoDaProposta(documento, rascunho.mes, agora).estado !== 'pendente') return null;
   const mes = maiuscula(nomeDoMes(rascunho.mes));
-  const { t, por } = documento.propostas[rascunho.mes];
-  const vista = rascunho.propostaVista;
-  return rascunho.origem === 'proposta' && vista?.t === t && vista?.por === por
+  return mostraAProposta(documento, rascunho, agora)
     ? `${mes} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`
     : `${mes} já tem uma proposta esperando aceite. Propor de novo põe a nova no lugar dela.`;
 }
@@ -324,14 +391,18 @@ export function rascunhoDaEscala(documento, rascunho) {
 }
 
 /**
- * Confere o rascunho contra o documento de agora, antes de propor: um dia
- * que ainda não acabou com quem não pode mais ficar com ele (marcou ausência,
- * ou saiu do revezamento, depois que o mês foi montado) recusa o Propor, sem
- * gravar. A frase junta os dias por pessoa: "Ana marcou férias em seg, 11 de
- * jan depois que você montou o mês. Toque em Sugerir de novo para refazer
- * esse dia." e "Sáb, 9 de jan está com Velho, que saiu do revezamento depois
- * que você montou o mês." O dia encerrado não conta: salvarProposta grava
- * nele o da escala aceita.
+ * Confere o rascunho contra o documento de agora, antes de propor, e recusa
+ * o Propor, sem gravar, por dois motivos, num dia que ainda não acabou:
+ *   - quem não pode mais ficar com o dia (marcou ausência, ou saiu do
+ *     revezamento, depois que o mês foi montado): "Ana marcou férias em seg,
+ *     11 de jan depois que você montou o mês." e "Sáb, 9 de jan está com
+ *     Velho, que saiu do revezamento depois que você montou o mês.";
+ *   - a escala aceita que mudou desde a baseVista (veja A ESCALA QUE MUDOU):
+ *     "A escala de sex, 8 de jan mudou depois que você montou o mês: agora é
+ *     de Bruno." (ou "agora está sem ninguém").
+ * As frases juntam os dias por pessoa e motivo, em ordem de dia, e o fim
+ * conta cada dia uma vez: "Toque em Sugerir de novo para refazer esse dia."
+ * O dia encerrado não conta: salvarProposta grava nele o da escala aceita.
  * @param {object} documento o de agora
  * @param {object} rascunho
  * @param {Date} agora
@@ -340,24 +411,38 @@ export function rascunhoDaEscala(documento, rascunho) {
 export function conferirRascunho(documento, rascunho, agora) {
   const { horaPassagem } = ajustesDe(documento);
   const ordem = ordemDoRodizio(documento);
+  const aceita = escalaAceitaDe(documento, rascunho.mes);
   const grupos = new Map();
-  let quantos = 0;
+  const recusados = new Set();
+  const juntar = (chave, grupo, dia) => {
+    if (!grupos.has(chave)) grupos.set(chave, { ...grupo, dias: [] });
+    grupos.get(chave).dias.push(dia);
+    recusados.add(dia);
+  };
   for (const dia of diasDoMes(rascunho.mes)) {
     if (diaEncerrado(dia, agora, horaPassagem)) continue;
     const pessoa = Object.hasOwn(rascunho.dias, dia) ? rascunho.dias[dia] : null;
     const motivo = impedimento(documento, ordem, dia, pessoa);
-    if (motivo === null) continue;
-    const marcou = motivo === 'ausente' ? oQueMarcou(documento, pessoa, dia) : '';
-    const chave = `${motivo}/${pessoa}/${marcou}`;
-    if (!grupos.has(chave)) grupos.set(chave, { pessoa, motivo, marcou, dias: [] });
-    grupos.get(chave).dias.push(dia);
-    quantos += 1;
+    if (motivo !== null) {
+      const marcou = motivo === 'ausente' ? oQueMarcou(documento, pessoa, dia) : '';
+      juntar(`${motivo}/${pessoa}/${marcou}`, { motivo, pessoa, marcou }, dia);
+    }
+    // O dia em que o rascunho já dá a pessoa nova não desfaz nada.
+    if (pessoa !== aceita[dia] && mudouNaEscala(rascunho, aceita, ordem, dia)) {
+      // Sem ninguém, a chave termina vazia: nenhum id é vazio.
+      juntar(`escala/${aceita[dia] ?? ''}`, { motivo: 'escala', pessoa: aceita[dia] }, dia);
+    }
   }
-  if (quantos === 0) return null;
-  const frases = [...grupos.values()].map(({ pessoa, motivo, marcou, dias }) => (motivo === 'ausente'
-    ? `${quem(documento, pessoa)} ${marcou} em ${listarDias(dias)} depois que você montou o mês.`
-    : `${maiuscula(listarDias(dias))} ${dias.length === 1 ? 'está' : 'estão'} com ${quem(documento, pessoa)}, que saiu do revezamento depois que você montou o mês.`));
-  return `${frases.join(' ')} Toque em Sugerir de novo para refazer ${quantos === 1 ? 'esse dia' : 'esses dias'}.`;
+  if (recusados.size === 0) return null;
+  const frases = [...grupos.values()].map(({ pessoa, motivo, marcou, dias }) => {
+    if (motivo === 'ausente') return `${quem(documento, pessoa)} ${marcou} em ${listarDias(dias)} depois que você montou o mês.`;
+    if (motivo === 'escala') {
+      const agoraE = pessoa === null ? 'agora está sem ninguém' : `agora é de ${quem(documento, pessoa)}`;
+      return `A escala de ${listarDias(dias)} mudou depois que você montou o mês: ${agoraE}.`;
+    }
+    return `${maiuscula(listarDias(dias))} ${dias.length === 1 ? 'está' : 'estão'} com ${quem(documento, pessoa)}, que saiu do revezamento depois que você montou o mês.`;
+  });
+  return `${frases.join(' ')} Toque em Sugerir de novo para refazer ${recusados.size === 1 ? 'esse dia' : 'esses dias'}.`;
 }
 
 /**

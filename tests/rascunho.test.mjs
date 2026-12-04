@@ -7,7 +7,11 @@
  *   - Por onde o rascunho começa: a proposta pendente, a escala aceita ou a
  *     sugestão, nessa ordem, sem nenhum dia fixo; o dia encerrado vem da
  *     escala aceita, e o dia de quem não pode ficar com ele vai para a
- *     sugestão em volta dos outros.
+ *     sugestão em volta dos outros. O rascunho guarda a escala aceita que viu
+ *     (baseVista).
+ *   - A escala aceita que muda depois do rascunho (uma troca aceita em outro
+ *     aparelho): o Propor recusa o dia, e Sugerir de novo renova a base, traz
+ *     o dia solto da escala nova e deixa o fixo com a escolha.
  *   - Escolher fixa o dia (inclusive com "Ninguém"); soltar tira o fixo e
  *     deixa a pessoa; Sugerir de novo refaz o resto em volta dos fixos, igual
  *     a sugerirEscala, e diz se algo mudou.
@@ -36,7 +40,7 @@ import { diasDoMes, somarDias } from '../app/js/dominio/datas.js';
 import { sugerirEscala } from '../app/js/dominio/justica.js';
 import { aceitarProposta, descartarProposta, salvarProposta, validarDiaDaProposta } from '../app/js/dominio/propostas.js';
 import * as modulo from '../app/js/dominio/rascunho.js';
-import { listarDias } from '../app/js/dominio/textos.js';
+import { listarDias, maiuscula } from '../app/js/dominio/textos.js';
 
 // Os nomes saem do módulo inteiro: uma função que falta falha só no teste que a chama.
 const {
@@ -77,6 +81,9 @@ const comAusencias = (doc, ausencias) => ({ ...doc, ausencias: { ...doc.ausencia
 /** O documento com a pessoa fora do revezamento. */
 const semAPessoa = (doc, id) => ({ ...doc, pessoas: { ...doc.pessoas, [id]: { ...doc.pessoas[id], removida: true } } });
 
+/** A escala aceita de um mapa dia -> pessoa, todos os dias do mês, com null onde não há ninguém: a baseVista esperada. */
+const baseDe = (mes, mapa = {}) => Object.fromEntries(diasDoMes(mes).map((dia) => [dia, mapa[dia] ?? null]));
+
 /** Um instante dez dias antes do mês, ao meio-dia: nenhum dia do mês está encerrado. */
 function antesDoMes(mes) {
   const [ano, numero] = mes.split('-').map(Number);
@@ -101,7 +108,7 @@ test('rascunho: sem proposta nem escala aceita, começa pela sugestão, sem fixo
   const doc = documento();
   const sugestao = sugerirEscala(doc, AGOSTO, ANTES_DE_AGOSTO);
   const { rascunho, avisos, substituicoes } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
-  assert.deepEqual(rascunho, { mes: AGOSTO, dias: sugestao.dias, fixos: {}, origem: 'sugestao', propostaVista: null });
+  assert.deepEqual(rascunho, { mes: AGOSTO, dias: sugestao.dias, fixos: {}, origem: 'sugestao', propostaVista: null, baseVista: baseDe(AGOSTO) });
   assert.deepEqual(avisos, sugestao.avisos);
   assert.deepEqual(substituicoes, []);
 });
@@ -112,7 +119,10 @@ test('rascunho: com proposta pendente, começa pelos dias dela, mesmo com outra 
   const doc = comProposta(documento({ dias: aceitos }));
   const { rascunho, substituicoes } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
   // O rascunho guarda a versão de onde começou: o carimbo da proposta pendente.
-  assert.deepEqual(rascunho, { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'proposta', propostaVista: { t: CARIMBO.t, por: CARIMBO.por } });
+  // A base é a escala aceita, e não a proposta: é contra ela que o Propor confere.
+  assert.deepEqual(rascunho, {
+    mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'proposta', propostaVista: { t: CARIMBO.t, por: CARIMBO.por }, baseVista: aceitos,
+  });
   assert.deepEqual(substituicoes, []);
 });
 
@@ -121,7 +131,7 @@ test('rascunho: sem proposta pendente, num mês com escala aceita, começa pelos
   const doc = documento({ dias: RODIZIO_DE_AGOSTO });
   assert.notDeepEqual(sugerirEscala(doc, AGOSTO, ANTES_DE_AGOSTO).dias, RODIZIO_DE_AGOSTO, 'a sugestão não é o rodízio: o teste distingue');
   assert.deepEqual(comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO).rascunho,
-    { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'aceita', propostaVista: null });
+    { mes: AGOSTO, dias: RODIZIO_DE_AGOSTO, fixos: {}, origem: 'aceita', propostaVista: null, baseVista: RODIZIO_DE_AGOSTO });
 
   const outra = rodizio(diasDoMes(AGOSTO), ['carla', 'ana', 'bruno']);
   const descartada = descartarProposta(comProposta(doc, outra), AGOSTO, { t: 9, por: 'x' }).documento;
@@ -477,6 +487,95 @@ test('rascunho: a recusa de um dia só de quem saiu, no singular', () => {
   const soUm = { ...rascunho, dias: Object.fromEntries(Object.entries(rascunho.dias).map(([chave, p]) => [chave, chave === dia || p !== 'carla' ? p : 'ana'])) };
   assert.equal(conferirRascunho(semAPessoa(doc, 'carla'), soUm, ANTES_DE_AGOSTO),
     'Qua, 11 de ago está com Carla, que saiu do revezamento depois que você montou o mês. Toque em Sugerir de novo para refazer esse dia.');
+});
+
+// ---------------------------------------------------------------- A escala aceita que o rascunho viu
+
+/** O documento com dias da escala aceita mudados, como uma troca ou uma passagem aceita em outro aparelho os grava. */
+const comEscala = (doc, mudancas) => ({
+  ...doc, dias: { ...doc.dias, ...Object.fromEntries(Object.entries(mudancas).map(([dia, p]) => [dia, { p, t: 9, por: 'cel-b' }])) },
+});
+
+// Controles negativos: sem a conferência da base, o Propor grava os dias de antes da troca; contar os dias por frase, e
+// não por dia, diz "esses dias" com um dia só.
+test('rascunho: o Propor recusa o dia cuja escala aceita mudou depois do rascunho, com a frase do plano', () => {
+  const doc = documento({ dias: RODIZIO_DE_AGOSTO });
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
+  assert.equal(conferirRascunho(doc, rascunho, ANTES_DE_AGOSTO), null, 'sem mudança, nada a recusar');
+  // Ana (10/8) e Bruno (11/8) trocam os dias, e a escala aceita muda depois que o mês foi montado.
+  const trocado = comEscala(doc, { '2027-08-10': 'bruno', '2027-08-11': 'ana' });
+  assert.equal(conferirRascunho(trocado, rascunho, ANTES_DE_AGOSTO),
+    'A escala de ter, 10 de ago mudou depois que você montou o mês: agora é de Bruno. '
+    + 'A escala de qua, 11 de ago mudou depois que você montou o mês: agora é de Ana. '
+    + 'Toque em Sugerir de novo para refazer esses dias.');
+  // Um dia só, no singular; os dias que foram para a mesma pessoa se juntam, como na recusa da ausência.
+  assert.equal(conferirRascunho(comEscala(doc, { '2027-08-10': 'carla' }), rascunho, ANTES_DE_AGOSTO),
+    'A escala de ter, 10 de ago mudou depois que você montou o mês: agora é de Carla. Toque em Sugerir de novo para refazer esse dia.');
+  assert.equal(conferirRascunho(comEscala(doc, { '2027-08-10': 'bruno', '2027-08-13': 'bruno' }), rascunho, ANTES_DE_AGOSTO),
+    `A escala de ${listarDias(['2027-08-10', '2027-08-13'])} mudou depois que você montou o mês: agora é de Bruno. `
+    + 'Toque em Sugerir de novo para refazer esses dias.');
+  // O dia que ficou sem ninguém na escala aceita, com a pessoa ainda no revezamento.
+  assert.equal(conferirRascunho(comEscala(doc, { '2027-08-10': null }), rascunho, ANTES_DE_AGOSTO),
+    'A escala de ter, 10 de ago mudou depois que você montou o mês: agora está sem ninguém. Toque em Sugerir de novo para refazer esse dia.');
+  // O dia encerrado não conta: salvarProposta grava nele o da escala aceita.
+  assert.equal(conferirRascunho(trocado, rascunho, new Date(2027, 7, 12, 9, 0)), null);
+});
+
+// Controles negativos: recusar também o dia em que o rascunho já tem a pessoa nova; contar como mudança o dia que a saída
+// do revezamento esvaziou, que a recusa de quem saiu já explica; contar duas vezes o dia que tem as duas recusas.
+test('rascunho: a recusa da escala mudada deixa de fora o que não desfaria nada, e conta cada dia uma vez', () => {
+  const doc = documento({ dias: RODIZIO_DE_AGOSTO });
+  const inicial = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO).rascunho;
+  // O dia que o rascunho já dá a quem a escala nova dá: o Propor não desfaz nada nele.
+  const comBruno = escolherNoDia(doc, inicial, '2027-08-10', 'bruno', ANTES_DE_AGOSTO).rascunho;
+  assert.equal(conferirRascunho(comEscala(doc, { '2027-08-10': 'bruno', '2027-08-11': 'ana' }), comBruno, ANTES_DE_AGOSTO),
+    'A escala de qua, 11 de ago mudou depois que você montou o mês: agora é de Ana. Toque em Sugerir de novo para refazer esse dia.');
+  // Carla sai do revezamento, e os dias dela que ainda vêm ficam sem ninguém (tirarDoRevezamento): a recusa é a de quem
+  // saiu, uma vez por dia, como no Refazer (propostas.rebasearProposta).
+  const deCarla = diasDoMes(AGOSTO).filter((dia) => RODIZIO_DE_AGOSTO[dia] === 'carla');
+  const semCarla = semAPessoa(comEscala(doc, Object.fromEntries(deCarla.map((dia) => [dia, null]))), 'carla');
+  assert.equal(conferirRascunho(semCarla, inicial, ANTES_DE_AGOSTO),
+    `${maiuscula(listarDias(deCarla))} estão com Carla, que saiu do revezamento depois que você montou o mês. `
+    + 'Toque em Sugerir de novo para refazer esses dias.');
+  // O dia esvaziado que o rascunho já dá a outra pessoa fica com ela: ninguém mais o queria.
+  const comAna = escolherNoDia(semCarla, inicial, deCarla[0], 'ana', ANTES_DE_AGOSTO).rascunho;
+  const soUm = { ...comAna, dias: { ...comAna.dias, ...Object.fromEntries(deCarla.slice(1).map((dia) => [dia, 'bruno'])) } };
+  assert.equal(conferirRascunho(semCarla, soUm, ANTES_DE_AGOSTO), null);
+  // As duas recusas num dia só: as duas frases, e "esse dia".
+  const ferias = comAusencias(comEscala(doc, { '2027-08-11': 'carla' }), { f: ausencia('bruno', '2027-08-11', '2027-08-11') });
+  assert.equal(conferirRascunho(ferias, inicial, ANTES_DE_AGOSTO),
+    'Bruno marcou férias em qua, 11 de ago depois que você montou o mês. '
+    + 'A escala de qua, 11 de ago mudou depois que você montou o mês: agora é de Carla. '
+    + 'Toque em Sugerir de novo para refazer esse dia.');
+});
+
+// Controles negativos: Sugerir de novo sem renovar a base faz o Propor recusar de novo; sugerir o dia solto sem a escala
+// nova o devolve à sugestão, e a troca pode sair da proposta; trazer da escala nova também o fixo apaga a escolha.
+test('rascunho: Sugerir de novo renova a base, traz da escala nova o dia solto que mudou e deixa o fixo com a escolha', () => {
+  const doc = documento({ dias: RODIZIO_DE_AGOSTO });
+  const inicial = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO).rascunho;
+  // Ana troca um dia dela (o solto) por um de Bruno, que quem monta fixou com Bruno, como estava.
+  const deAna = diasDoMes(AGOSTO).filter((dia) => RODIZIO_DE_AGOSTO[dia] === 'ana');
+  const deBruno = diasDoMes(AGOSTO).filter((dia) => RODIZIO_DE_AGOSTO[dia] === 'bruno');
+  const fixo = deBruno[3];
+  const rascunho = escolherNoDia(doc, inicial, fixo, 'bruno', ANTES_DE_AGOSTO).rascunho;
+  // O dia de Ana em que a sugestão sozinha não poria Bruno: é a escala nova, e não a sugestão, que o traz.
+  const solto = deAna.find((dia) => sugerirEscala(comEscala(doc, { [dia]: 'bruno', [fixo]: 'ana' }), AGOSTO, ANTES_DE_AGOSTO,
+    { [fixo]: 'bruno' }).dias[dia] !== 'bruno');
+  assert.ok(solto, 'há um dia de Ana que a sugestão sozinha não daria a Bruno: o teste distingue');
+  const trocado = comEscala(doc, { [solto]: 'bruno', [fixo]: 'ana' });
+  assert.notEqual(conferirRascunho(trocado, rascunho, ANTES_DE_AGOSTO), null, 'antes de sugerir, o Propor recusa');
+
+  const refeito = sugerirDeNovo(trocado, rascunho, ANTES_DE_AGOSTO);
+  assert.deepEqual(refeito.rascunho.baseVista, baseDe(AGOSTO, { ...RODIZIO_DE_AGOSTO, [solto]: 'bruno', [fixo]: 'ana' }), 'a base se renova');
+  assert.equal(refeito.rascunho.dias[solto], 'bruno', 'o dia solto vem da escala nova');
+  assert.equal(refeito.rascunho.dias[fixo], 'bruno', 'o dia fixo fica com a escolha de quem o fixou');
+  assert.deepEqual(refeito.rascunho.fixos, { [fixo]: 'bruno' });
+  assert.deepEqual(refeito.rascunho.dias, sugerirEscala(trocado, AGOSTO, ANTES_DE_AGOSTO, { [solto]: 'bruno', [fixo]: 'bruno' }).dias,
+    'o resto é a sugestão em volta dos dois');
+  assert.equal(conferirRascunho(trocado, refeito.rascunho, ANTES_DE_AGOSTO), null, 'com a base nova, o Propor grava');
+  // O que se grava leva a troca no dia solto.
+  assert.equal(salvarProposta(trocado, AGOSTO, refeito.rascunho.dias, 'ana', ANTES_DE_AGOSTO, CARIMBO).propostas[AGOSTO].dias[solto], 'bruno');
 });
 
 // Controle negativo: a frase com o nome inteiro ("Carla Dias") em vez do primeiro, como as frases da proposta.

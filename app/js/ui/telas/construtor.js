@@ -31,7 +31,10 @@
  * inválido, e Sugerir de novo refaz. A proposta que chegou de outro aparelho
  * não troca o rascunho: a faixa diz que o mês tem uma proposta esperando
  * aceite, e não que ela está aqui (avisoDaPropostaDoMes, pela versão de onde
- * o rascunho começou). É um formulário: uma sincronia não redesenha a tela
+ * o rascunho começou), e oferece "Começar pela proposta" (discreto), que
+ * descarta o rascunho do mês e recomeça pelos dias dela, sem fixos; é o que
+ * "Montar a escala de novo", na proposta, encontra quando um rascunho velho
+ * ficou na memória. É um formulário: uma sincronia não redesenha a tela
  * (app.js), para não apagar o que se monta; um aviso diz que a escala mudou
  * em outro aparelho. Escolher, soltar e Sugerir de novo atualizam o próprio
  * DOM (as faixas do mês, o calendário, a legenda, os avisos e o painel),
@@ -42,8 +45,10 @@
  * PROPOR
  * ------
  * Confere o rascunho contra o documento de agora (conferirRascunho): uma
- * ausência marcada em outro aparelho depois do rascunho recusa sem gravar, a
- * frase manda Sugerir de novo, e o calendário se redesenha com a ausência.
+ * ausência marcada em outro aparelho depois do rascunho, ou uma troca aceita
+ * lá que mudou a escala aceita de um dia dele (rascunho.js, A ESCALA QUE
+ * MUDOU), recusa sem gravar, a frase manda Sugerir de novo, e o calendário se
+ * redesenha com o documento de agora.
  * Substituir uma proposta que já espera aceite pede confirmação. Grava por
  * estado.editar(salvarProposta), conferindo de novo no documento que vai ser
  * gravado (a sincronia pode ter chegado entre a conferência e a gravação), e
@@ -68,7 +73,8 @@
  * desabilitado sem fixo, e o navegador tira o foco do botão desabilitado: ele
  * vai para "Sugerir de novo". O Propor desabilita o botão enquanto grava; se
  * a gravação falha ou é recusada, o foco volta a ele. Trocar o mês muda a rota,
- * e o foco volta ao seletor, e não ao título.
+ * e o foco volta ao seletor, e não ao título. "Começar pela proposta" sai da
+ * tela com a faixa que o tinha: o foco vai para o título.
  *
  * O RELÓGIO
  * ---------
@@ -84,7 +90,7 @@ import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { salvarProposta, situacaoDaProposta } from '../../dominio/propostas.js';
 import {
   avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia, fraseDaEscolha, fraseDoSoltar,
-  frasesDosAvisos, rascunhoDaEscala, soltarDia, soltarTodos, sugerirDeNovo,
+  frasesDosAvisos, mostraAProposta, rascunhoDaEscala, soltarDia, soltarTodos, sugerirDeNovo,
 } from '../../dominio/rascunho.js';
 import { maiuscula } from '../../dominio/textos.js';
 import { ausentesDoDia } from '../ausencia.js';
@@ -220,10 +226,14 @@ export function telaConstrutor(ctx, parametro) {
   const desenharRascunho = () => {
     const { rascunho, avisos } = rascunhos.get(mes);
     const atual = estado.documento;
-    preencher(lugarDasFaixas, [
-      [avisoDaPropostaDoMes(atual, rascunho, ctx.agora), 'neutro'],
-      [avisoDoMesAnterior(atual, mes, ctx.agora), 'alerta'],
-    ].filter(([frase]) => frase).map(([frase, tom]) => faixa(frase, tom)));
+    const daProposta = avisoDaPropostaDoMes(atual, rascunho, ctx.agora);
+    // A proposta que espera aceite e não está no rascunho: a faixa oferece começar por ela.
+    const comecarPorEla = daProposta && !mostraAProposta(atual, rascunho, ctx.agora)
+      && botao({ rotulo: 'Começar pela proposta', peso: 'discreto', aoClicar: comecarPelaProposta });
+    const doMesAnterior = avisoDoMesAnterior(atual, mes, ctx.agora);
+    preencher(lugarDasFaixas,
+      daProposta && faixa(comecarPorEla ? h('div', { class: 'pilha-curta' }, h('p', {}, daProposta), comecarPorEla) : daProposta, 'neutro'),
+      doMesAnterior && faixa(doMesAnterior, 'alerta'));
     const calendario = calendarioDaProposta(ctx, {
       mes, dias: rascunho.dias, rotulo: `Rascunho da escala de ${doMes}`, aoTocar: abrirDia, fixos: rascunho.fixos, destacar: false,
     });
@@ -262,6 +272,22 @@ export function telaConstrutor(ctx, parametro) {
     focarNoDia(dia);
     avisar(fraseDoSoltar([dia]));
   };
+
+  /**
+   * Descarta o rascunho do mês e recomeça pelos dias da proposta pendente, sem fixos (comecarRascunho). O botão sai
+   * com a faixa, que passa a dizer que a proposta está aqui: o foco vai para o título, e não cai no <body>.
+   */
+  function comecarPelaProposta() {
+    const atual = estado.documento;
+    const comeco = comecarRascunho(atual, mes, new Date());
+    rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(atual, comeco), resultado: null });
+    document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
+    desenharRascunho();
+    document.querySelector('#conteudo h1')?.focus();
+    avisar(comeco.rascunho.origem === 'proposta'
+      ? `O rascunho de ${doMes} recomeçou pela proposta.`
+      : `O rascunho de ${doMes} recomeçou: a proposta já não espera aceite.`);
+  }
 
   /** A folha do dia: quem está nele e se é fixo, o feriado, quem está ausente, e quem pode ficar com ele. */
   function abrirDia(dia) {

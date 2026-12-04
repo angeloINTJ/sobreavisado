@@ -21,7 +21,11 @@
  * novo" (secundário) abre o construtor no mês, que começa pelos dias desta
  * proposta (dominio/rascunho.js, POR ONDE COMEÇA); ele aparece quando a
  * proposta se edita (quem usa o aparelho é conhecido, e ela não ficou para
- * trás) e o construtor monta o mês (ui/proposta.js, mesesDoConstrutor).
+ * trás) e o construtor monta o mês (ui/proposta.js, mesesDoConstrutor). Se
+ * um rascunho velho do mês ficou na memória, o construtor o mostra e oferece
+ * "Começar pela proposta". No mês sem proposta, ou com a proposta
+ * descartada, "Montar a escala do mês" segue a mesma regra do mês: fora dos
+ * meses que o construtor monta, a tela diz por quê e leva ao mês.
  *
  * QUEM FAZ O QUÊ
  * --------------
@@ -554,6 +558,20 @@ function propostaPendente(ctx, mes, situacao) {
 }
 
 /**
+ * Por que a tela não oferece montar a escala do mês: ele já passou, ou está
+ * além dos meses que o construtor monta.
+ * @param {object} ctx
+ * @param {string} mes "AAAA-MM", fora de mesesDoConstrutor
+ * @returns {string}
+ */
+function foraDoConstrutor(ctx, mes) {
+  const meses = mesesDoConstrutor(ctx);
+  return mes < meses[0]
+    ? 'O mês já passou, e a escala dele fica como está.'
+    : `Dá para montar a escala até ${tituloDaChave(meses.at(-1)).toLocaleLowerCase('pt-BR')}.`;
+}
+
+/**
  * A proposta da escala de um mês.
  * @param {object} ctx
  * @param {string} mes "AAAA-MM", da barra de endereço
@@ -589,20 +607,26 @@ export function telaProposta(ctx, mes) {
   const situacao = situacaoDaProposta(documento, mes, agora);
   if (situacao.estado === 'pendente') return propostaPendente(ctx, mes, situacao);
 
-  const montar = (peso) => botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoConstrutor(mes) });
+  // O construtor só monta os meses dele (o de plantão e os 11 seguintes): fora deles, o link abriria outro mês.
+  const podeMontar = mesesDoConstrutor(ctx).includes(mes);
+  const montar = (peso) => podeMontar && botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoConstrutor(mes) });
+  const verOMes = botao({ rotulo: `Ver a escala de ${doMes}`, peso: 'primario', icone: 'mes', href: voltar.href });
   let vazio;
   if (situacao.estado === 'efetiva') {
-    vazio = estadoVazio(`A escala de ${doMes} já vale: todos aceitaram a proposta.`,
-      botao({ rotulo: `Ver a escala de ${doMes}`, peso: 'primario', icone: 'mes', href: voltar.href }));
+    vazio = estadoVazio(`A escala de ${doMes} já vale: todos aceitaram a proposta.`, verOMes);
   } else if (situacao.estado === 'descartada') {
-    vazio = estadoVazio(`A proposta de ${doMes} foi descartada. Para mudar ${doMes}, monte outra proposta.`, montar('primario'));
+    vazio = podeMontar
+      ? estadoVazio(`A proposta de ${doMes} foi descartada. Para mudar ${doMes}, monte outra proposta.`, montar('primario'))
+      : estadoVazio(`A proposta de ${doMes} foi descartada. ${foraDoConstrutor(ctx, mes)}`, verOMes);
   } else if (estado.ligada) {
     vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta neste aparelho. Se você recebeu um link, a proposta aparece quando quem a montou sincronizar: peça para essa pessoa abrir o app.`,
       h('div', { class: 'acoes' },
         botao({ rotulo: 'Sincronizar agora', peso: 'primario', icone: 'sincronizar', aoClicar: () => estado.sincronizarAgora() }),
         montar('secundario')));
   } else {
-    vazio = estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês: o app sugere os dias pelo saldo de cada um.`, montar('primario'));
+    vazio = podeMontar
+      ? estadoVazio(`${maiuscula(doMes)} não tem proposta. Monte a escala do mês: o app sugere os dias pelo saldo de cada um.`, montar('primario'))
+      : estadoVazio(`${maiuscula(doMes)} não tem proposta. ${foraDoConstrutor(ctx, mes)}`, verOMes);
   }
   return { titulo, conteudo: [cabecalho({ titulo, voltar }), vazio, linhaDeSincronia(ctx)] };
 }
