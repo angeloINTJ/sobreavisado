@@ -20,10 +20,15 @@ import { test } from 'node:test';
 
 import { somarDias } from '../app/js/dominio/datas.js';
 import { LIMITE_DA_AUSENCIA, normalizarDocumento } from '../app/js/dominio/escala.js';
+import * as ausenciasDoModulo from '../app/js/dominio/ausencias.js';
 import {
   ausenciasEmOrdem, ausentesNoDia, cancelarAusencia, conflitosComAceita, estaAusente, motivoDaAusencia, salvarAusencia,
   sobreposicoes, validarAusencia,
 } from '../app/js/dominio/ausencias.js';
+
+// ausentesEntre sai do módulo inteiro, e não de um import com nome: se faltasse, só o teste dela falharia, e não o
+// arquivo inteiro.
+const { ausentesEntre } = ausenciasDoModulo;
 
 const C = { t: 500, por: 'eu' };
 const AGORA = new Date(2026, 11, 3, 12, 0);
@@ -130,6 +135,40 @@ test('ausências: estaAusente responde por pessoa e dia, com os dois extremos de
   assert.equal(estaAusente(doc, 'bruno', '2026-12-04'), false, 'a ausência desse dia é da Ana, não do Bruno');
   assert.equal(estaAusente(doc, 'bruno', '2026-12-05'), true);
   assert.equal(estaAusente(doc, 'ninguem', '2026-12-05'), false);
+});
+
+// --- ausentesEntre ---
+
+test('ausências: ausentesEntre dá, dia a dia, quem ausentesNoDia dá, com as duas pontas do intervalo dentro', () => {
+  // Controle negativo: contar a ausência cancelada põe o Bruno em 09 e 10/12; contar quem saiu do revezamento põe o
+  // Velho; não cortar nas pontas do intervalo põe dias de fora no mapa.
+  const doc = comAusencias({
+    ...base().ausencias,
+    // Começa antes do intervalo e termina depois dele.
+    'longa-carla': ausencia('carla', '2026-11-20', '2026-12-20', 'ferias'),
+    // Uma termina no primeiro dia do intervalo, e a outra começa no último.
+    'toca-inicio': ausencia('bruno', '2026-11-25', '2026-11-28', 'indisponivel'),
+    'toca-fim': ausencia('ana', '2026-12-12', '2026-12-14', 'ferias'),
+    // Duas da mesma pessoa no mesmo dia contam uma vez.
+    'dupla-ana': ausencia('ana', '2026-12-03', '2026-12-03', 'indisponivel'),
+    // De quem saiu do revezamento, e uma cancelada: nenhuma das duas conta.
+    'ferias-velho': ausencia('velho', '2026-11-28', '2026-12-12', 'ferias'),
+    'cancelada-bruno': ausencia('bruno', '2026-12-09', '2026-12-10', 'ferias', true),
+  });
+  const porDia = ausentesEntre(doc, '2026-11-28', '2026-12-12');
+  for (let dia = '2026-11-24'; dia <= '2026-12-16'; dia = somarDias(dia, 1)) {
+    const dentro = dia >= '2026-11-28' && dia <= '2026-12-12';
+    const esperado = dentro ? [...new Set(ausentesNoDia(doc, dia).map((ausente) => ausente.pessoa))].sort() : [];
+    assert.deepEqual([...(porDia.get(dia) ?? [])].sort(), esperado, dia);
+  }
+  assert.ok([...porDia.keys()].every((dia) => dia >= '2026-11-28' && dia <= '2026-12-12'), 'nenhum dia de fora do intervalo');
+  assert.deepEqual([...porDia.get('2026-11-28')].sort(), ['bruno', 'carla'], 'a ponta do início');
+  assert.deepEqual([...porDia.get('2026-12-12')].sort(), ['ana', 'carla'], 'a ponta do fim');
+  assert.deepEqual([...porDia.get('2026-12-05')].sort(), ['ana', 'bruno', 'carla'], 'três num dia');
+});
+
+test('ausências: ausentesEntre de um intervalo ao contrário é vazio', () => {
+  assert.equal(ausentesEntre(base(), '2026-12-06', '2026-12-02').size, 0);
 });
 
 // --- conflitosComAceita ---
