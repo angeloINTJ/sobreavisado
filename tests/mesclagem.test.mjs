@@ -8,13 +8,16 @@
  * conflitos e empates e confere as três propriedades.
  *
  * Nos pedidos o estado vem antes do carimbo (venceNoPedido): o sorteio cobre
- * os quatro estados, para a ordem dos pedidos também ser posta à prova.
+ * os quatro estados, para a ordem dos pedidos também ser posta à prova. Os
+ * feriados (formato 3) vão pelo carimbo, e o sorteio os liga, desliga e põe
+ * diferentes nas duas cópias.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { documentoVazio } from '../app/js/dominio/escala.js';
+import { documentoVazio, normalizarDocumento } from '../app/js/dominio/escala.js';
 import { canonico, mesclar, mesmoConteudo, venceNoPedido } from '../app/js/dominio/mesclagem.js';
+import { sorteador } from './apoio/sorteio.mjs';
 
 const pessoa = (nome, t, por, extra = {}) => ({ nome, telefone: '', foto: null, ordem: 0, removida: false, t, por, ...extra });
 const pedido = (estado, t, por) => ({ de: 'ana', para: 'bruno', entrega: ['2026-12-01'], recebe: ['2026-12-03'], estado, t, por });
@@ -133,24 +136,25 @@ test('mesclagem: ausência removida não volta com uma cópia velha', () => {
   assert.equal(mesclar(b, a).ausencias.f1.removida, true);
 });
 
+test('mesclagem: no feriado vale o carimbo, e o religado mais novo vence o desligado', () => {
+  // Ao contrário do pedido, o feriado não tem estado que só anda para a frente: desligar e religar são edições
+  // do mesmo registro, e vale a mais nova, nos dois sentidos.
+  const natal = (ativo, t, por) => ({ nome: 'Natal', ativo, t, por });
+  const desligado = [natal(true, 5, 'a'), natal(false, 9, 'b')];
+  const religado = [natal(false, 9, 'b'), natal(true, 12, 'a')];
+  for (const [velho, novo] of [desligado, religado]) {
+    const a = doc({ feriados: { '2026-12-25': velho } });
+    const b = doc({ feriados: { '2026-12-25': novo } });
+    assert.deepEqual(mesclar(a, b).feriados, { '2026-12-25': novo }, `ativo: ${novo.ativo}`);
+    assert.deepEqual(mesclar(b, a).feriados, { '2026-12-25': novo }, `ativo: ${novo.ativo}, na outra ordem`);
+  }
+});
+
 test('mesclagem: canonico ignora a ordem das chaves', () => {
   assert.equal(canonico({ b: 1, a: { d: 2, c: [3, { f: 4, e: 5 }] } }), canonico({ a: { c: [3, { e: 5, f: 4 }], d: 2 }, b: 1 }));
   assert.equal(mesmoConteudo({ x: 1, y: 2 }, { y: 2, x: 1 }), true);
   assert.equal(mesmoConteudo({ x: 1 }, { x: 2 }), false);
 });
-
-/** Gerador pseudoaleatório com semente (mulberry32): a mesma semente, os mesmos casos. */
-function sorteador(semente) {
-  let estado = semente >>> 0;
-  const proximo = () => {
-    estado = (estado + 0x6D2B79F5) >>> 0;
-    let x = estado;
-    x = Math.imul(x ^ (x >>> 15), x | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
-  return { inteiro: (n) => Math.floor(proximo() * n), escolher: (lista) => lista[Math.floor(proximo() * lista.length)] };
-}
 
 const ESTADOS_DO_PEDIDO = ['pendente', 'aceito', 'recusado', 'cancelado'];
 
@@ -161,8 +165,13 @@ function fevereiro(quem) {
 const RODIZIO = fevereiro((dia) => ['ana', 'bruno', 'carla'][dia % 3]);
 const VAGO = fevereiro(() => null);
 
-/** Uma cópia sorteada, com poucos valores possíveis para forçar conflitos e empates. */
-function copiaSorteada(sorte) {
+/**
+ * Uma cópia sorteada, com poucos valores possíveis para forçar conflitos e
+ * empates. Os feriados saem de um gerador à parte, `sorteDosFeriados`:
+ * sorteados do mesmo, eles deslocariam o sorteio de tudo o que vem depois, e
+ * os casos de antes do formato 3 deixariam de sair iguais.
+ */
+function copiaSorteada(sorte, sorteDosFeriados) {
   const ids = ['ana', 'bruno', 'carla'];
   const aparelhos = ['a', 'b', 'c'];
   const carimbo = () => ({ t: sorte.inteiro(4), por: sorte.escolher(aparelhos) });
@@ -210,17 +219,37 @@ function copiaSorteada(sorte) {
       };
     }
   }
-  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias });
+  const feriados = {};
+  for (const dia of ['2026-12-24', '2026-12-25']) {
+    if (sorteDosFeriados.inteiro(2)) {
+      feriados[dia] = {
+        nome: sorteDosFeriados.escolher(['Natal', 'Ponto facultativo']), ativo: Boolean(sorteDosFeriados.inteiro(2)),
+        t: sorteDosFeriados.inteiro(4), por: sorteDosFeriados.escolher(aparelhos),
+      };
+    }
+  }
+  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados });
 }
 
 test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', () => {
   const sorte = sorteador(20261203);
+  const sorteDosFeriados = sorteador(20270101);
+  const sortear = () => copiaSorteada(sorte, sorteDosFeriados);
   // O sorteio só põe a ordem dos pedidos à prova se o mesmo pedido aparece em
-  // estados diferentes nas duas cópias, e se todos os estados aparecem.
+  // estados diferentes nas duas cópias, e se todos os estados aparecem; a dos
+  // feriados, se o mesmo dia aparece diferente nas duas, ligado e desligado.
   const estadosVistos = new Set();
   let conflitosDeEstado = 0;
+  const ativosVistos = new Set();
+  let conflitosDeFeriado = 0;
   for (let caso = 0; caso < 300; caso += 1) {
-    const [a, b, c] = [copiaSorteada(sorte), copiaSorteada(sorte), copiaSorteada(sorte)];
+    const [a, b, c] = [sortear(), sortear(), sortear()];
+    // A mesclagem recebe documentos normalizados: uma cópia com um registro que a normalização tira não diria nada
+    // sobre ela.
+    for (const [nome, copia] of [['a', a], ['b', b], ['c', c]]) {
+      const mensagem = `a cópia ${nome} atravessa a normalização igual, caso ${caso}`;
+      assert.equal(canonico(normalizarDocumento(copia)), canonico(copia), mensagem);
+    }
     assert.equal(canonico(mesclar(a, b)), canonico(mesclar(b, a)), `comutativa, caso ${caso}`);
     assert.equal(canonico(mesclar(mesclar(a, b), c)), canonico(mesclar(a, mesclar(b, c))), `associativa, caso ${caso}`);
     assert.equal(canonico(mesclar(a, a)), canonico(a), `idempotente, caso ${caso}`);
@@ -228,9 +257,15 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
       estadosVistos.add(registro.estado);
       if (b.pedidos[id] && b.pedidos[id].estado !== registro.estado) conflitosDeEstado += 1;
     }
+    for (const [dia, registro] of Object.entries(a.feriados)) {
+      ativosVistos.add(registro.ativo);
+      if (b.feriados[dia] && !mesmoConteudo(b.feriados[dia], registro)) conflitosDeFeriado += 1;
+    }
   }
   assert.deepEqual([...estadosVistos].sort(), [...ESTADOS_DO_PEDIDO].sort(), 'o sorteio cobre os quatro estados de pedido');
   assert.ok(conflitosDeEstado > 0, 'o sorteio põe o mesmo pedido em estados diferentes');
+  assert.deepEqual([...ativosVistos].sort(), [false, true], 'o sorteio liga e desliga feriados');
+  assert.ok(conflitosDeFeriado > 0, 'o sorteio põe o mesmo feriado diferente nas duas cópias');
 });
 
 /** Nomes que Object.prototype tem e que servem de chave num literal (`__proto__`, num literal, trocaria o protótipo). */

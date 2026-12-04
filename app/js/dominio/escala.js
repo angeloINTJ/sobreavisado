@@ -38,18 +38,31 @@
  * malformado sai inteiro: um pedido remendado, se aceito, trocaria os dias
  * errados.
  *
- * Um documento do formato 1 vira formato 2 sem conversão à parte: a
- * normalização monta tudo a partir do documento vazio, as coleções novas
- * ficam vazias e os dias dele passam a ser a escala aceita.
+ * O FORMATO 3
+ * -----------
+ * Soma a coleção `feriados`, um registro por dia ("AAAA-MM-DD"), com o nome
+ * e se está `ativo`. Os feriados embutidos vêm de regras no código, e o
+ * registro guarda só o que os usuários mudaram: `ativo: true` acrescenta um
+ * feriado; `ativo: false` desliga o embutido ou remove o acrescentado. Os
+ * feriados mudam a escala que o app sugere, não a escala aceita, e por isso
+ * são edição, mesclada pelo carimbo. Pessoas, dias e ajustes continuam com o
+ * mesmo sentido, e o documento continua gravando `leitura: 1`: o widget o lê
+ * sem atualizar. O PWA anterior recusa o formato 3 e para de sincronizar, sem
+ * gravar, até ser atualizado.
+ *
+ * Um documento do formato 1 ou 2 vira o formato 3 sem conversão à parte: a
+ * normalização monta tudo a partir do documento vazio, as coleções que ele
+ * não tinha ficam vazias e, no formato 1, os dias dele passam a ser a escala
+ * aceita.
  */
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 2;
+export const FORMATO = 3;
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): no formato 2 esses três não mudaram desde o formato 1.
+ * ajustes): nos formatos 2 e 3 esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 
@@ -103,7 +116,7 @@ export class ErroDeFormato extends Error {
 export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
-    pedidos: {}, propostas: {}, aceites: {}, ausencias: {},
+    pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
   };
 }
 
@@ -270,12 +283,30 @@ function normalizarAusencia(id, bruto) {
   return { pessoa, inicio, fim, tipo, removida, ...carimboDe(bruto) };
 }
 
-/** As coleções do formato 2 e quem confere cada registro, a chave junto: na proposta e no aceite, ela diz o mês. */
+/**
+ * O que os usuários mudaram num dia de feriado (formato 3): `ativo: true`
+ * acrescenta, `ativo: false` desliga o embutido ou remove o acrescentado. O
+ * nome sai limpo como o de uma pessoa, e pode ficar vazio: no dia de um
+ * feriado embutido o registro só liga e desliga, e o nome vem da regra. Sem
+ * `ativo` booleano ou com um nome que não é texto, o registro sai inteiro: o
+ * padrão de um `ativo` ruim ligaria ou desligaria o feriado de todos.
+ */
+function normalizarFeriado(dia, bruto) {
+  if (!ehChave(dia) || !ehObjeto(bruto)) return null;
+  if (typeof bruto.ativo !== 'boolean' || typeof bruto.nome !== 'string') return null;
+  return { nome: nomeLimpo(bruto.nome), ativo: bruto.ativo, ...carimboDe(bruto) };
+}
+
+/**
+ * As coleções dos formatos 2 e 3 e quem confere cada registro, a chave junto:
+ * na proposta e no aceite, ela diz o mês; no feriado, o dia.
+ */
 const COLECOES_NOVAS = [
   ['pedidos', normalizarPedido],
   ['propostas', normalizarProposta],
   ['aceites', normalizarAceite],
   ['ausencias', normalizarAusencia],
+  ['feriados', normalizarFeriado],
 ];
 
 /**
@@ -283,7 +314,8 @@ const COLECOES_NOVAS = [
  * é documento vira o documento vazio; campos desconhecidos saem; registros
  * malformados saem (pessoas, dias e os das coleções novas) ou viram null
  * (ajustes e modelo); campos ruins de uma pessoa ganham o padrão. Um
- * documento do formato 1 sai no formato 2, com as coleções novas vazias.
+ * documento do formato 1 ou 2 sai no formato 3, com as coleções que ele não
+ * tinha vazias.
  * @param {unknown} bruto
  * @returns {object}
  * @throws {ErroDeFormato} se o documento é de um formato mais novo que FORMATO
@@ -405,6 +437,7 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.propostas).map((registro) => registro.t),
     ...Object.values(documento.aceites).map((registro) => registro.t),
     ...Object.values(documento.ausencias).map((registro) => registro.t),
+    ...Object.values(documento.feriados).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
 }

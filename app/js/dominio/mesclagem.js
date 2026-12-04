@@ -4,11 +4,11 @@
  * Cada aparelho guarda a escala inteira e edita sem pedir licença a ninguém.
  * Quando duas cópias se encontram (na sincronia), o resultado é, registro a
  * registro (cada pessoa, cada dia, os ajustes, o modelo, cada pedido,
- * proposta, aceite e ausência), o maior numa ordem total; uma chave que só
- * uma cópia tem fica como está. Em quase tudo a ordem é a do carimbo: vale o
- * de `t` maior, empate em `t` desempata pelo aparelho `por`, e um empate nos
- * dois (que só um defeito produziria) desempata pelo conteúdo, para a
- * resposta nunca depender de qual cópia veio primeiro.
+ * proposta, aceite, ausência e feriado), o maior numa ordem total; uma chave
+ * que só uma cópia tem fica como está. Em quase tudo a ordem é a do carimbo:
+ * vale o de `t` maior, empate em `t` desempata pelo aparelho `por`, e um
+ * empate nos dois (que só um defeito produziria) desempata pelo conteúdo,
+ * para a resposta nunca depender de qual cópia veio primeiro.
  *
  * Com isso a mesclagem é comutativa, associativa e idempotente: os três
  * celulares podem sincronizar em qualquer ordem e terminam iguais. É o que
@@ -137,5 +137,8 @@ export function mesclar(a, b) {
     propostas: mesclarMapa(a.propostas, b.propostas),
     aceites: mesclarMapa(a.aceites, b.aceites),
     ausencias: mesclarMapa(a.ausencias, b.ausencias),
+    // Desligar e religar um feriado são edições do mesmo registro, sem um
+    // estado que só anda para a frente: vale o carimbo.
+    feriados: mesclarMapa(a.feriados, b.feriados),
   };
 }

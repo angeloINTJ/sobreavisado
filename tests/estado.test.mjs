@@ -28,7 +28,7 @@ import { ErroDeCifra, cifrar, decifrar, gerarChave } from '../app/js/dados/cript
 import { deBase64Url } from '../app/js/dominio/base64.js';
 import { diasDoMes } from '../app/js/dominio/datas.js';
 import { atribuirDias, ficarComDia, salvarPessoa, tirarDoRevezamento } from '../app/js/dominio/edicao.js';
-import { documentoVazio } from '../app/js/dominio/escala.js';
+import { FORMATO, documentoVazio } from '../app/js/dominio/escala.js';
 import { mesmoConteudo } from '../app/js/dominio/mesclagem.js';
 import { aceitarPedido, cancelarPedido } from '../app/js/dominio/pedidos.js';
 import { aceitarProposta, salvarProposta } from '../app/js/dominio/propostas.js';
@@ -899,7 +899,7 @@ test('estado: decidir nas paradas da sincronia devolve o motivo e não grava nad
   const paradas = [
     ['chave errada', 'ErroDeCifra', async () => JSON.stringify(await cifrar(gerarChave(), escalaDeTres()))],
     ['envelope inválido', 'ErroDeCifra', async () => 'isto não é um envelope'],
-    ['formato mais novo', 'ErroDeFormato', async (chave) => JSON.stringify(await cifrar(chave, { ...escalaDeTres(), formato: 3 }))],
+    ['formato mais novo', 'ErroDeFormato', async (chave) => JSON.stringify(await cifrar(chave, { ...escalaDeTres(), formato: FORMATO + 1 }))],
   ];
   for (const [nome, motivo, arquivo] of paradas) {
     const github = criarGitHubFalso();

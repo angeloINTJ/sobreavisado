@@ -5,9 +5,9 @@
  * do formato, e recusa um formato mais novo que o do app, que ele não saberia
  * regravar sem perder campos.
  *
- * O formato 2 trouxe pedidos, propostas, aceites e ausências. Cada regra de
- * descarte dessas coleções tem um caso que viola só aquela regra: tirar a
- * regra do código faz o caso dela falhar.
+ * O formato 2 trouxe pedidos, propostas, aceites e ausências, e o formato 3,
+ * os feriados. Cada regra de descarte dessas coleções tem um caso que viola
+ * só aquela regra: tirar a regra do código faz o caso dela falhar.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -19,7 +19,7 @@ import {
 } from '../app/js/dominio/escala.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias'];
+const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados'];
 
 /** `quantos` dias seguidos a partir de `inicio`. */
 function seguidos(inicio, quantos) {
@@ -57,9 +57,14 @@ function ausencia() {
   return { pessoa: 'bruno', inicio: '2026-12-20', fim: '2027-01-05', tipo: 'ferias', removida: false, t: 8, por: 'cel-b' };
 }
 
+/** O Natal desligado: o registro que tira da conta um feriado embutido. */
+function feriado() {
+  return { nome: 'Natal', ativo: false, t: 8, por: 'cel-a' };
+}
+
 function valido() {
   return {
-    formato: 2,
+    formato: 3,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -79,6 +84,10 @@ function valido() {
     propostas: { '2027-02': proposta() },
     aceites: { '2027-02/ana': aceite() },
     ausencias: { 'ferias-bruno': ausencia() },
+    feriados: {
+      '2026-12-24': { nome: 'Ponto facultativo', ativo: true, t: 8, por: 'cel-b' },
+      '2026-12-25': feriado(),
+    },
   };
 }
 
@@ -88,10 +97,17 @@ function doFormato1() {
   return { formato: 1, pessoas, dias, ajustes, modelo };
 }
 
+/** O mesmo documento como o formato 2 o gravava: sem os feriados. */
+function doFormato2() {
+  const documento = { ...valido(), formato: 2 };
+  delete documento.feriados;
+  return documento;
+}
+
 test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null, modelo: null,
-    pedidos: {}, propostas: {}, aceites: {}, ausencias: {},
+    pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -101,13 +117,28 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 2, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 3, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 2);
+  assert.equal(documento.formato, 3);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes', 'modelo']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
+});
+
+test('escala: o formato é o 3, a leitura continua 1, e o 4 é recusado', () => {
+  assert.equal(FORMATO, 3);
+  assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
+  const documento = normalizarDocumento(valido());
+  assert.equal(documento.formato, 3);
+  assert.equal(documento.leitura, 1);
+  assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 4 }), ErroDeFormato);
+});
+
+test('escala: o formato 2 vira o formato 3 sem conversão, com os feriados vazios', () => {
+  const antigo = doFormato2();
+  assert.deepEqual(normalizarDocumento(antigo), { ...antigo, formato: 3, feriados: {} });
 });
 
 test('escala: o que não é documento vira documento vazio', () => {
@@ -131,6 +162,7 @@ test('escala: campos desconhecidos saem, em todos os níveis', () => {
   bruto.propostas['2027-02'].nota = 'z';
   bruto.aceites['2027-02/ana'].assinatura = 'w';
   bruto.ausencias['ferias-bruno'].motivo = 'viagem';
+  bruto.feriados['2026-12-25'].tipo = 'nacional';
   assert.deepEqual(normalizarDocumento(bruto), valido());
 });
 
@@ -243,6 +275,12 @@ const DESCARTES = [
   ['ausência com 63 dias', 'ausencias', 'ferias-bruno', { ...ausencia(), inicio: '2026-12-01', fim: '2027-02-01' }],
   ['ausência com tipo desconhecido', 'ausencias', 'ferias-bruno', { ...ausencia(), tipo: 'licenca' }],
   ['ausência com removida que não é boolean', 'ausencias', 'ferias-bruno', { ...ausencia(), removida: 'sim' }],
+
+  ['feriado num dia que não existe', 'feriados', '2027-02-30', feriado()],
+  ['feriado que não é objeto', 'feriados', '2026-12-25', null],
+  ['feriado com ativo que não é boolean', 'feriados', '2026-12-25', { ...feriado(), ativo: 'sim' }],
+  ['feriado com nome que não é texto', 'feriados', '2026-12-25', { ...feriado(), nome: 42 }],
+  ['feriado sem nome', 'feriados', '2026-12-25', { ativo: false, t: 8, por: 'cel-a' }],
 ];
 
 for (const [motivo, colecao, chave, registro] of DESCARTES) {
@@ -254,6 +292,19 @@ for (const [motivo, colecao, chave, registro] of DESCARTES) {
     assert.deepEqual(normalizarDocumento(bruto), esperado);
   });
 }
+
+test('escala: o nome do feriado sai aparado e com até 40 letras, e o carimbo ruim ganha o padrão', () => {
+  const bruto = valido();
+  bruto.feriados['2026-12-24'] = { nome: 'A'.repeat(50), ativo: true, t: 8, por: 'cel-b' };
+  bruto.feriados['2026-12-25'] = { nome: '  Natal  ', ativo: false, t: -5, por: 7 };
+  // O nome vazio vale: no dia de um feriado embutido o registro só liga e desliga, e o nome vem da regra.
+  bruto.feriados['2027-01-01'] = { nome: '   ', ativo: false, t: 8, por: 'cel-a' };
+  assert.deepEqual(normalizarDocumento(bruto).feriados, {
+    '2026-12-24': { nome: 'A'.repeat(40), ativo: true, t: 8, por: 'cel-b' },
+    '2026-12-25': { nome: 'Natal', ativo: false, t: 0, por: '' },
+    '2027-01-01': { nome: '', ativo: false, t: 8, por: 'cel-a' },
+  });
+});
 
 test('escala: os limites de 62 dias contam os dois extremos', () => {
   assert.equal(LIMITE_DO_PEDIDO, 62);
@@ -292,7 +343,8 @@ test('escala: a proposta cobre o mês inteiro, de 28 a 31 dias', () => {
 
 test('escala: coleção nova que não é mapa vira mapa vazio', () => {
   for (const ruim of [null, [], 'texto', 42]) {
-    const documento = normalizarDocumento({ ...valido(), pedidos: ruim, propostas: ruim, aceites: ruim, ausencias: ruim });
+    const todasRuins = Object.fromEntries(COLECOES_NOVAS.map((colecao) => [colecao, ruim]));
+    const documento = normalizarDocumento({ ...valido(), ...todasRuins });
     for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, `${colecao} = ${JSON.stringify(ruim)}`);
   }
 });
@@ -326,13 +378,14 @@ test('escala: maiorCarimbo olha pessoas, dias, ajustes e modelo', () => {
   assert.equal(maiorCarimbo(documentoVazio()), 0);
 });
 
-test('escala: maiorCarimbo vê pedidos, propostas, aceites e ausências', () => {
+test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências e feriados', () => {
   // Em valido() o maior carimbo é 9; em cada caso, o maior está numa coleção só.
   const casos = {
     pedidos: { troca: { ...pedido(), t: 50 } },
     propostas: { '2027-02': { ...proposta(), t: 51 } },
     aceites: { '2027-02/ana': { ...aceite(), t: 52 } },
     ausencias: { 'ferias-bruno': { ...ausencia(), t: 53 } },
+    feriados: { '2026-12-25': { ...feriado(), t: 54 } },
   };
   for (const [colecao, registros] of Object.entries(casos)) {
     const [registro] = Object.values(registros);
@@ -430,6 +483,8 @@ const COM_ID_HERDADO = [
   ['pessoas', { nome: 'Intruso', telefone: '', foto: null, ordem: 9, removida: false, t: 1, por: 'cel-a' }],
   ['pedidos', pedido()],
   ['ausencias', ausencia()],
+  // A chave de um feriado é um dia, e nenhum nome herdado tem a forma de um dia.
+  ['feriados', feriado()],
 ];
 
 for (const id of IDS_HERDADOS) {
