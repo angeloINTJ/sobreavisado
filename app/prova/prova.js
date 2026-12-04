@@ -770,11 +770,16 @@ async function escolherNaLista() {
   return resumoDoPasso([6]);
 }
 
-/** Passo 5: item 8. A rede tem de estar desligada antes, e continuar desligada depois. */
+/**
+ * Passo 5: item 8. Quem prova que não havia rede é a própria rede: depois de
+ * assinar, a página pede um arquivo ao servidor, e a prova só vale se ele não
+ * responder. navigator.onLine não decide: num Android 16 (2412DPC0AG, Chrome
+ * 158, em 2026-12-04) ele continuou true no modo avião, com o Wi-Fi desligado.
+ * O valor dele vai anotado. A conferência da rede vem depois do get, e não
+ * antes, para não gastar o gesto que o Safari exige para pedir a digital.
+ */
 async function assinarEmModoAviao() {
-  if (navigator.onLine !== false) {
-    return { tom: 'perigo', texto: 'A rede ainda está ligada. Ligue o modo avião, confira que o Wi-Fi também desligou, e toque de novo.' };
-  }
+  const online = navigator.onLine;
   const guardada = credencial();
   const esperado = pegarPronto('aviao') ?? await desafioDaProva('aviao');
   let resultado;
@@ -789,11 +794,11 @@ async function assinarEmModoAviao() {
   }
   try {
     await buscarAqui('rede');
-    return { tom: 'perigo', texto: 'A rede respondeu durante a prova: o modo avião não estava valendo. Confira que o Wi-Fi desligou, e toque de novo.' };
+    return { tom: 'perigo', texto: 'A rede respondeu durante a prova: o celular ainda estava conectado. Ligue o modo avião, desligue o Wi-Fi e toque de novo.' };
   } catch {
     // A rede não respondeu: a prova valeu sem rede.
   }
-  registrar(8, vale ? 'passou' : 'falhou', `navigator.onLine false, e a rede não respondeu; ${resultado}`);
+  registrar(8, vale ? 'passou' : 'falhou', `a rede não respondeu (navigator.onLine ${online}); ${resultado}`);
   return vale
     ? { tom: 'positivo', texto: 'Feito: a passkey assinou sem rede. Pode desligar o modo avião.' }
     : { tom: 'perigo', texto: 'O item 8 falhou: o detalhe está na lista de resultados. Desligue o modo avião.' };

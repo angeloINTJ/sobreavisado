@@ -242,18 +242,33 @@ async function principal() {
       assert.equal(itens[6].detalhe, 'aberta por navegação, numa sessão nova; o get com o id guardado: funcionou, e a assinatura confere; o get sem a lista (descobrível): ofereceu a passkey de teste, e a assinatura confere');
     });
 
-    await passo('passo 5: com rede, o botão pede o modo avião e não anota nada; sem rede, a passkey assina', async () => {
+    await passo('passo 5: se a rede responde, nada é anotado; sem resposta da rede, a passkey assina, com navigator.onLine true ou false', async () => {
       const botao = pagina.getByRole('button', { name: 'Assinar em modo avião' });
+      // Com a rede respondendo, a prova não vale. Controle negativo: tirar a conferência da rede anota "passou" aqui.
       await botao.click();
-      await pagina.getByText('A rede ainda está ligada. Ligue o modo avião, confira que o Wi-Fi também desligou, e toque de novo.').waitFor();
+      await pagina.getByText('A rede respondeu durante a prova: o celular ainda estava conectado. Ligue o modo avião, desligue o Wi-Fi e toque de novo.').waitFor();
       assert.equal((await item(pagina, 8)).estado, 'falta');
-      await contexto.setOffline(true);
+      // O Android de 2026-12-04: navigator.onLine continua true, mas o servidor não responde. A prova vale pela rede.
+      // Controle negativo: voltar a exigir navigator.onLine false recusa aqui.
+      const semResposta = (rota) => rota.abort('internetdisconnected');
+      await pagina.route('**/prova/?rede=*', semResposta);
       try {
         await botao.click();
         const itens = await esperarItens(pagina, [8]);
         assert.equal(itens[8].estado, 'passou', itens[8].detalhe);
-        assert.equal(itens[8].detalhe, 'navigator.onLine false, e a rede não respondeu; o get funcionou, e a assinatura confere');
+        assert.equal(itens[8].detalhe, 'a rede não respondeu (navigator.onLine true); o get funcionou, e a assinatura confere');
         await pagina.getByText('Feito: a passkey assinou sem rede. Pode desligar o modo avião.').waitFor();
+      } finally {
+        await pagina.unroute('**/prova/?rede=*', semResposta);
+      }
+      // Sem rede de verdade (navigator.onLine false), também vale.
+      await contexto.setOffline(true);
+      try {
+        await botao.click();
+        await pagina.waitForFunction(() => /navigator\.onLine false/.test(document.body.textContent));
+        const itens = await esperarItens(pagina, [8]);
+        assert.equal(itens[8].estado, 'passou', itens[8].detalhe);
+        assert.equal(itens[8].detalhe, 'a rede não respondeu (navigator.onLine false); o get funcionou, e a assinatura confere');
       } finally {
         await contexto.setOffline(false);
       }
