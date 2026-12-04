@@ -11,11 +11,11 @@
  *   1. primeira abertura vazia; cadastro de três pessoas, uma com foto que
  *      chega com EXIF e é guardada sem ele; o formulário tem uma região viva
  *      só, que vazia não afasta a foto do Nome;
- *   2. a proposta do mês: o aparelho A monta a escala deste mês e a do
- *      próximo com a semana modelo (escolhendo quem usa o aparelho ali
- *      mesmo), e os dias continuam sem ninguém na escala aceita; Mês e Agora
- *      dizem quem falta aceitar; substituir a proposta pede confirmação; o
- *      segundo mês continua o rodízio sem regravar o modelo;
+ *   2. a proposta do mês: o aparelho A monta a escala do mês do dia de
+ *      plantão e a do próximo com a semana modelo (escolhendo quem usa o
+ *      aparelho ali mesmo), e os dias continuam sem ninguém na escala aceita;
+ *      Mês e Agora dizem quem falta aceitar; substituir a proposta pede
+ *      confirmação; o segundo mês continua o rodízio sem regravar o modelo;
  *   3. ligar ao GitHub: no arquivo só há cifra; o formulário e o de trocar o
  *      token têm uma região viva só, sem alerta dentro; "Pedir aceite" abre o
  *      WhatsApp de Bruno com o endereço da proposta e sem o convite, e diz
@@ -31,16 +31,21 @@
  *      dia de Ana, escolhida ali mesmo como quem usa o aparelho, "Passar este
  *      dia" e "Trocar com outro dia"; o dia que passou é só leitura;
  *   5p. pedidos: A pede uma troca no mês (o segundo toque num dia que não
- *      serve diz por quê), e a tela do pedido manda pelo WhatsApp com o link
- *      do pedido, sem o convite; B abre o link, a tela pergunta quem usa o
- *      aparelho, diz que o pedido é para Bruno enquanto está com Carla, e
- *      Bruno aceita: os dois dias trocam, e A vê o resultado; "Passar este
- *      dia" abre Passar já com o dia, e o pedido se cancela, com confirmação;
- *      a lista de pedidos e o acesso em Mês;
+ *      serve diz por quê, e a falha ao guardar deixa o modo de troca ligado),
+ *      e a tela do pedido manda pelo WhatsApp com o link do pedido, sem o
+ *      convite; B abre o link, a tela pergunta quem usa o aparelho, diz que o
+ *      pedido é para Bruno enquanto está com Carla, e Bruno aceita: os dois
+ *      dias trocam, e A vê o resultado; "Passar este dia" abre Passar já com
+ *      o dia, e o pedido se cancela, com confirmação; a lista de pedidos e o
+ *      acesso em Mês;
  *   5a. edições simultâneas, com pedido e ausência, convergem; um pedido
  *      criado sem rede espera para subir, e B o vê "ainda não chegou" até ele
  *      subir; B o vê em "Esperando você"; uma decisão sem rede não muda nada
- *      e diz isso; com rede, Bruno recusa e avisa Ana;
+ *      e diz isso; com rede, Bruno recusa e avisa Ana; o pedido que não pode
+ *      ser aceito (Bruno ausente no dia) não oferece "Aceitar" e diz por quê,
+ *      e para Ana "Mandar pedido" deixa de ser o primário; Ana o cancela, e a
+ *      recusa de B, feita com a cópia velha, traz a cópia nova sem sincronia
+ *      pedida à mão;
  *   5b. ausências: no aparelho B, quem usa o aparelho é escolhido no próprio
  *      formulário (o foco vai para o primeiro campo) e cada campo erra por si;
  *      o formulário tem uma região viva só, a 24 px do último campo e do botão,
@@ -58,18 +63,50 @@
  *   5c. a prévia do modelo diz quem fica no lugar de quem está de férias; a
  *      folha da proposta mostra quem está ausente desabilitado, com o motivo;
  *      Ana fica com um dia vazio (por decisão, e a folha diz o que a proposta
- *      põe nele), a proposta fica para trás, se refaz e mostra o choque;
+ *      põe nele), e a proposta fica para trás: ela não se aceita nem pede
+ *      aceite, e "Refazer a proposta" é o primário; ela se refaz e mostra o
+ *      choque; descartar pede confirmação, desistir não grava nada, e a
+ *      descartada não muda a escala aceita;
  *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
  *      ninguém, no aparelho e no GitHub;
+ *   5e. sem GitHub, no aparelho C: com um só envolvido, a escala que ele
+ *      monta passa a valer na hora; a proposta pronta que ainda não vale
+ *      passa a valer por "Fazer a escala valer";
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
- *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP.
+ *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP, e
+ *      o único 409 do GitHub é o das edições simultâneas.
+ * Depois de cada ação que tira o botão tocado da tela (aceitar, recusar,
+ * cancelar, descartar, refazer, fazer valer, escolher o dia na proposta,
+ * ficar com o dia), o foco vai para o título ou para os dias de quem usa o
+ * aparelho, e não cai no <body>.
  *
  * Grava capturas de tela dos dois temas em tests/e2e/saida/ (fora do git),
  * para a revisão visual do checklist do ANGULO.md §8.
  *
+ * O RELÓGIO
+ * ---------
+ * O teste roda num "agora" só, o AGORA: por padrão quinta, 3 de dezembro de
+ * 2026, às 12:00, na hora local. E2E_AGORA="AAAA-MM-DDTHH:MM" troca o AGORA,
+ * para provar que o fluxo não depende da data (o dia 1 de madrugada, antes da
+ * passagem; o último dia do mês, quando só um dia dele ainda não acabou; 29
+ * de fevereiro). O mesmo AGORA vale:
+ *   - nas páginas: o relógio de cada aparelho fica parado nele
+ *     (clock.setFixedTime, antes da primeira página), no fuso do Node;
+ *   - no Node: as contas do domínio que o teste faz (o dia de plantão, quem
+ *     está de sobreaviso, o que já passou) usam o AGORA, e não o relógio da
+ *     máquina.
+ * setFixedTime, e não install: os temporizadores do app continuam no tempo
+ * real (a rodada agendada depois de uma edição, o limite de cada chamada ao
+ * GitHub, o aviso passageiro), e só a data fica parada; o redesenho de cada
+ * minuto acontece e não muda nada. Com install, a data andaria a partir do
+ * AGORA, e as contas do Node deixariam de ser as da página. Os dias que o
+ * teste escolhe saem do AGORA, por data (o primeiro dia de Ana depois de
+ * hoje), nunca pela posição no calendário.
+ *
  * USO
  * ---
  *   NODE_PATH=<um node_modules com o playwright> npm run e2e
+ *   E2E_AGORA=2027-01-01T05:00 NODE_PATH=<...> npm run e2e
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,11 +121,12 @@ import { deBase64Url } from '../../app/js/dominio/base64.js';
 import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { linkDoConvite } from '../../app/js/dominio/convite.js';
 import { chaveDe, diasDoMes, somarDias } from '../../app/js/dominio/datas.js';
-import { ajustesDe, ordemDoRodizio } from '../../app/js/dominio/escala.js';
+import { proximoCarimbo } from '../../app/js/dominio/edicao.js';
+import { ajustesDe, maiorCarimbo, ordemDoRodizio } from '../../app/js/dominio/escala.js';
 import { mensagemDaResposta, mensagemDoAceiteDoMes, mensagemDoPedido } from '../../app/js/dominio/mensagens.js';
 import { canonico } from '../../app/js/dominio/mesclagem.js';
 import { diaDePlantao, diaEncerrado, plantaoAgora } from '../../app/js/dominio/plantao.js';
-import { propostaDoModelo, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
+import { envolvidos, propostaDoModelo, salvarProposta, situacaoDaProposta } from '../../app/js/dominio/propostas.js';
 import {
   agruparDias, diaCurto, diaLongo, fraseDeQuemFalta, intervaloDeDias, listarDias, maiuscula, tituloDoMes,
 } from '../../app/js/dominio/textos.js';
@@ -100,15 +138,46 @@ const SAIDA = join(AQUI, 'saida');
 const UA_ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const SEGREDO_DO_EXIF = 'GPS-LOCAL-SECRETO';
 
+/** O AGORA padrão (veja O RELÓGIO, no começo do arquivo): uma quinta, ao meio-dia. */
+const AGORA_PADRAO = '2026-12-03T12:00';
+
+/**
+ * O AGORA do teste, de "AAAA-MM-DDTHH:MM" na hora local. Uma data ou hora que
+ * não existe (2027-02-29, a hora que o horário de verão pula) é recusada, em
+ * vez de virar outra calada.
+ * @param {string} texto
+ * @returns {Date}
+ */
+function lerAgora(texto) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(texto)?.slice(1).map(Number);
+  const data = partes ? new Date(partes[0], partes[1] - 1, partes[2], partes[3], partes[4]) : null;
+  const confere = data && chaveDe(data) === texto.slice(0, 10) && data.getHours() === partes[3] && data.getMinutes() === partes[4];
+  if (!confere) throw new Error(`E2E_AGORA="${texto}" não é uma data e hora local que existe, no formato AAAA-MM-DDTHH:MM.`);
+  return data;
+}
+
+const AGORA = lerAgora(process.env.E2E_AGORA || AGORA_PADRAO);
+/** O fuso de quem roda o teste: as páginas usam o mesmo, para a hora local delas ser a do Node. */
+const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
+
+/** O registro de pedidos do GitHub falso (github_falso.mjs), quando ele existe: cada passo conta os 409 que deu. */
+let pedidosAoGitHub = [];
+/** Os passos que levaram um 409 do GitHub falso, e quantos. */
+const CONFLITOS_POR_PASSO = new Map();
+/** O único passo em que um 409 é esperado: duas rodadas gravam ao mesmo tempo, e a que leva o 409 relê e grava. */
+const PASSO_DAS_EDICOES_SIMULTANEAS = 'edições simultâneas, com um pedido e uma ausência, convergem';
 
 /**
  * Um passo nomeado: o log diz onde o fluxo parou quando algo falha, e cada
  * aparelho deixa uma captura da tela daquele momento em tests/e2e/saida/.
+ * Os 409 que o GitHub falso deu durante o passo ficam contados nele.
  */
 async function passo(nome, trabalho) {
   process.stdout.write(`- ${nome} ... `);
+  const antes = pedidosAoGitHub.length;
   try {
     await trabalho();
   } catch (erro) {
@@ -117,6 +186,9 @@ async function passo(nome, trabalho) {
       writeFileSync(join(SAIDA, `falha-${aparelho}.txt`), `${pagina.url()}\n\n${await pagina.locator('body').innerText().catch(() => '')}`);
     }
     throw erro;
+  } finally {
+    const conflitos = pedidosAoGitHub.slice(antes).filter((pedido) => pedido.status === 409).length;
+    if (conflitos) CONFLITOS_POR_PASSO.set(nome, conflitos);
   }
   console.log('feito');
 }
@@ -165,6 +237,21 @@ function gravarNoArmazem(pagina, chave, valor) {
   }), [chave, valor]);
 }
 
+/**
+ * A próxima gravação de `chave` no IndexedDB da página falha, como num aparelho
+ * sem espaço; as seguintes, e as de outras chaves, não.
+ */
+function falharProximaGravacao(pagina, chave) {
+  return pagina.evaluate((alvo) => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function talvezFalhar(valor, chaveDaGravacao) {
+      if (chaveDaGravacao !== alvo) return original.call(this, valor, chaveDaGravacao);
+      IDBObjectStore.prototype.put = original;
+      throw new Error('e2e: sem espaço no armazém');
+    };
+  }, chave);
+}
+
 /** Espera uma condição sobre a página, conferindo de novo até dar certo. */
 async function esperarAte(condicao, descricao, limite = 10_000) {
   const fim = Date.now() + limite;
@@ -175,12 +262,16 @@ async function esperarAte(condicao, descricao, limite = 10_000) {
   }
 }
 
-/** Abre um aparelho: contexto próprio, apontado para o GitHub falso, vigiado. */
+/**
+ * Abre um aparelho: contexto próprio, apontado para o GitHub falso, vigiado, no
+ * fuso do Node e com o relógio parado no AGORA (veja O RELÓGIO, no começo).
+ */
 async function abrirAparelho(navegador, base, problemas, { nome, android = false, tema = 'light' } = {}) {
   const contexto = await navegador.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-    colorScheme: tema, userAgent: android ? UA_ANDROID : undefined, serviceWorkers: 'allow',
+    colorScheme: tema, userAgent: android ? UA_ANDROID : undefined, serviceWorkers: 'allow', timezoneId: FUSO,
   });
+  await contexto.clock.setFixedTime(AGORA);
   await contexto.addInitScript(() => localStorage.setItem('sobreavisado:api', 'falsa'));
   const pagina = await contexto.newPage();
   PAGINAS.set(nome, pagina);
@@ -196,7 +287,9 @@ async function principal() {
   rmSync(SAIDA, { recursive: true, force: true });
   mkdirSync(SAIDA, { recursive: true });
 
+  console.log(`Agora do teste: ${chaveDe(AGORA)} às ${String(AGORA.getHours()).padStart(2, '0')}:${String(AGORA.getMinutes()).padStart(2, '0')} (${FUSO})\n`);
   const github = criarGitHubFalso();
+  pedidosAoGitHub = github.pedidos;
   const servidor = criarServidor({ apiFalsa: github.fetch });
   await new Promise((resolver) => { servidor.listen(0, resolver); });
   const base = `http://localhost:${servidor.address().port}/`;
@@ -229,12 +322,24 @@ async function principal() {
     const regioesVivas = (pagina) => regioesVivasEm(pagina, 'form');
     const regioesDaProposta = (pagina) => regioesVivasEm(pagina, 'main');
     const UMA_REGIAO_VIVA = [{ viva: 'polite', dentroDeOutra: false }];
+    // Onde está o foco: o id do elemento, ou a tag quando ele não tem id ("H1"); "BODY" é o foco que caiu.
+    const focoEm = (pagina) => pagina.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '');
+    /** Espera o foco chegar a `alvo` depois de uma ação; sem isso, a falha diz onde ele ficou. */
+    const esperarFoco = async (pagina, alvo, quando) => {
+      let onde = '';
+      try {
+        await esperarAte(async () => (onde = await focoEm(pagina)) === alvo, `o foco em ${alvo} ${quando}`);
+      } catch (erro) {
+        throw new Error(`${erro.message}: ele ficou em ${onde || 'lugar nenhum'}`);
+      }
+    };
 
     // ---- os pedidos
     const pedidos = {};
     /** Os dias da pessoa depois de `desde` (sem ele), em ordem. */
     const diasDe = (documento, pessoa, desde) => Object.keys(documento.dias).filter((dia) => dia > desde && documento.dias[dia].p === pessoa).sort();
-    const hojeDe = async (pagina, documento) => diaDePlantao(await agoraDe(pagina), ajustesDe(documento).horaPassagem);
+    /** O dia de plantão do AGORA: o primeiro dia que ainda não acabou. */
+    const hojeDe = (documento) => diaDePlantao(AGORA, ajustesDe(documento).horaPassagem);
     /** Toca num dia do calendário, indo antes ao mês dele (o modo de troca continua de um mês para outro). */
     const tocarNoDia = async (pagina, dia) => {
       if (new URL(pagina.url()).hash !== `#/mes/${dia.slice(0, 7)}`) await pagina.goto(`${base}#/mes/${dia.slice(0, 7)}`).catch(() => {});
@@ -259,7 +364,6 @@ async function principal() {
     }, descricao, 20_000);
 
     // ---- a proposta do mês
-    const agoraDe = async (pagina) => new Date(await pagina.evaluate(() => Date.now()));
     const mesSeguinte = (mes) => {
       const [ano, numero] = mes.split('-').map(Number);
       return numero === 12 ? `${ano + 1}-01` : `${ano}-${String(numero + 1).padStart(2, '0')}`;
@@ -277,7 +381,14 @@ async function principal() {
     };
     const proposta = {};
 
-    await passo('primeira abertura: estado vazio que diz o que fazer', async () => {
+    await passo('primeira abertura: estado vazio que diz o que fazer; a página vê o AGORA do teste, na hora local do Node', async () => {
+      // O instrumento antes do alvo: o relógio da página é o AGORA, e a hora local dela é a do Node.
+      const relogio = await a.evaluate(() => {
+        const data = new Date();
+        return [Date.now(), data.getFullYear(), data.getMonth(), data.getDate(), data.getHours(), data.getMinutes()];
+      });
+      assert.deepEqual(relogio, [AGORA.getTime(), AGORA.getFullYear(), AGORA.getMonth(), AGORA.getDate(), AGORA.getHours(), AGORA.getMinutes()],
+        'a página vê o AGORA do teste');
       await a.getByText('Ninguém no revezamento ainda').waitFor();
       await capturar(a, '01-vazio');
     });
@@ -326,12 +437,16 @@ async function principal() {
     });
 
     await passo('montar a escala do mês: quem usa o aparelho é escolhido ali mesmo, e a proposta não mexe na escala aceita', async () => {
-      // O mês do calendário (o da tela Mês) e o seguinte: aceitos os dois, há dias de sobra daqui para a frente.
-      const mesA = chaveDe(await agoraDe(a)).slice(0, 7);
+      // O mês do dia de plantão do AGORA (o primeiro que o modelo oferece, e o da faixa da tela Agora) e o seguinte:
+      // aceitos os dois, há alguém de sobreaviso agora e dias de sobra daqui para a frente. No dia 1, antes da
+      // passagem, é o mês que está acabando; no último dia, depois da passagem, só um dia dele ainda não acabou.
+      const inicial = await lerDoArmazem(a, 'documento');
+      const mesA = hojeDe(inicial).slice(0, 7);
       const mesB = mesSeguinte(mesA);
+      const abertos = diasDoMes(mesA).filter((dia) => !diaEncerrado(dia, AGORA, ajustesDe(inicial).horaPassagem));
       Object.assign(proposta, { mesA, mesB });
 
-      await a.goto(`${base}#/mes`);
+      await a.goto(`${base}#/mes/${mesA}`);
       await a.getByText(`${maiuscula(nomeDoMes(mesA))} ainda não tem escala aceita.`).waitFor();
       await a.getByRole('link', { name: 'Montar a escala do mês' }).click();
       // Quem monta conta como tendo aceitado: sem saber quem usa o aparelho, a tela pergunta ali mesmo.
@@ -342,7 +457,8 @@ async function principal() {
       assert.equal(await escolhaDoMes.inputValue(), mesA, 'o modelo abre no mês da tela Mês');
       assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês');
       assert.deepEqual(await regioesVivas(a), UMA_REGIAO_VIVA, 'o formulário do modelo tem uma região viva só');
-      await a.getByText(/^Mudam \d+ dias em relação à escala aceita/).waitFor();
+      // Num mês sem escala aceita, muda cada dia que ainda não acabou (o modelo põe alguém em todos): um só, no último dia do mês.
+      await a.getByText(`${abertos.length === 1 ? 'Muda 1 dia' : `Mudam ${abertos.length} dias`} em relação à escala aceita de ${nomeDoMes(mesA)}.`).waitFor();
       assert.equal(await a.locator('.previa .calendario-dia[data-muda]').count(), 0, 'num mês sem escala aceita, o destaque não pinta o mês inteiro');
       await capturar(a, '04-modelo');
 
@@ -352,36 +468,38 @@ async function principal() {
       const [ana, bruno, carla] = ['Ana Lima', 'Bruno Reis', 'Carla Dias'].map((nome) => idDe(documento, nome));
       Object.assign(proposta, { ana, bruno, carla });
       assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'a escolha fica guardada neste aparelho');
-      assert.equal(documento.propostas[mesA].estado, 'pendente');
       assert.equal(documento.propostas[mesA].autor, ana);
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
-      assert.deepEqual(Object.keys(documento.dias).filter((dia) => dia.startsWith(mesA) && documento.dias[dia].p !== null), [],
-        'a proposta não grava na escala aceita: os dias continuam sem ninguém');
+      assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'o modelo põe alguém em cada dia que ainda não acabou');
       assert.equal(documento.modelo.girar, true);
       assert.equal(documento.modelo.ancora, `${mesA}-01`, 'sem modelo gravado, o rodízio começa no dia 1 do mês');
 
+      // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
+      // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
+      // valendo, porque os dias dela viram os da escala aceita: a pergunta tem a mesma resposta antes e depois.
+      proposta.soQuemMontou = envolvidos(documento, mesA).every((id) => id === ana);
+      if (proposta.soQuemMontou) {
+        await a.getByText(`A escala de ${nomeDoMes(mesA)} já vale: todos aceitaram a proposta.`).waitFor();
+        const valendo = await lerDoArmazem(a, 'documento');
+        assert.equal(valendo.propostas[mesA].estado, 'efetiva', 'só quem montou tem dia: a proposta vale na hora');
+        assert.deepEqual(abertos.filter((dia) => valendo.dias[dia]?.p !== ana), [], 'os dias que ainda não acabaram são de Ana na escala aceita');
+        return;
+      }
+      assert.equal(documento.propostas[mesA].estado, 'pendente');
+      assert.deepEqual(Object.keys(documento.dias).filter((dia) => dia.startsWith(mesA) && documento.dias[dia].p !== null), [],
+        'a proposta não grava na escala aceita: os dias continuam sem ninguém');
+
       // A tela Mês continua com a escala aceita (ninguém) e diz quem falta aceitar.
-      const { faltam } = situacaoDaProposta(documento, mesA, await agoraDe(a));
-      await a.goto(`${base}#/mes`);
+      const { faltam } = situacaoDaProposta(documento, mesA, AGORA);
+      await a.goto(`${base}#/mes/${mesA}`);
       await a.getByText(fraseDeQuemFalta(faltam.map((id) => documento.pessoas[id].nome.split(' ')[0]), nomeDoMes(mesA))).waitFor();
       const rotulos = await a.locator('.calendario-dia:not([data-fora])').evaluateAll((dias) => dias.map((dia) => dia.getAttribute('aria-label')));
       assert.ok(rotulos.length >= 28 && rotulos.every((rotulo) => rotulo.endsWith(': ninguém')), 'no calendário, os dias do mês continuam sem ninguém');
     });
 
-    await passo('substituir a proposta pede confirmação; a do mês seguinte continua o rodízio sem regravar o modelo; Mês e Agora dizem quem falta aceitar', async () => {
-      const { mesA, mesB } = proposta;
+    await passo('a proposta do mês seguinte continua o rodízio sem regravar o modelo; substituí-la pede confirmação; Mês e Agora dizem quem falta aceitar', async () => {
+      const { mesB } = proposta;
       const antes = await lerDoArmazem(a, 'documento');
-      // Montar de novo um mês que já tem proposta esperando aceite: o aviso vem antes, a confirmação depois, e desistir não grava nada.
-      await a.goto(`${base}#/modelo/${mesA}`);
-      await a.getByText(`${maiuscula(nomeDoMes(mesA))} já tem uma proposta esperando aceite.`).waitFor();
-      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
-      const dialogo = a.locator('dialog.dialogo');
-      await dialogo.getByRole('heading', { name: `Substituir a proposta de ${nomeDoMes(mesA)}?` }).waitFor();
-      await capturar(a, '04b-modelo-substituir');
-      await dialogo.getByRole('button', { name: 'Cancelar' }).click();
-      await dialogo.waitFor({ state: 'detached' });
-      assert.deepEqual(await lerDoArmazem(a, 'documento'), antes, 'desistir não grava nada');
-
       await a.goto(`${base}#/modelo/${mesB}`);
       assert.equal(await a.getByLabel('Mês', { exact: true }).inputValue(), mesB, 'o modelo abre no mês da rota');
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesB)}` }).click();
@@ -400,6 +518,17 @@ async function principal() {
       assert.equal(await a.getByRole('button', { name: /^Aceitar a escala/ }).count(), 0, 'quem montou já aceitou');
       assert.equal(await a.locator('nav a[aria-current="page"]').innerText(), 'Mês', 'a rota da proposta acende o destino Mês');
       await capturar(a, '05-proposta');
+
+      // Montar de novo um mês que já tem proposta esperando aceite: o aviso vem antes, a confirmação depois, e desistir não grava nada.
+      await a.goto(`${base}#/modelo/${mesB}`);
+      await a.getByText(`${maiuscula(nomeDoMes(mesB))} já tem uma proposta esperando aceite.`).waitFor();
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesB)}` }).click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: `Substituir a proposta de ${nomeDoMes(mesB)}?` }).waitFor();
+      await capturar(a, '04b-modelo-substituir');
+      await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+      await dialogo.waitFor({ state: 'detached' });
+      assert.deepEqual(await lerDoArmazem(a, 'documento'), depois, 'desistir não grava nada');
 
       await a.goto(`${base}#/mes/${mesB}`);
       await a.getByText(`${maiuscula(nomeDoMes(mesB))} ainda não tem escala aceita.`).waitFor();
@@ -509,9 +638,11 @@ async function principal() {
       await aceitar.click();
       await b.getByText(`Você aceitou a escala de ${nomeDoMes(mesB)}.`).waitFor();
       await seloDe(b, 'Bruno Reis', 'Aceitou').waitFor();
+      // O botão sai da tela com o aceite: o foco vai para os dias de Bruno, junto do aviso, e não cai no <body>.
+      await esperarFoco(b, 'proposta-meus-dias', 'depois de aceitar');
       const depois = await lerDoArmazem(b, 'documento');
       assert.deepEqual(depois.aceites[`${mesB}/${bruno}`].dias, dias, 'o aceite leva os dias que a tela mostrou');
-      assert.deepEqual(situacaoDaProposta(depois, mesB, await agoraDe(b)).faltam, [carla]);
+      assert.deepEqual(situacaoDaProposta(depois, mesB, AGORA).faltam, [carla]);
       assert.deepEqual(depois.dias, documento.dias, 'falta Carla: a escala aceita não muda');
       await capturar(b, '13b-proposta-aceita');
       await b.goto(`${base}#/mes/${mesB}`);
@@ -541,8 +672,10 @@ async function principal() {
       await folha.getByRole('button', { name: /Carla Dias/ }).click();
       await folha.waitFor({ state: 'detached' });
       await esperarAte(async () => (await lerDoArmazem(a, 'documento')).propostas[mesB].dias[diaDeBruno] === carla, 'o dia passou para Carla na proposta');
+      // O dia tocado foi redesenhado com Carla: o foco vai para os dias de Ana, e não cai no <body>.
+      await esperarFoco(a, 'proposta-meus-dias', 'depois de escolher o dia na folha da proposta');
       const depois = await lerDoArmazem(a, 'documento');
-      const situacao = situacaoDaProposta(depois, mesB, await agoraDe(a));
+      const situacao = situacaoDaProposta(depois, mesB, AGORA);
       assert.deepEqual(situacao.faltam, [bruno, carla], 'Bruno teve um dia mudado e volta a faltar');
       assert.deepEqual(situacao.aceitaram, [ana], 'Ana não teve dia mudado e continua tendo aceitado');
       assert.deepEqual(depois.aceites[`${mesB}/${ana}`], antes.aceites[`${mesB}/${ana}`], 'o aceite de Ana é o mesmo registro: a edição não o regravou');
@@ -564,6 +697,7 @@ async function principal() {
         'a tela de B mostra os dias novos de Carla', 15_000);
       await regiao.getByText('A proposta mudou desde que você abriu.').waitFor();
       assert.deepEqual(await regioesDaProposta(b), UMA_REGIAO_VIVA, 'com o aviso na tela, ainda é uma região viva só');
+      await esperarFoco(b, 'proposta-meus-dias', 'depois do aceite recusado, com os dias novos na tela');
       await capturar(b, '13d2-proposta-mudou');
       await esperarAte(async () => {
         await sincronizar(a);
@@ -576,18 +710,21 @@ async function principal() {
       await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).click();
       await b.getByText(`Você aceitou a escala de ${nomeDoMes(mesB)}.`).waitFor();
       await seloDe(b, 'Carla Dias', 'Aceitou').waitFor();
-      assert.deepEqual(situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesB, await agoraDe(b)).faltam, [bruno], 'falta só Bruno, que teve o dia mudado');
+      await esperarFoco(b, 'proposta-meus-dias', 'depois de Carla aceitar');
+      assert.deepEqual(situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesB, AGORA).faltam, [bruno], 'falta só Bruno, que teve o dia mudado');
 
       await usarComo(b, 'Bruno Reis');
       await b.goto(`${base}#/proposta/${mesB}`);
       await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesB)}` }).click();
       await b.getByText(`A escala de ${nomeDoMes(mesB)} passou a valer.`).waitFor();
       await b.getByText(`A escala de ${nomeDoMes(mesB)} já vale: todos aceitaram a proposta.`).waitFor();
+      // A tela da proposta virou a da escala que vale, sem os dias de Bruno: o foco vai para o título.
+      await esperarFoco(b, 'H1', 'depois do aceite que fez a escala valer');
       await capturar(b, '13e-proposta-efetiva');
 
       // O mês de agora: cada um que ainda falta aceita com o aparelho na mão (no fim do mês, alguém pode não ter dia).
       for (const [id, rotulo] of [[bruno, 'Bruno Reis'], [carla, 'Carla Dias']]) {
-        if (!situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesA, await agoraDe(b)).faltam.includes(id)) continue;
+        if (!situacaoDaProposta(await lerDoArmazem(b, 'documento'), mesA, AGORA).faltam.includes(id)) continue;
         await usarComo(b, rotulo);
         await b.goto(`${base}#/proposta/${mesA}`);
         await b.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesA)}` }).click();
@@ -595,11 +732,10 @@ async function principal() {
       }
 
       const documento = await lerDoArmazem(b, 'documento');
-      const agora = await agoraDe(b);
       const { horaPassagem } = ajustesDe(documento);
       for (const mes of [mesA, mesB]) {
         assert.equal(documento.propostas[mes].estado, 'efetiva', `a proposta de ${mes} vale`);
-        for (const dia of diasDoMes(mes).filter((chave) => !diaEncerrado(chave, agora, horaPassagem))) {
+        for (const dia of diasDoMes(mes).filter((chave) => !diaEncerrado(chave, AGORA, horaPassagem))) {
           assert.equal(documento.dias[dia]?.p ?? null, documento.propostas[mes].dias[dia], `${dia}: a escala aceita é a da proposta`);
         }
       }
@@ -622,8 +758,7 @@ async function principal() {
     await passo('a tela Agora mostra quem o domínio diz que está de sobreaviso, com o WhatsApp', async () => {
       await a.goto(base);
       const documento = await lerDoArmazem(a, 'documento');
-      const agora = new Date(await a.evaluate(() => Date.now()));
-      const esperado = plantaoAgora(documento, agora, { horaPassagem: ajustesDe(documento).horaPassagem });
+      const esperado = plantaoAgora(documento, AGORA, { horaPassagem: ajustesDe(documento).horaPassagem });
       const nome = documento.pessoas[esperado.pessoa].nome;
       await a.getByRole('heading', { level: 1, name: nome }).waitFor();
       const telefone = documento.pessoas[esperado.pessoa].telefone;
@@ -637,7 +772,7 @@ async function principal() {
     await passo('a folha do dia: no dia de outra pessoa, "Mandar mensagem"; no dia de Ana, escolhida ali mesmo, "Passar" e "Trocar"; o dia que passou é só leitura', async () => {
       const documento = await lerDoArmazem(a, 'documento');
       const { ana, bruno } = proposta;
-      const hoje = await hojeDe(a, documento);
+      const hoje = hojeDe(documento);
       const [diaDeAna] = diasDe(documento, ana, hoje);
       const [diaDeBruno] = diasDe(documento, bruno, hoje);
       Object.assign(pedidos, { diaDeAna, diaDeBruno });
@@ -676,7 +811,7 @@ async function principal() {
       await folha.waitFor({ state: 'detached' });
     });
 
-    await passo('A pede uma troca no mês: o dia que não serve diz por quê, e o pedido abre para ir pelo WhatsApp, sem o convite', async () => {
+    await passo('A pede uma troca no mês: o dia que não serve diz por quê, a falha ao guardar deixa o modo ligado, e o pedido abre para ir pelo WhatsApp, sem o convite', async () => {
       const antes = await lerDoArmazem(a, 'documento');
       const { ana, bruno } = proposta;
       const { diaDeAna, diaDeBruno } = pedidos;
@@ -690,7 +825,14 @@ async function principal() {
       await capturar(a, '08-troca-dia-que-nao-serve');
       assert.equal(canonico((await lerDoArmazem(a, 'documento')).pedidos), canonico(antes.pedidos), 'o dia que não serve não cria pedido');
 
-      // O dia de Bruno: o pedido é gravado, e a tela dele abre.
+      // O dia de Bruno, com o aparelho sem espaço: a faixa diz que não guardou, e o modo continua para tocar de novo.
+      await falharProximaGravacao(a, 'documento');
+      await tocarNoDia(a, diaDeBruno);
+      await a.locator('#troca-motivo').getByText('Não foi possível guardar o pedido neste aparelho.').waitFor();
+      await a.getByText(`Toque no dia de outra pessoa que vai trocar com ${diaCurto(diaDeAna)}.`).waitFor();
+      assert.equal(canonico((await lerDoArmazem(a, 'documento')).pedidos), canonico(antes.pedidos), 'sem espaço, nada é gravado');
+
+      // O dia de Bruno de novo: o pedido é gravado, e a tela dele abre.
       await tocarNoDia(a, diaDeBruno);
       await a.getByRole('heading', { level: 1, name: 'Pedido de troca' }).waitFor();
       const id = idDoPedido(a);
@@ -733,6 +875,8 @@ async function principal() {
 
       await aceitar.click();
       await b.getByText('Bruno aceitou, e a escala já mudou.').waitFor();
+      // "Aceitar" e "Recusar" saem da tela com a decisão: o foco vai para o título, e não cai no <body>.
+      await esperarFoco(b, 'H1', 'depois de aceitar o pedido');
       const docB = await lerDoArmazem(b, 'documento');
       assert.equal(docB.pedidos[id].estado, 'aceito');
       assert.deepEqual([docB.dias[diaDeAna].p, docB.dias[diaDeBruno].p], [bruno, ana], 'os dois dias trocaram');
@@ -758,7 +902,7 @@ async function principal() {
     await passo('"Passar este dia" abre Passar já com o dia; o pedido de passar se cancela, com confirmação, e quem pediu avisa', async () => {
       const documento = await lerDoArmazem(a, 'documento');
       const { ana, bruno } = proposta;
-      const hoje = await hojeDe(a, documento);
+      const hoje = hojeDe(documento);
       const [dia] = diasDe(documento, ana, hoje);
       await tocarNoDia(a, dia);
       await a.locator('dialog.folha').getByRole('button', { name: 'Passar este dia' }).click();
@@ -784,6 +928,7 @@ async function principal() {
       await a.getByRole('button', { name: 'Cancelar o pedido' }).click();
       await dialogo.getByRole('button', { name: 'Cancelar o pedido' }).click();
       await a.getByText('Ana cancelou o pedido. A escala não mudou.').waitFor();
+      await esperarFoco(a, 'H1', 'depois de cancelar o pedido');
       const depois = await lerDoArmazem(a, 'documento');
       assert.equal(depois.pedidos[id].estado, 'cancelado');
       assert.equal(depois.dias[dia].p, ana, 'cancelar não muda a escala');
@@ -824,7 +969,7 @@ async function principal() {
       // Os dias de Bruno daqui para a frente: as férias cobrem dois deles.
       const docB = await lerDoArmazem(b, 'documento');
       const bruno = Object.keys(docB.pessoas).find((id) => docB.pessoas[id].nome === 'Bruno Reis');
-      const hoje = diaDePlantao(new Date(await b.evaluate(() => Date.now())), ajustesDe(docB).horaPassagem);
+      const hoje = hojeDe(docB);
       const diasDeBruno = Object.keys(docB.dias).filter((dia) => dia >= hoje && docB.dias[dia].p === bruno).sort();
       assert.ok(diasDeBruno.length >= 2, 'o modelo dá a Bruno pelo menos dois dias daqui para a frente');
       Object.assign(ferias, { bruno, hoje, fim: diasDeBruno[1] });
@@ -898,7 +1043,8 @@ async function principal() {
     });
 
     await passo('ausências, aparelho A: as férias de B chegam, com o ponto e os nomes no dia e na folha do dia', async () => {
-      await a.goto(`${base}#/mes`);
+      // O mês do primeiro dia das férias: no dia 1 de madrugada, ele é o mês que está acabando, que a tela Mês não abre sozinha.
+      await a.goto(`${base}#/mes/${ferias.hoje.slice(0, 7)}`);
       const celula = a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(ferias.hoje)}"]`);
       await esperarAte(async () => {
         await sincronizar(a);
@@ -1056,11 +1202,11 @@ async function principal() {
       assert.deepEqual(problemas.slice(antes).filter((texto) => texto.includes('exceção')), [], 'decodeURIComponent não pode lançar com o endereço');
     });
 
-    await passo('edições simultâneas, com um pedido e uma ausência, convergem', async () => {
+    await passo(PASSO_DAS_EDICOES_SIMULTANEAS, async () => {
       // A (Ana) pede para passar os dias da semana a Carla enquanto B (Bruno) marca uma ausência num dia dele, mais adiante.
       const documento = await lerDoArmazem(a, 'documento');
       const { ana, bruno, carla } = proposta;
-      const hoje = await hojeDe(a, documento);
+      const hoje = hojeDe(documento);
       const diaDeBruno = diasDe(documento, bruno, somarDias(hoje, 20))[0];
       const pedirEmA = async () => {
         await a.goto(`${base}#/passar`);
@@ -1089,7 +1235,7 @@ async function principal() {
     await passo('um pedido criado sem rede espera para subir, e B o vê "ainda não chegou" até ele subir; depois, em "Esperando você"', async () => {
       const documento = await lerDoArmazem(a, 'documento');
       const { ana } = proposta;
-      const hoje = await hojeDe(a, documento);
+      const hoje = hojeDe(documento);
       // Um dia de Ana fora do pedido para Carla, que ocupa a semana.
       const dia = diasDe(documento, ana, somarDias(hoje, 7))[0];
       await contextoA.setOffline(true);
@@ -1133,6 +1279,7 @@ async function principal() {
       await contextoB.setOffline(true);
       await b.getByRole('button', { name: 'Aceitar o pedido' }).click();
       await b.locator('#pedido-avisos').getByText('Não deu para confirmar sem conexão. Tente de novo com rede.').waitFor();
+      await esperarFoco(b, 'H1', 'depois da decisão recusada');
       const depois = await lerDoArmazem(b, 'documento');
       assert.equal(depois.pedidos[id].estado, 'pendente', 'o pedido continua esperando');
       assert.equal(canonico(depois.dias), canonico(antes.dias), 'e a escala não muda');
@@ -1144,12 +1291,74 @@ async function principal() {
       await b.evaluate(() => window.dispatchEvent(new Event('online')));
       await b.getByRole('button', { name: 'Recusar o pedido' }).click();
       await b.getByText('Bruno recusou o pedido. A escala não mudou.').waitFor();
+      await esperarFoco(b, 'H1', 'depois de recusar o pedido');
       const docB = await lerDoArmazem(b, 'documento');
       assert.equal(docB.pedidos[id].estado, 'recusado');
       assert.equal(docB.dias[dia].p, ana, 'recusar não muda a escala');
       assert.equal(await textoDoLink(b.getByRole('link', { name: 'Avisar Ana no WhatsApp' })), `Ana, recusei o pedido de ${diaCurto(dia)}.`);
       await capturar(b, '14e-pedido-recusado');
       await convergir('A recebeu a recusa');
+    });
+
+    await passo('o pedido que não pode ser aceito não oferece "Aceitar" e diz por quê, e para quem pediu "Mandar pedido" deixa de ser o primário; Ana o cancela, e a recusa de B com a cópia velha traz a nova sem sincronia à mão', async () => {
+      const { ana, bruno } = proposta;
+      const documento = await lerDoArmazem(a, 'documento');
+      // Um dia de Ana fora dos pedidos de antes (a semana do pedido para Carla e o dia do pedido sem rede).
+      const dia = diasDe(documento, ana, somarDias(hojeDe(documento), 14))[0];
+      await tocarNoDia(a, dia);
+      await a.locator('dialog.folha').getByRole('button', { name: 'Passar este dia' }).click();
+      await a.getByLabel('Passam para').selectOption({ label: 'Bruno Reis' });
+      await a.getByRole('button', { name: 'Pedir para passar 1 dia' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pedido para passar dias' }).waitFor();
+      const id = idDoPedido(a);
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'o pedido subiu', 15_000);
+
+      // Bruno marca que está indisponível no dia: a rodada que sobe a ausência traz o pedido para B.
+      await b.goto(`${base}#/ausencias/nova`);
+      await b.getByLabel('Indisponível').check();
+      await b.getByLabel('Início').fill(dia);
+      await b.getByLabel('Fim', { exact: true }).fill(dia);
+      await b.getByRole('button', { name: 'Salvar ausência' }).click();
+      await b.getByRole('heading', { level: 1, name: 'Ausências' }).waitFor();
+      await esperarAte(async () => Boolean((await lerDoArmazem(b, 'documento')).pedidos[id]) && (await lerDoArmazem(b, 'sincronia')).pendente === false,
+        'a ausência subiu, e o pedido chegou a B', 15_000);
+
+      // Para Bruno, o pedido não pode ser aceito: a tela diz por quê, falando com ele, e só oferece recusar.
+      await b.goto(`${base}#/pedido/${id}`);
+      await b.getByText('Este pedido ainda não pode ser aceito.').waitFor();
+      await b.getByText(`Você marcou que está indisponível em ${diaCurto(dia)}. Cancele a ausência ou recuse o pedido.`).waitFor();
+      assert.equal(await b.getByRole('button', { name: /^Aceitar/ }).count(), 0, 'com motivo, o pedido não oferece "Aceitar"');
+      await b.getByRole('button', { name: 'Recusar o pedido' }).waitFor();
+      await capturar(b, '14f-pedido-com-motivo');
+
+      // Para Ana, o motivo na voz de quem lê o pedido dela; mandar o pedido continua, mas não é mais a ação da tela.
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return Object.values((await lerDoArmazem(a, 'documento')).ausencias).some((x) => x.pessoa === bruno && x.inicio === dia && !x.removida);
+      }, 'a ausência de Bruno chegou ao aparelho A', 20_000);
+      await a.getByText(`Bruno Reis marcou que está indisponível em ${diaCurto(dia)}.`).waitFor();
+      assert.match(await a.getByRole('link', { name: 'Mandar pedido no WhatsApp' }).getAttribute('class'), /\bbotao-secundario\b/,
+        'com motivo, mandar o pedido não é o primário');
+      assert.equal(await a.locator('main .botao-primario').count(), 0, 'e a tela não tem outro primário');
+      await capturar(a, '14g-pedido-com-motivo-de-quem-pediu');
+
+      // Ana cancela. B não sincroniza: a cópia dele ainda tem o pedido esperando resposta.
+      await a.getByRole('button', { name: 'Cancelar o pedido' }).click();
+      await a.locator('dialog.dialogo').getByRole('button', { name: 'Cancelar o pedido' }).click();
+      await a.getByText('Ana cancelou o pedido. A escala não mudou.').waitFor();
+      assert.equal((await noGitHub()).pedidos[id].estado, 'cancelado', 'o cancelamento subiu');
+      assert.equal((await lerDoArmazem(b, 'documento')).pedidos[id].estado, 'pendente', 'a cópia de B ainda é a de antes');
+
+      // Bruno recusa com a cópia velha: a decisão lê o GitHub, o domínio recusa, e a tela pede a sincronia que traz
+      // a cópia nova. B passa a ver o pedido cancelado sem ninguém sincronizar à mão.
+      await b.getByRole('button', { name: 'Recusar o pedido' }).click();
+      await b.locator('#pedido-avisos').getByText('Este pedido já foi cancelado.').waitFor();
+      await esperarAte(async () => (await lerDoArmazem(b, 'documento')).pedidos[id].estado === 'cancelado',
+        'a cópia de B alcançou o GitHub depois da recusa', 15_000);
+      await b.getByText('Ana cancelou o pedido. A escala não mudou.').waitFor();
+      assert.equal(await b.getByRole('button', { name: 'Recusar o pedido' }).count(), 0, 'o pedido cancelado não oferece mais nada');
+      assert.equal(canonico((await lerDoArmazem(b, 'documento')).dias), canonico((await noGitHub()).dias), 'e a escala de B é a do GitHub');
+      await capturar(b, '14h-recusa-com-copia-velha');
     });
 
     await passo('o app abre sem rede, pelo service worker', async () => {
@@ -1167,6 +1376,7 @@ async function principal() {
       const { ana, bruno } = proposta;
       // O mês depois do seguinte: sem escala aceita, e as férias de Ana numa semana inteira dele (ela tem dia em toda semana).
       const mesC = mesSeguinte(proposta.mesB);
+      proposta.mesC = mesC;
       const [inicio, fim] = [`${mesC}-08`, `${mesC}-14`];
       assert.equal((await lerDoArmazem(a, 'aparelho')).eu, ana, 'o aparelho A ficou com Ana no passo das ausências');
       await a.goto(`${base}#/ausencias/nova`);
@@ -1210,34 +1420,88 @@ async function principal() {
       await folhaDoDia.getByRole('button', { name: 'Ficar com este dia' }).click();
       await folhaDoDia.waitFor({ state: 'detached' });
       await a.getByText(`Você ficou com ${diaCurto(dia)}.`).waitFor();
+      // A decisão redesenhou o mês, e o dia que abriu a folha não existe mais: o foco vai para o título.
+      await esperarFoco(a, 'H1', 'depois de ficar com o dia');
       assert.equal((await lerDoArmazem(a, 'documento')).dias[dia]?.p, ana, 'Ana ficou com o dia na escala aceita');
       assert.equal((await noGitHub()).dias[dia]?.p, ana, 'a decisão subiu pelo GitHub');
+      // Mês não manda ninguém aceitar a proposta que ficou para trás: ela precisa ser refeita antes.
+      await a.getByText(`A proposta de ${nomeDoMes(mesC)} precisa ser refeita para valer.`).waitFor();
+      assert.equal(await a.getByText(/^Falta .* aceitar/).count(), 0, 'nem diz quem falta aceitar');
       await a.goto(`${base}#/proposta/${mesC}`);
       await a.getByText(`A escala de ${nomeDoMes(mesC)} mudou depois desta proposta.`).waitFor();
       assert.equal(await a.locator('button.calendario-dia').count(), 0, 'a proposta desatualizada não se edita');
       // Em destaque só o dia que muda de pessoa: os dias vazios na escala aceita que a proposta preenche não tiram o dia de ninguém.
       assert.deepEqual(await a.locator('.calendario-dia[data-muda] .sr-only').allInnerTexts(),
         [`${rotuloDoDia(dia)}: ${documento.pessoas[naProposta].nome}. Na escala aceita: Ana Lima`]);
+      // Ela não vale até ser refeita: "Refazer a proposta" é o primário, o único da tela, e ninguém pede o aceite dela.
+      assert.match(await a.getByRole('button', { name: 'Refazer a proposta' }).getAttribute('class'), /\bbotao-primario\b/, 'refazer é o primário');
+      assert.equal(await a.locator('main .botao-primario').count(), 1, 'e o único primário da tela');
+      assert.equal(await a.getByRole('link', { name: /^Pedir aceite/ }).count(), 0, 'a desatualizada não pede aceite');
+      await a.getByText('Refaça a proposta antes de pedir o aceite: até lá, ela não vale.').waitFor();
       await capturar(a, '15c-proposta-desatualizada');
+
+      // Para Bruno, que falta aceitar: no lugar de "Aceitar", o motivo, e "Refazer a proposta" é o primário.
+      await esperarAte(async () => {
+        await sincronizar(b);
+        return (await lerDoArmazem(b, 'documento')).dias[dia]?.p === ana;
+      }, 'a escala nova chegou ao aparelho B', 20_000);
+      await b.goto(`${base}#/proposta/${mesC}`);
+      await b.getByText(`A escala de ${nomeDoMes(mesC)} mudou depois desta proposta.`).waitFor();
+      await b.getByText('Refaça a proposta antes de aceitar: até lá, ela não vale.').waitFor();
+      assert.equal(await b.getByRole('button', { name: /^Aceitar a escala/ }).count(), 0, 'a desatualizada não se aceita');
+      assert.match(await b.getByRole('button', { name: 'Refazer a proposta' }).getAttribute('class'), /\bbotao-primario\b/, 'refazer é o primário');
+      assert.equal(await b.locator('main .botao-primario').count(), 1, 'e o único primário da tela');
+      await capturar(b, '15c2-proposta-desatualizada-de-quem-falta');
 
       await a.getByRole('button', { name: 'Refazer a proposta' }).click();
       const regiao = a.locator('#proposta-avisos');
       await regiao.getByText('Proposta refeita com a escala aceita de agora.').waitFor();
+      // O botão saiu da tela com a proposta em dia: o foco vai para os dias de Ana, junto do resultado.
+      await esperarFoco(a, 'proposta-meus-dias', 'depois de refazer');
       const primeiro = (nome) => nome.split(' ')[0];
       await regiao.getByText(`${maiuscula(diaCurto(dia))} fica com Ana, como na escala aceita (a proposta tinha ${primeiro(documento.pessoas[naProposta].nome)}).`).waitFor();
       assert.deepEqual(await regioesDaProposta(a), UMA_REGIAO_VIVA, 'com o resultado na tela, ainda é uma região viva só');
       await capturar(a, '15d-proposta-refeita');
       const refeita = await lerDoArmazem(a, 'documento');
       assert.equal(refeita.propostas[mesC].dias[dia], ana, 'o dia mudado nos dois lados fica com a escala aceita');
-      assert.equal(situacaoDaProposta(refeita, mesC, await agoraDe(a)).desatualizada, false, 'refeita, a proposta volta a estar em dia');
+      assert.equal(situacaoDaProposta(refeita, mesC, AGORA).desatualizada, false, 'refeita, a proposta volta a estar em dia');
       assert.equal(await a.locator('.calendario-dia[data-muda]').count(), 0, 'refeita, nenhum dia muda de pessoa');
+      await a.getByRole('link', { name: 'Pedir aceite a Bruno' }).waitFor();
+    });
+
+    await passo('descartar a proposta pede confirmação, e desistir não grava nada; descartada, ela não muda a escala aceita, no aparelho e no GitHub', async () => {
+      const { mesC } = proposta;
+      // O que a decisão vai ler: a proposta refeita já subiu.
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'a proposta refeita subiu', 15_000);
+      const antes = await lerDoArmazem(a, 'documento');
+      assert.equal(antes.propostas[mesC].estado, 'pendente');
+      const descartar = a.getByRole('button', { name: 'Descartar a proposta' });
+      await descartar.click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: `Descartar a proposta de ${nomeDoMes(mesC)}?` }).waitFor();
+      await capturar(a, '15e-descartar-proposta');
+      await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+      await dialogo.waitFor({ state: 'detached' });
+      assert.deepEqual(await lerDoArmazem(a, 'documento'), antes, 'desistir não grava nada');
+      assert.equal((await noGitHub()).propostas[mesC].estado, 'pendente', 'nem no GitHub');
+
+      await descartar.click();
+      await dialogo.getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.getByText(`A proposta de ${nomeDoMes(mesC)} foi descartada. Para mudar ${nomeDoMes(mesC)}, monte outra proposta.`).waitFor();
+      // A tela virou a da proposta descartada, sem o botão tocado: o foco vai para o título.
+      await esperarFoco(a, 'H1', 'depois de descartar');
+      for (const [onde, documento] of [['no aparelho', await lerDoArmazem(a, 'documento')], ['no GitHub', await noGitHub()]]) {
+        assert.equal(documento.propostas[mesC].estado, 'descartada', `a proposta foi descartada ${onde}`);
+        assert.deepEqual(documento.propostas[mesC].dias, antes.propostas[mesC].dias, `com os mesmos dias ${onde}`);
+        assert.equal(canonico(documento.dias), canonico(antes.dias), `e a escala aceita não mudou ${onde}`);
+      }
+      await capturar(a, '15f-proposta-descartada');
     });
 
     await passo('tirar do revezamento é uma decisão: os dias de Carla que ainda vêm ficam sem ninguém, no aparelho e no GitHub', async () => {
       const { carla } = proposta;
       const antes = await lerDoArmazem(a, 'documento');
-      const agora = await agoraDe(a);
-      const futuros = Object.keys(antes.dias).filter((dia) => antes.dias[dia].p === carla && !diaEncerrado(dia, agora, ajustesDe(antes).horaPassagem));
+      const futuros = Object.keys(antes.dias).filter((dia) => antes.dias[dia].p === carla && !diaEncerrado(dia, AGORA, ajustesDe(antes).horaPassagem));
       assert.ok(futuros.length > 1, 'Carla tem dias pela frente');
       await a.goto(`${base}#/pessoas/${carla}`);
       await a.getByRole('button', { name: 'Tirar do revezamento' }).click();
@@ -1254,22 +1518,82 @@ async function principal() {
       }
     });
 
-    await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP', async () => {
-      // Esperados: a falha de gravação que o passo das ausências provoca de propósito, os
-      // erros de rede do modo sem rede, o 404 da primeira leitura do arquivo da escala,
-      // que ainda não existe quando se liga ao GitHub (o app trata como "escala nova"), e o
-      // 409 de duas rodadas que gravam o arquivo ao mesmo tempo: é o compare-and-swap, e a
-      // rodada que o leva lê de novo e grava (os passos conferem que os aparelhos
-      // convergem). O resto é defeito.
-      const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
-        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
-        || /status of 409 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
-        || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto)
-        || /e2e: sem espaço no armazém/.test(texto);
-      const reais = problemas.filter((texto) => !esperado(texto));
-      assert.deepEqual(reais, []);
+    // ---- sem GitHub: o aparelho C, de uma pessoa só
+    const { contexto: contextoC, pagina: c } = await abrirAparelho(navegador, base, problemas, { nome: 'C' });
+    await passo('sem GitHub, com um só envolvido, a escala que ele monta passa a valer na hora; a proposta pronta que ainda não vale passa a valer por "Fazer a escala valer", e o foco vai para o título', async () => {
+      const { mesA, mesB } = proposta;
+      await c.goto(`${base}#/pessoas/nova`);
+      await c.getByLabel('Nome').fill('Dora Melo');
+      await c.getByRole('button', { name: 'Salvar pessoa' }).click();
+      await c.getByRole('heading', { name: 'Pessoas' }).waitFor();
+
+      // Dora monta o mês sozinha: ninguém mais tem dia nele, e a escala vale sem esperar ninguém.
+      await c.goto(`${base}#/modelo/${mesA}`);
+      await c.getByLabel('Quem usa este aparelho').selectOption({ label: 'Dora Melo' });
+      await c.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
+      await c.getByText(`A escala de ${nomeDoMes(mesA)} já vale: todos aceitaram a proposta.`).waitFor();
+      const valendo = await lerDoArmazem(c, 'documento');
+      const dora = idDe(valendo, 'Dora Melo');
+      const { horaPassagem } = ajustesDe(valendo);
+      assert.equal(valendo.propostas[mesA].estado, 'efetiva', 'um só envolvido: a proposta vale na hora');
+      assert.deepEqual(diasDoMes(mesA).filter((dia) => !diaEncerrado(dia, AGORA, horaPassagem) && valendo.dias[dia]?.p !== dora), [],
+        'os dias que ainda não acabaram são de Dora na escala aceita');
+      await capturar(c, '17a-sem-github-vale-na-hora');
+
+      // A proposta pronta que ainda não vale: sem GitHub, ela fica assim quando a decisão que a faria valer não
+      // aconteceu (o app fechou entre a edição e a decisão, ou a ausência que era o último conflito foi cancelada
+      // em outra tela). O estado entra direto no armazém, feito por salvarProposta, e a tela é que a faz valer.
+      const comProposta = salvarProposta(valendo, mesB, Object.fromEntries(diasDoMes(mesB).map((dia) => [dia, dora])), dora, AGORA,
+        proximoCarimbo(maiorCarimbo(valendo), AGORA.getTime(), 'e2e'));
+      assert.equal(situacaoDaProposta(comProposta, mesB, AGORA).pronta, true, 'o estado plantado é o de uma proposta pronta');
+      await gravarNoArmazem(c, 'documento', comProposta);
+      await c.reload();
+      await c.goto(`${base}#/`);
+      await c.getByText(`Todos aceitaram a escala de ${nomeDoMes(mesB)}. Abra a proposta para ela passar a valer.`).waitFor();
+      await c.getByRole('link', { name: `Ver a proposta de ${nomeDoMes(mesB)}` }).click();
+      const fazerValer = c.getByRole('button', { name: `Fazer a escala de ${nomeDoMes(mesB)} valer` });
+      await fazerValer.waitFor();
+      assert.match(await fazerValer.getAttribute('class'), /\bbotao-primario\b/, 'fazer valer é o primário');
+      await capturar(c, '17b-sem-github-pronta');
+      await fazerValer.click();
+      await c.getByText(`A escala de ${nomeDoMes(mesB)} passou a valer.`).waitFor();
+      await c.getByText(`A escala de ${nomeDoMes(mesB)} já vale: todos aceitaram a proposta.`).waitFor();
+      // O botão saiu da tela com a proposta: o foco vai para o título.
+      await esperarFoco(c, 'H1', 'depois de fazer a escala valer');
+      const depois = await lerDoArmazem(c, 'documento');
+      assert.equal(depois.propostas[mesB].estado, 'efetiva');
+      assert.deepEqual(diasDoMes(mesB).filter((dia) => depois.dias[dia]?.p !== dora), [], 'o mês inteiro é de Dora na escala aceita');
+      await capturar(c, '17c-sem-github-valeu');
     });
 
+    await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
+      // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
+      // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não
+      // existe quando se liga ao GitHub (o app trata como "escala nova"), e o 401 do token
+      // errado. O resto é defeito.
+      const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
+        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
+        || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto)
+        || /e2e: sem espaço no armazém/.test(texto);
+      // O 409 é o compare-and-swap: duas rodadas gravam o arquivo ao mesmo tempo, e a que o leva lê de novo e
+      // grava. No fluxo, isso só acontece nas edições simultâneas, e uma vez no máximo; em outro passo, ou mais
+      // de uma vez, é uma rodada que não devia estar no ar. O registro do GitHub falso é a fonte, e cada 409
+      // dele aparece uma vez no console.
+      const conflito = (texto) => /status of 409 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto);
+      const reais = problemas.filter((texto) => !esperado(texto) && !conflito(texto));
+      assert.deepEqual(reais, []);
+      const conflitos = github.pedidos.filter((pedido) => pedido.status === 409).length;
+      assert.ok(conflitos <= 1, `no máximo um 409, e houve ${conflitos}`);
+      assert.deepEqual(Object.fromEntries(CONFLITOS_POR_PASSO), conflitos ? { [PASSO_DAS_EDICOES_SIMULTANEAS]: conflitos } : {},
+        'o 409 só nas edições simultâneas');
+      assert.equal(problemas.filter(conflito).length, conflitos, 'cada 409 do console é um 409 que o GitHub falso deu');
+      // setFixedTime, e não install: em nenhum aparelho a data andou durante o fluxo.
+      for (const [aparelho, pagina] of PAGINAS) {
+        assert.equal(await pagina.evaluate(() => Date.now()), AGORA.getTime(), `o relógio do aparelho ${aparelho} continua no AGORA`);
+      }
+    });
+
+    await contextoC.close();
     await contextoB.close();
     await contextoA.close();
   } finally {

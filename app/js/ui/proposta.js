@@ -33,6 +33,15 @@
  * efetiva: a proposta que fica pronta por uma edição (quem monta sozinho o
  * mês, a edição que deixa todos aceitos) precisa de uma decisão que não muda
  * nada para valer. A escala aceita continua mudando só por decisão.
+ *
+ * O FOCO DEPOIS DE UMA AÇÃO
+ * -------------------------
+ * Aceitar, descartar, refazer, fazer valer e escolher o dia redesenham a tela
+ * da proposta, e o botão tocado sai do ar: sem um passo a mais, o foco cairia
+ * no <body>, e o leitor de tela recomeçaria do topo. Ele vai para os dias de
+ * quem usa o aparelho, que ficam junto do aceite e do aviso da ação, ou, na
+ * tela sem eles (a escala passou a valer, a proposta foi descartada), para o
+ * título (focarNaProposta), como seletorDeQuemUsa faz depois da escolha.
  */
 import { ausentesNoDia } from '../dominio/ausencias.js';
 import { chaveDe, diaDaSemana, diasDaSemana, diasDoMes, ehMes, gradeDoMes } from '../dominio/datas.js';
@@ -80,6 +89,21 @@ export function mesSeguinte(mes, passo = 1) {
 /** A rota da proposta de um mês. */
 export function rotaDaProposta(mes) {
   return `#/proposta/${mes}`;
+}
+
+/** O id da lista dos dias de quem usa o aparelho, na tela da proposta: o lugar do foco depois de uma ação. */
+export const ID_DOS_MEUS_DIAS = 'proposta-meus-dias';
+
+/**
+ * Leva o foco, depois de uma ação na tela da proposta do mês, aos dias de quem
+ * usa o aparelho ou, na tela sem eles, ao título (veja O FOCO DEPOIS DE UMA
+ * AÇÃO, no começo do arquivo). Fora da tela da proposta (a pessoa saiu durante
+ * a ação), o foco fica onde está.
+ * @param {string} mes "AAAA-MM"
+ */
+export function focarNaProposta(mes) {
+  if (location.hash !== rotaDaProposta(mes)) return;
+  (document.getElementById(ID_DOS_MEUS_DIAS) ?? document.querySelector('#conteudo h1'))?.focus();
 }
 
 /** A rota do modelo, já no mês. */
@@ -288,8 +312,10 @@ export function faixaDoMes(ctx, mes, { semEscala, montar }) {
   if (semEscala && !temEscalaAceita(documento, mes)) frases.push(`${maiuscula(doMes)} ainda não tem escala aceita.`);
   let acao = null;
   if (situacao.estado === 'pendente') {
-    if (situacao.faltam.length) frases.push(fraseDeQuemFalta(situacao.faltam.map((id) => quem(documento, id)), doMes));
-    else if (!situacao.pronta) frases.push(`A proposta de ${doMes} precisa ser refeita para valer.`);
+    // A desatualizada não se aceita até ser refeita (telas/proposta.js): "Falta Bruno aceitar"
+    // levaria a pessoa a um botão que não está lá.
+    if (situacao.desatualizada || (!situacao.faltam.length && !situacao.pronta)) frases.push(`A proposta de ${doMes} precisa ser refeita para valer.`);
+    else if (situacao.faltam.length) frases.push(fraseDeQuemFalta(situacao.faltam.map((id) => quem(documento, id)), doMes));
     else frases.push(`Todos aceitaram a escala de ${doMes}. ${estado.ligada ? 'Ela passa a valer na próxima sincronia.' : 'Abra a proposta para ela passar a valer.'}`);
     acao = h('a', { href: rotaDaProposta(mes) }, `Ver a proposta de ${doMes}`);
   } else if (montar && frases.length) {
@@ -315,7 +341,8 @@ export function faixasDasPropostas(ctx) {
 /**
  * Faz valer, num aparelho sem GitHub, a proposta do mês que ficou pronta (veja
  * FAZER VALER SEM GITHUB, no começo do arquivo). Com o GitHub ligado não faz
- * nada: a rodada que a edição agendou efetiva.
+ * nada: a rodada que a edição agendou efetiva. Quando a escala passa a valer,
+ * a tela da proposta vira a da escala que vale, e o foco vai para o título.
  * @param {object} ctx
  * @param {string} mes "AAAA-MM"
  * @returns {Promise<boolean>} true quando a escala do mês passou a valer
@@ -325,6 +352,9 @@ export async function fazerValerNoAparelho(ctx, mes) {
   if (estado.ligada || !situacaoDaProposta(estado.documento, mes, new Date()).pronta) return false;
   const { feito } = await estado.decidir((documento) => ({ documento, motivo: null }));
   const valeu = feito && situacaoDaProposta(estado.documento, mes, new Date()).estado === 'efetiva';
-  if (valeu) avisar(`A escala de ${nomeDoMes(mes)} passou a valer.`);
+  if (valeu) {
+    avisar(`A escala de ${nomeDoMes(mes)} passou a valer.`);
+    focarNaProposta(mes);
+  }
   return valeu;
 }
