@@ -262,21 +262,27 @@ function agrupar(itens, chaveDe) {
 /**
  * As substituições (propostaDoModelo, rebasearProposta) em frases, uma por
  * quem cede e quem fica: "Ana está de férias: Bruno fica com seg, 7 e qui, 10
- * de dez." Com todos ausentes, o dia fica sem ninguém; o dia de quem saiu do
- * revezamento também.
+ * de dez." e, no Refazer, "Velho saiu do revezamento: Bruno fica com sáb, 9 de
+ * jan." Com todos ausentes, o dia fica sem ninguém; no modelo, o dia de quem
+ * saiu do revezamento também ("Velho saiu do revezamento: sáb, 9 de jan fica
+ * sem ninguém.").
  * @param {object} documento
  * @param {Array<{dia: string, de: string, para: string|null, motivo: string}>} substituicoes
  * @returns {string[]}
  */
 export function frasesDasSubstituicoes(documento, substituicoes) {
   const chaveDaTroca = (troca) => {
-    if (troca.motivo !== 'ausente') return `fora/${troca.de}`;
+    // Sem ninguém, a chave termina vazia: nenhum id é vazio.
+    if (troca.motivo !== 'ausente') return `fora/${troca.de}/${troca.para ?? ''}`;
     if (troca.para === null) return 'todos';
     return `ausente/${troca.de}/${comoEstaAusente(documento, troca.de, troca.dia)}/${troca.para}`;
   };
   return agrupar(substituicoes, chaveDaTroca).map(({ item, dias }) => {
     const ficam = dias.length === 1 ? 'fica' : 'ficam';
-    if (item.motivo !== 'ausente') return `${maiuscula(quem(documento, item.de))} saiu do revezamento: ${listarDias(dias)} ${ficam} sem ninguém.`;
+    if (item.motivo !== 'ausente') {
+      const saiu = `${maiuscula(quem(documento, item.de))} saiu do revezamento:`;
+      return item.para === null ? `${saiu} ${listarDias(dias)} ${ficam} sem ninguém.` : `${saiu} ${quem(documento, item.para)} fica com ${listarDias(dias)}.`;
+    }
     if (item.para === null) return `Todos estão ausentes em ${listarDias(dias)}: ${dias.length === 1 ? 'o dia fica' : 'os dias ficam'} sem ninguém.`;
     return `${maiuscula(quem(documento, item.de))} está ${comoEstaAusente(documento, item.de, item.dia)}: ${quem(documento, item.para)} fica com ${listarDias(dias)}.`;
   });

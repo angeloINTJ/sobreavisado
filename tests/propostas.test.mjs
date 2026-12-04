@@ -20,7 +20,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { somarDias } from '../app/js/dominio/datas.js';
+import { tirarDoRevezamento } from '../app/js/dominio/edicao.js';
 import { normalizarDocumento } from '../app/js/dominio/escala.js';
+import { saldos, sugerirEscala } from '../app/js/dominio/justica.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 import * as propostas from '../app/js/dominio/propostas.js';
 
@@ -572,8 +574,11 @@ test('propostas: refazer leva a mudança da escala, mantém a da proposta e, mud
   assert.equal(situacaoDaProposta(salvo, JAN, AGORA).desatualizada, false, 'salvar o que foi refeito põe a proposta em dia');
 });
 
-test('propostas: refazer passa o dia de quem ficou ausente à próxima pessoa disponível, e esvazia o de quem saiu', () => {
-  // Controle: sem as substituições, o 06/01 ficaria com a Carla, ausente, e os dias do Bruno com ele.
+test('propostas: refazer dá à sugestão o dia de quem ficou ausente e os de quem saiu, e deixa os outros dias como estão', () => {
+  // O Bruno sai do revezamento (só o cadastro, sem esvaziar os dias dele) e a Carla fica ausente em 06/01. Os dias da
+  // proposta que eles não podem ter ficam livres, e a sugestão justa os preenche, com os outros dias fixos: o 06/01,
+  // só a Ana pode ter. Controle: com a regra velha, os dias do Bruno ficam sem ninguém; sem as substituições, o 06/01
+  // fica com a Carla, ausente, e os dias do Bruno com ele.
   const doc = comProposta();
   const mudado = {
     ...doc,
@@ -581,17 +586,55 @@ test('propostas: refazer passa o dia de quem ficou ausente à próxima pessoa di
     ausencias: { 'ferias-carla': ausencia('carla', '2027-01-06', '2027-01-06', 'ferias', 200) },
   };
   const { dias, choques, substituicoes } = rebasearProposta(mudado, JAN, AGORA);
-  // Sem o Bruno, a ordem é Ana, Carla: depois da Carla vem a Ana.
-  const esperado = Object.fromEntries(Object.entries(PROPOSTA).map(([dia, p]) => [dia, p === 'bruno' ? null : p]));
-  esperado['2027-01-06'] = 'ana';
-  assert.deepEqual(dias, esperado);
+  const livres = ['2027-01-06', ...diasDe(PROPOSTA, 'bruno')].sort();
+  const fixos = Object.fromEntries(Object.entries(PROPOSTA).filter(([dia]) => !livres.includes(dia)));
+  assert.deepEqual(dias, sugerirEscala(mudado, JAN, AGORA, fixos).dias, 'os livres pela sugestão, os outros fixos');
+  assert.equal(dias['2027-01-06'], 'ana', 'o 06/01 só a Ana pode ter');
+  assert.ok(diasDe(PROPOSTA, 'bruno').every((dia) => ['ana', 'carla'].includes(dias[dia])), 'nenhum dia do Bruno fica sem ninguém');
   assert.deepEqual(choques, []);
-  assert.deepEqual(substituicoes, [
-    { dia: '2027-01-06', de: 'carla', para: 'ana', motivo: 'ausente' },
-    ...diasDe(PROPOSTA, 'bruno').map((dia) => ({ dia, de: 'bruno', para: null, motivo: 'fora-do-revezamento' })),
-  ].sort((a, b) => (a.dia < b.dia ? -1 : 1)));
+  assert.deepEqual(substituicoes, livres.map((dia) => ({
+    dia, de: PROPOSTA[dia], para: dias[dia], motivo: dia === '2027-01-06' ? 'ausente' : 'fora-do-revezamento',
+  })));
   const salvo = salvarProposta(mudado, JAN, dias, 'ana', AGORA, carimbo(201));
   assert.deepEqual(situacaoDaProposta(salvo, JAN, AGORA).conflitos, [], 'salvar o que foi refeito tira os conflitos');
+});
+
+test('propostas: H10, refazer dá os dias da Ana, que marcou férias depois da proposta, a quem está mais atrás no saldo, e não à próxima da ordem', () => {
+  // Dezembro aceito com quatro dias da Carla dados ao Bruno (18, 21, 24 e 27/12): em janeiro, o Bruno, o próximo da
+  // ordem depois da Ana, está quase 4 dias à frente, e a Carla quase 4 atrás (em sextos: Ana −1, Bruno +23,
+  // Carla −22). A Ana marca férias de 04 a 07/01 depois da proposta; os dias dela ali, 05/01 (trocado com o Bruno na
+  // proposta) e 07/01, são avulsos entre um dia da Carla e um do Bruno: a penalidade de dias seguidos pesa igual para
+  // os dois, e decide o saldo.
+  // Controle negativo: a regra velha (a próxima disponível da ordem) dá os dois dias ao Bruno.
+  const dezembro = { ...ACEITA_DEZ, '2026-12-18': 'bruno', '2026-12-21': 'bruno', '2026-12-24': 'bruno', '2026-12-27': 'bruno' };
+  const doc = salvarProposta({ ...base(), dias: registros({ ...dezembro, ...ACEITA_JAN }) }, JAN, PROPOSTA, 'ana', AGORA, carimbo(100, 'cel-ana'));
+  const mudado = { ...doc, ausencias: { 'ferias-ana': ausencia('ana', '2027-01-04', '2027-01-07', 'ferias', 200) } };
+  assert.deepEqual(saldos(mudado, JAN).total, { ana: -1, bruno: 23, carla: -22 }, 'a Carla atrás, e o Bruno, o próximo da ordem, à frente');
+  const refeita = rebasearProposta(mudado, JAN, AGORA);
+  assert.deepEqual(refeita.substituicoes, [
+    { dia: '2027-01-05', de: 'ana', para: 'carla', motivo: 'ausente' },
+    { dia: '2027-01-07', de: 'ana', para: 'carla', motivo: 'ausente' },
+  ]);
+  assert.deepEqual(refeita.dias, { ...PROPOSTA, '2027-01-05': 'carla', '2027-01-07': 'carla' }, 'o resto do mês fica como estava');
+  const salvo = salvarProposta(mudado, JAN, refeita.dias, 'ana', AGORA, carimbo(201));
+  assert.deepEqual(situacaoDaProposta(salvo, JAN, AGORA).conflitos, []);
+});
+
+test('propostas: H10, refazer dá à sugestão o dia que a proposta tinha dado a quem saiu do revezamento', () => {
+  // A proposta dá o 04/01 ao Bruno (a escala aceita o tinha com a Ana), e o Bruno sai do revezamento depois dela:
+  // tirarDoRevezamento esvazia os dias dele na escala aceita. No 04/01 a escala não mudou, a fusão fica com o Bruno da
+  // proposta, que não pode, e o dia vai para a sugestão: a Ana, meio dia atrás da Carla em dezembro, e a Carla ainda
+  // emendaria no domingo 03/01. Nos outros dias do Bruno a escala mudou para ninguém, e a fusão leva a mudança: eles
+  // entram fixos, sem ninguém, como já era (o 05/01, que a proposta tinha dado à Ana, é choque).
+  // Controle negativo: a regra velha deixa o 04/01 sem ninguém.
+  const { documento: saiu } = tirarDoRevezamento(comProposta(), 'bruno', AGORA, carimbo(200));
+  const refeita = rebasearProposta(saiu, JAN, AGORA);
+  assert.deepEqual(refeita.substituicoes, [{ dia: '2027-01-04', de: 'bruno', para: 'ana', motivo: 'fora-do-revezamento' }]);
+  assert.deepEqual(refeita.choques, [{ dia: '2027-01-05', proposta: 'ana', escala: null }]);
+  const semOBruno = Object.fromEntries(Object.entries(PROPOSTA).map(([dia, p]) => [dia, p === 'bruno' ? null : p]));
+  assert.deepEqual(refeita.dias, { ...semOBruno, '2027-01-04': 'ana', '2027-01-05': null });
+  const salvo = salvarProposta(saiu, JAN, refeita.dias, 'ana', AGORA, carimbo(201));
+  assert.deepEqual(situacaoDaProposta(salvo, JAN, AGORA).conflitos, []);
 });
 
 test('propostas: salvar o que foi refeito resolve numa vez só, mesmo quando a substituta é quem a proposta já tinha', () => {

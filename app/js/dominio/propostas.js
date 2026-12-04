@@ -60,9 +60,12 @@
  * bater: a proposta fica desatualizada, não é efetivada, para não desfazer a
  * troca calada, e não se edita. Refazer (rebasearProposta) é a fusão de três
  * vias: o dia mudado só na escala leva a mudança, o mudado só na proposta
- * fica, e o mudado nas duas fica com a escala e entra nos choques. O Refazer
- * da tela é rebasearProposta e salvarProposta com a saída, no mesmo
- * documento: o gravado é o que a tela mostrou.
+ * fica, e o mudado nas duas fica com a escala e entra nos choques. Depois da
+ * fusão, o dia de quem não pode ficar com ele (ausente, ou fora do
+ * revezamento) vai para a sugestão justa (justica.js, sugerirEscala), com os
+ * outros dias fixos: ele fica com quem está mais atrás no saldo, e não com a
+ * próxima da ordem. O Refazer da tela é rebasearProposta e salvarProposta com
+ * a saída, no mesmo documento: o gravado é o que a tela mostrou.
  *
  * DIA ENCERRADO
  * -------------
@@ -87,6 +90,7 @@
 import { ausentesNoDia, estaAusente } from './ausencias.js';
 import { diasDoMes, ehChave, ehMes } from './datas.js';
 import { ajustesDe, listaDeDias, ordemDoRodizio } from './escala.js';
+import { sugerirEscala } from './justica.js';
 import { mesmoConteudo } from './mesclagem.js';
 import { pessoaPeloModelo } from './modelo.js';
 import { diaEncerrado } from './plantao.js';
@@ -205,10 +209,12 @@ function impedimento(documento, ordem, dia, pessoa) {
 }
 
 /**
- * Quem fica com o dia no lugar de quem não pode. O dia de quem saiu do
- * revezamento fica sem ninguém, como o modelo faz com quem não está na ordem.
- * O de quem está ausente passa à próxima pessoa disponível da ordem, dando a
- * volta, e fica sem ninguém se todos estão ausentes.
+ * Quem fica com o dia no lugar de quem não pode, no modelo de semana
+ * (propostaDoModelo, a única que a usa; as duas saem com o modelo). O dia de
+ * quem saiu do revezamento fica sem ninguém, como o modelo faz com quem não
+ * está na ordem. O de quem está ausente passa à próxima pessoa disponível da
+ * ordem, dando a volta, e fica sem ninguém se todos estão ausentes. O Refazer
+ * não a usa: lá, o dia vai para a sugestão justa (rebasearProposta).
  * @returns {{dia: string, de: string, para: string|null, motivo: string}|null} null quando a pessoa pode
  */
 function substituicao(documento, ordem, dia, pessoa) {
@@ -503,17 +509,27 @@ export function efetivarPropostas(documento, agora, carimbo) {
  *   - a fusão de três vias: o dia mudado só na escala leva a mudança, o
  *     mudado só na proposta fica, e o mudado nas duas, para pessoas
  *     diferentes, fica com a escala e entra em `choques`;
- *   - depois, quem não pode ficar com o dia sai: o dia de quem saiu do
- *     revezamento fica sem ninguém, e o de quem está ausente passa à próxima
- *     pessoa disponível da ordem (`substituicoes`).
+ *   - depois, o dia em que a fusão dá alguém que não pode ficar com ele fica
+ *     livre, e os outros entram fixos com o valor da fusão (o "ninguém" também:
+ *     ele pode ser escolha de alguém, e a fusão não sabe). A sugestão justa
+ *     (justica.js, sugerirEscala) preenche os livres, em volta dos fixos: o
+ *     dia vai para quem está mais atrás no saldo, e não para a próxima da
+ *     ordem. Cada dia livre entra em `substituicoes`.
  * Os dias encerrados vêm da escala aceita, sem choque nem substituição.
- * Numa proposta em dia e sem conflito, devolve os dias dela.
+ * Numa proposta em dia e sem conflito, nenhum dia fica livre, e ela volta
+ * com os dias que tinha.
+ *
+ * Uma substituição é `{dia, de, para, motivo}`: `de` é quem a fusão dava ao
+ * dia; `para` é quem a sugestão pôs nele, ou null quando todos estão ausentes
+ * nele; `motivo` diz por que `de` não podia: 'ausente' (ausente nesse dia) ou
+ * 'fora-do-revezamento' (saiu do revezamento, ou é um id que não é de ninguém
+ * do revezamento).
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Date} agora
  * @returns {{dias: Record<string, string|null>, choques: Array<{dia: string, proposta: string|null, escala: string|null}>,
- *   substituicoes: Array<{dia: string, de: string, para: string|null, motivo: string}>}|null}
- *   null quando o mês não tem proposta pendente
+ *   substituicoes: Array<{dia: string, de: string, para: string|null, motivo: 'ausente'|'fora-do-revezamento'}>}|null}
+ *   null quando o mês não tem proposta pendente; as listas vêm em ordem de dia
  * @throws {TypeError} se o mês não existe
  */
 export function rebasearProposta(documento, mes, agora) {
@@ -522,22 +538,24 @@ export function rebasearProposta(documento, mes, agora) {
   if (proposta?.estado !== 'pendente') return null;
   const { horaPassagem } = ajustesDe(documento);
   const ordem = ordemDoRodizio(documento);
-  const dias = {};
+  const fixos = {};
   const choques = [];
-  const substituicoes = [];
+  const impedidos = [];
   for (const dia of diasDoMes(mes)) {
+    // O dia encerrado não entra nos fixos: a sugestão o copia da escala aceita.
+    if (diaEncerrado(dia, agora, horaPassagem)) continue;
     const aceita = aceitaNoDia(documento, dia);
-    if (diaEncerrado(dia, agora, horaPassagem)) {
-      dias[dia] = aceita;
-      continue;
-    }
     const [base, proposto] = [noMapa(proposta.base, dia), noMapa(proposta.dias, dia)];
     if (aceita !== base && proposto !== base && proposto !== aceita) choques.push({ dia, proposta: proposto, escala: aceita });
     const fundido = fundir(base, proposto, aceita);
-    const troca = substituicao(documento, ordem, dia, fundido);
-    if (troca) substituicoes.push(troca);
-    dias[dia] = troca ? troca.para : fundido;
+    const motivo = impedimento(documento, ordem, dia, fundido);
+    if (motivo === null) fixos[dia] = fundido;
+    else impedidos.push({ dia, de: fundido, motivo });
   }
+  // Os fixos já passaram por `impedimento`, a regra que a sugestão também confere (no revezamento e sem ausência); os
+  // avisos dela ficam de fora: quem não podia está em `substituicoes`.
+  const { dias } = sugerirEscala(documento, mes, agora, fixos);
+  const substituicoes = impedidos.map(({ dia, de, motivo }) => ({ dia, de, para: dias[dia], motivo }));
   return { dias, choques, substituicoes };
 }
 

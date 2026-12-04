@@ -68,7 +68,8 @@
  *      choque; descartar pede confirmação, desistir não grava nada, e a
  *      descartada não muda a escala aceita;
  *   5d. tirar do revezamento é uma decisão: os dias que ainda vêm ficam sem
- *      ninguém, no aparelho e no GitHub;
+ *      ninguém, no aparelho e no GitHub; a proposta que ainda tem dias de quem
+ *      saiu se refaz pela sugestão justa, e a frase diz quem fica com eles;
  *   5e. feriados (a escala já está de pé, e os aparelhos A e B sincronizam):
  *      Ajustes lista os feriados do ano de agora como o domínio os calcula,
  *      com o nome acessível de cada botão único (o Carnaval tem dois dias) e o
@@ -1640,6 +1641,52 @@ async function principal() {
         assert.equal(documento.pessoas[carla].removida, true, `Carla saiu ${onde}`);
         assert.deepEqual(futuros.filter((dia) => documento.dias[dia].p !== null), [], `os dias dela que ainda vêm ficaram sem ninguém ${onde}`);
       }
+    });
+
+    await passo('refazer com quem saiu do revezamento: os dias de Carla vão para a sugestão justa, e a frase diz quem fica com quais', async () => {
+      const { ana, carla, mesC } = proposta;
+      // A proposta de mesC volta a esperar aceite com os dias que tinha, entre eles os de Carla, que acabou de sair. O
+      // estado entra direto no armazém, feito por salvarProposta, com A sem nada esperando para subir: nenhuma tela põe
+      // num mês quem já saiu do revezamento.
+      await esperarAte(async () => (await lerDoArmazem(a, 'sincronia')).pendente === false, 'A sem nada esperando para subir', 15_000);
+      const antes = await lerDoArmazem(a, 'documento');
+      const { horaPassagem } = ajustesDe(antes);
+      const dias = antes.propostas[mesC].dias;
+      const deCarla = diasDoMes(mesC).filter((dia) => dias[dia] === carla && !diaEncerrado(dia, AGORA, horaPassagem));
+      assert.ok(deCarla.length > 0, 'a proposta de mesC tinha dias de Carla pela frente');
+      const plantado = salvarProposta(antes, mesC, dias, ana, AGORA, proximoCarimbo(maiorCarimbo(antes), AGORA.getTime(), 'e2e'));
+      const conflitos = situacaoDaProposta(plantado, mesC, AGORA).conflitos;
+      assert.deepEqual(conflitos.filter((conflito) => conflito.motivo !== 'ausente').map((conflito) => conflito.dia), deCarla,
+        'os dias de Carla são os conflitos de quem saiu');
+      await gravarNoArmazem(a, 'documento', plantado);
+      await a.reload();
+      await a.goto(`${base}#/proposta/${mesC}`);
+      await a.getByText(`Carla saiu do revezamento e continua com ${listarDias(deCarla)} na proposta.`).waitFor();
+      await a.getByText('Toque no dia para escolher outra pessoa, ou refaça a proposta: os dias de quem não pode ficar com eles vão para quem está mais atrás no saldo.').waitFor();
+      await a.getByRole('button', { name: 'Refazer a proposta' }).click();
+      const regiao = a.locator('#proposta-avisos');
+      await regiao.getByText('Proposta refeita com a escala aceita de agora.').waitFor();
+      const refeita = await lerDoArmazem(a, 'documento');
+      const novos = refeita.propostas[mesC].dias;
+      // Cada dia de Carla vai para quem a sugestão escolheu, e a frase diz quem fica com quais; sem ninguém, só se todos
+      // estão ausentes nele.
+      const porQuem = new Map();
+      for (const dia of deCarla) porQuem.set(novos[dia], [...(porQuem.get(novos[dia]) ?? []), dia]);
+      assert.equal(porQuem.has(carla), false, 'nenhum dia fica com Carla');
+      for (const [pessoa, seus] of porQuem) {
+        const frase = pessoa === null
+          ? `Carla saiu do revezamento: ${listarDias(seus)} ${seus.length === 1 ? 'fica' : 'ficam'} sem ninguém.`
+          : `Carla saiu do revezamento: ${refeita.pessoas[pessoa].nome.split(' ')[0]} fica com ${listarDias(seus)}.`;
+        await regiao.getByText(frase).waitFor();
+      }
+      assert.ok([...porQuem.keys()].some((pessoa) => pessoa !== null), 'a sugestão deu algum dia de Carla a alguém');
+      assert.deepEqual(situacaoDaProposta(refeita, mesC, AGORA).conflitos.filter((conflito) => conflito.motivo !== 'ausente'), [],
+        'refeita, ninguém fora do revezamento fica com dia');
+      await capturar(a, '16b-refazer-com-quem-saiu');
+      // Os passos seguintes contam com a proposta de mesC descartada, como estava antes deste.
+      await a.getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.locator('dialog.dialogo').getByRole('button', { name: 'Descartar a proposta' }).click();
+      await a.getByText(`A proposta de ${nomeDoMes(mesC)} foi descartada. Para mudar ${nomeDoMes(mesC)}, monte outra proposta.`).waitFor();
     });
 
     // ---- feriados: o aparelho A edita, o B os vê chegar
