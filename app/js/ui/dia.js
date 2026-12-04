@@ -21,8 +21,9 @@
  * pedido e não oferece outro: o domínio recusaria.
  *
  * Quem está ausente aparece em texto ("Ausentes neste dia: Ana (férias)"): a
- * ausência não muda a escala. A proposta do mês que espera aceite aparece
- * quando muda o dia: ela só vale com o aceite de todos.
+ * ausência não muda a escala. O feriado ativo também ("Feriado: Natal."), que
+ * o calendário só marca com um sublinhado (ui/feriado.js). A proposta do mês
+ * que espera aceite aparece quando muda o dia: ela só vale com o aceite de todos.
  *
  * A falha de "Ficar com este dia" entra numa região viva só, no mesmo item da
  * grade que o botão (o padrão de telas/ausencias.js).
@@ -36,6 +37,7 @@ import { ausentesDoDia } from './ausencia.js';
 import { abrirFolha, avisar, botao, faixa } from './componentes.js';
 import { fraseDaFalha, tomDaRecusa } from './decisao.js';
 import { h, preencher } from './dom.js';
+import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
 import { nomeDoMes, rotaDaProposta } from './proposta.js';
@@ -157,10 +159,12 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
   const eu = pessoaDoAparelho(estado);
   const ausentes = ausentesDoDia(documento, chave);
+  const feriado = feriadoDoDia(documento, chave);
   const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
   return [
     h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
     encerrado && h('p', { class: 'apoio-texto' }, 'Este dia já passou, e fica como está na escala.'),
+    feriado !== null && h('p', { class: 'corpo-texto' }, `${fraseDoFeriado(feriado)}.`),
     ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
     pedidosNoDia(documento, pedidos, eu?.id ?? null),
     !encerrado && propostaNoDia(documento, chave, dono),
