@@ -394,6 +394,34 @@ test('custoDaEscala: Q conta a âncora contrariada, JF os feriados, e JT pesa di
   assert.equal(custoDaEscala(doc, '2027-08', agora, { '2027-08-06': 'ana', '2027-08-07': 'ana', '2027-08-08': 'ana' }, fixos)[0], 0);
 });
 
+test('custoDaEscala: dentro do mesmo bloco os dias não contam como seguidos', () => {
+  // A Ana sozinha com março de 2027 inteiro: o saldo fica em dia (L = 1) e JT é só a penalidade. Conta feita à mão:
+  // março tem 30 pares de dias, 8 deles dentro dos 4 blocos (5–7, 12–14, 19–21 e 26–28, a Paixão de Cristo na sexta
+  // 26); ficam 22 pares seguidos × 2 e 3 pares de blocos seguidos × 6, e JT = 62.
+  // Controle negativo: contar também os pares de dentro do bloco dá 78.
+  const doc = documento({ pessoas: { ana: cadastro('Ana', 0) } });
+  const marco = Object.fromEntries(diasDoMes('2027-03').map((dia) => [dia, 'ana']));
+  assert.deepEqual(custoDaEscala(doc, '2027-03', antesDoMes('2027-03'), marco, {}), [0, 0, 62]);
+});
+
+test('sugerirEscala: começa o guloso por mais de uma ordem e fica com a de menor custo', () => {
+  // Janeiro de 2027 aceito em rodízio, mas com todas as sextas, sábados e domingos do Bruno. Em fevereiro, a ordem
+  // do plano sozinha (feriado, bloco, avulso) para num ótimo local com JT = 72; começando também pela ordem sem
+  // classe, a sugestão chega a JT = 0, o piso (JT é soma de quadrados e de penalidades): todos em dia e sem dia
+  // nem bloco seguido.
+  // Controle negativo: só o começo do plano dá JT = 72.
+  const ids = ['ana', 'bruno', 'carla'];
+  const janeiro = Object.fromEntries(diasDoMes('2027-01').map((dia, indice) => {
+    const semana = diaDaSemana(dia);
+    return [dia, semana === 0 || semana === 5 || semana === 6 ? 'bruno' : ids[indice % 3]];
+  }));
+  const doc = documento({ dias: janeiro });
+  const agora = new Date(2027, 0, 20, 12, 0);
+  const { dias } = sugerirEscala(doc, '2027-02', agora);
+  const [q, , jt] = custoDaEscala(doc, '2027-02', agora, dias, {});
+  assert.deepEqual([q, jt], [0, 0]);
+});
+
 // ---------------------------------------------------------------- Blocos
 
 test('H8: a emenda de quinta e segunda, o teto de 5 dias e os blocos que nunca dividem um dia', () => {
@@ -1038,6 +1066,23 @@ test('H6: num dia com todos ausentes, o dia fica sem ninguém, com aviso', () =>
   const { dias, avisos } = sugerirEscala(doc, '2027-01', antesDoMes('2027-01'));
   assert.equal(dias['2027-01-20'], null);
   assert.deepEqual(avisos, [{ tipo: 'todos-ausentes', dia: '2027-01-20' }]);
+  // No mesmo dia, o fixo descartado vem antes do dia sem ninguém.
+  // Controle negativo: inverter a ordem dos tipos de aviso falha aqui.
+  const comFixo = sugerirEscala(doc, '2027-01', antesDoMes('2027-01'), { '2027-01-20': 'ana' });
+  assert.deepEqual(comFixo.avisos, [
+    { tipo: 'fixo-descartado', dia: '2027-01-20', pessoa: 'ana', motivo: 'ausente' },
+    { tipo: 'todos-ausentes', dia: '2027-01-20' },
+  ]);
+});
+
+test('sugerirEscala: sem ninguém no revezamento, o mês fica sem ninguém e sem aviso de todos ausentes', () => {
+  // A tela não deve dizer "Todos estão ausentes" quando não há ninguém.
+  // Controle negativo: avisar o dia sem ninguém disponível também sem pessoas dá 31 avisos em março.
+  for (const pessoas of [{}, { velho: cadastro('Velho', 0, true) }]) {
+    const { dias, avisos } = sugerirEscala(documento({ pessoas }), '2027-03', antesDoMes('2027-03'));
+    assert.deepEqual(Object.values(dias), Array(31).fill(null));
+    assert.deepEqual(avisos, []);
+  }
 });
 
 test('H7: com dez dias fixos para a Ana, os livres vão para os outros, e o balanço mostra a diferença', () => {
