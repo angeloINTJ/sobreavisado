@@ -354,7 +354,7 @@ test('feriados: validarFeriado diz o que corrigir, com as frases do plano', () =
 
   assert.deepEqual(validarFeriado(semRegistros, { dia: '2026-12-25', nome: 'Recesso' }), { dia: 'Sex, 25 de dez já é feriado: Natal.' });
   assert.deepEqual(validarFeriado(natalDesligado, { dia: '2026-12-25', nome: 'Recesso' }), {
-    dia: 'Sex, 25 de dez é o Natal, que está desligado. Religue-o na lista.',
+    dia: 'Sex, 25 de dez já tem o feriado Natal, que está desligado. Ligue-o na lista.',
   });
   assert.deepEqual(validarFeriado(comMarcado, { dia: '2026-12-24', nome: 'Outro' }), { dia: 'Qui, 24 de dez já é feriado: Ponto facultativo.' });
   assert.deepEqual(validarFeriado(comMarcado, { dia: '2026-12-31', nome: 'Recesso' }), {}, 'o dia de um feriado removido pode ser marcado de novo');

@@ -271,7 +271,7 @@ export function validarFeriado(documento, { dia, nome }) {
     const feriado = feriadosEntre(documento, dia, dia)[0];
     const doDia = maiuscula(diaCurto(dia));
     if (feriado?.ativo) erros.dia = `${doDia} já é feriado: ${feriado.nome}.`;
-    else if (feriado) erros.dia = `${doDia} é o ${feriado.nome}, que está desligado. Religue-o na lista.`;
+    else if (feriado) erros.dia = `${doDia} já tem o feriado ${feriado.nome}, que está desligado. Ligue-o na lista.`;
   }
   const limpo = String(nome ?? '').trim();
   if (!limpo) erros.nome = 'Escreva o nome do feriado.';
