@@ -60,7 +60,8 @@
  * bater: a proposta fica desatualizada, não é efetivada, para não desfazer a
  * troca calada, e não se edita. Refazer (rebasearProposta) é a fusão de três
  * vias: o dia mudado só na escala leva a mudança, o mudado só na proposta
- * fica, e o mudado nas duas fica com a escala e entra nos choques. Depois da
+ * fica, e o mudado nas duas fica com a escala e entra nos choques; o dia que
+ * a saída do revezamento esvaziou na escala conta como não mudado. Depois da
  * fusão, o dia de quem não pode ficar com ele (ausente, ou fora do
  * revezamento) vai para a sugestão justa (justica.js, sugerirEscala), com os
  * outros dias fixos: ele fica com quem está mais atrás no saldo, e não com a
@@ -508,7 +509,12 @@ export function efetivarPropostas(documento, agora, carimbo) {
  * quem vai salvá-la de novo (salvarProposta). Em cada dia não encerrado:
  *   - a fusão de três vias: o dia mudado só na escala leva a mudança, o
  *     mudado só na proposta fica, e o mudado nas duas, para pessoas
- *     diferentes, fica com a escala e entra em `choques`;
+ *     diferentes, fica com a escala e entra em `choques`. O dia que a escala
+ *     esvaziou e que a base tinha com quem agora está fora do revezamento
+ *     conta como não mudado na escala: quem o esvaziou foi a saída
+ *     (tirarDoRevezamento), e não uma escolha. Se a proposta mantinha a
+ *     pessoa, o dia fica com ela na fusão e vai para a sugestão; se a
+ *     proposta o tinha dado a outra pessoa, fica com essa, sem choque;
  *   - depois, o dia em que a fusão dá alguém que não pode ficar com ele fica
  *     livre, e os outros entram fixos com o valor da fusão (o "ninguém" também:
  *     ele pode ser escolha de alguém, e a fusão não sabe). A sugestão justa
@@ -544,8 +550,11 @@ export function rebasearProposta(documento, mes, agora) {
   for (const dia of diasDoMes(mes)) {
     // O dia encerrado não entra nos fixos: a sugestão o copia da escala aceita.
     if (diaEncerrado(dia, agora, horaPassagem)) continue;
-    const aceita = aceitaNoDia(documento, dia);
     const [base, proposto] = [noMapa(proposta.base, dia), noMapa(proposta.dias, dia)];
+    // O dia que a saída do revezamento esvaziou na escala aceita (tirarDoRevezamento) conta como não mudado: quem o
+    // esvaziou foi a saída, e não uma escolha. Outro dia esvaziado na escala é mudança, e vale.
+    const naEscala = aceitaNoDia(documento, dia);
+    const aceita = naEscala === null && base !== null && !ordem.includes(base) ? base : naEscala;
     if (aceita !== base && proposto !== base && proposto !== aceita) choques.push({ dia, proposta: proposto, escala: aceita });
     const fundido = fundir(base, proposto, aceita);
     const motivo = impedimento(documento, ordem, dia, fundido);
