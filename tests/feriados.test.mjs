@@ -3,9 +3,10 @@
  * Montenegro-RS, os que os usuários ligam, desligam e acrescentam, e a
  * conferência e a gravação deles.
  *
- * Os documentos daqui são escritos à mão e NÃO passam por normalizarDocumento:
- * a normalização do formato 2 tira a coleção `feriados`. O módulo também
- * precisa ler o documento de hoje, que ainda não a tem (deHoje).
+ * Os documentos daqui são escritos à mão e só passam por normalizarDocumento
+ * nos testes da ida e volta e do acrescentado sem nome. O módulo também
+ * precisa ler o documento do formato 2, que ainda não tem a coleção
+ * `feriados` (deHoje).
  *
  * O que se espera está escrito à mão, de um calendário, e não sai das contas do
  * módulo: as datas da Páscoa, a lista de 2027 e as frases. Os documentos vão
@@ -22,6 +23,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { diaDaSemana, ehChave } from '../app/js/dominio/datas.js';
+import { normalizarDocumento } from '../app/js/dominio/escala.js';
 import {
   ehFeriado, feriadosDoAno, feriadosEntre, gravarFeriado, juntarRegras, pascoa, validarFeriado,
 } from '../app/js/dominio/feriados.js';
@@ -39,7 +41,7 @@ function congelar(valor) {
 
 const registro = (nome, ativo) => ({ nome, ativo, t: 1, por: 'x' });
 
-/** O documento de hoje (formato 2): ainda sem a coleção `feriados`. */
+/** O documento do formato 2: ainda sem a coleção `feriados`. */
 const deHoje = () => congelar({ formato: 2, leitura: 1, pessoas: {}, dias: {}, ajustes: null, modelo: null });
 
 /** Um documento com a coleção `feriados`, como o formato 3 a traz. */
@@ -315,6 +317,55 @@ test('feriados: gravarFeriado desliga, religa, acrescenta e remove, e quem lê v
 
   const deNovo = gravarFeriado(removido, '2027-12-24', { nome: 'Recesso', ativo: true }, { t: 50, por: 'a' });
   assert.deepEqual(feriadosEntre(deNovo, '2027-12-24', '2027-12-24').map((feriado) => feriado.nome), ['Recesso'], 'marcar de novo o dia removido o traz de volta');
+});
+
+test('feriados: o nome gravado é o da regra no dia embutido e o do feriado na lápide, e não o recebido', () => {
+  // Controle negativo: gravar o nome recebido no dia embutido, ou na lápide do acrescentado removido, falha aqui.
+  const desligado = gravarFeriado(deHoje(), '2027-12-25', { nome: 'Outro', ativo: false }, C);
+  assert.equal(desligado.feriados['2027-12-25'].nome, 'Natal');
+  const desligadoSemNome = gravarFeriado(deHoje(), '2027-12-25', { ativo: false }, C);
+  assert.equal(desligadoSemNome.feriados['2027-12-25'].nome, 'Natal', 'a tela pode desligar sem mandar o nome');
+
+  const marcado = gravarFeriado(deHoje(), '2027-12-24', { nome: 'Ponto facultativo', ativo: true }, C);
+  const removido = gravarFeriado(marcado, '2027-12-24', { nome: 'Outro', ativo: false }, { t: 901, por: 'eu' });
+  assert.equal(removido.feriados['2027-12-24'].nome, 'Ponto facultativo');
+  const removidoSemNome = gravarFeriado(marcado, '2027-12-24', { ativo: false }, { t: 901, por: 'eu' });
+  assert.equal(removidoSemNome.feriados['2027-12-24'].nome, 'Ponto facultativo');
+});
+
+test('feriados: o que gravarFeriado escreve atravessa a normalização igual', () => {
+  // Controle negativo: a normalização descartar o registro desligado ou a lápide, ou gravarFeriado escrever um
+  // registro que ela não guarda igual, falha aqui.
+  let documento = normalizarDocumento({ formato: 3, leitura: 1, pessoas: {}, dias: {}, ajustes: null, feriados: {} });
+  const gravacoes = [
+    ['2027-12-25', { nome: 'Natal', ativo: false }],
+    ['2027-12-24', { nome: '  Ponto facultativo  ', ativo: true }],
+    ['2027-11-15', { ativo: false }],
+    ['2027-12-31', { nome: 'B'.repeat(50), ativo: true }],
+    ['2027-12-24', { nome: 'Ponto facultativo', ativo: false }],
+    ['2027-12-25', { nome: 'Natal', ativo: true }],
+  ];
+  gravacoes.forEach(([dia, dados], i) => { documento = gravarFeriado(documento, dia, dados, { t: 100 + i, por: 'eu' }); });
+  assert.equal(Object.keys(documento.feriados).length, 4, 'as seis gravações mudaram quatro dias');
+
+  const relido = normalizarDocumento(JSON.parse(JSON.stringify(documento)));
+  assert.deepEqual(relido.feriados, documento.feriados);
+  assert.deepEqual(feriadosDoAno(relido, 2027), feriadosDoAno(documento, 2027));
+});
+
+test('feriados: o acrescentado sem nome, que só um documento de fora traz, não é feriado', () => {
+  // gravarFeriado nunca grava um acrescentado sem nome, mas a normalização guarda o registro com o nome vazio.
+  // Controle negativo: listar o acrescentado sem conferir o nome (feriadosEntre) falha aqui.
+  const documento = normalizarDocumento({
+    formato: 3, leitura: 1, pessoas: {}, dias: {}, ajustes: null,
+    feriados: { '2027-12-24': { nome: '   ', ativo: true, t: 1, por: 'x' } },
+  });
+  assert.equal(documento.feriados['2027-12-24'].nome, '', 'a normalização guarda o registro');
+  assert.deepEqual(feriadosEntre(documento, '2027-12-24', '2027-12-24'), []);
+  assert.equal(ehFeriado(documento, '2027-12-24'), false);
+  assert.deepEqual(validarFeriado(documento, { dia: '2027-12-24', nome: 'Ponto facultativo' }), {});
+  const marcado = gravarFeriado(documento, '2027-12-24', { nome: 'Ponto facultativo', ativo: true }, C);
+  assert.deepEqual(feriadosEntre(marcado, '2027-12-24', '2027-12-24').map((feriado) => feriado.nome), ['Ponto facultativo']);
 });
 
 test('feriados: gravarFeriado apara o nome e corta em 40 letras', () => {
