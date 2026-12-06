@@ -26,6 +26,7 @@
  * isso, nada muda, o que se digitou continua no rascunho, e o foco volta ao
  * botão, para tentar de novo.
  */
+import { MAXIMO_DO_NOME, limparNomeDaEquipe } from '../../equipes.js';
 import { salvarAjustes } from '../../dominio/edicao.js';
 import { ajustesDe, pessoasAtivas } from '../../dominio/escala.js';
 import { ehHora } from '../../dominio/datas.js';
@@ -61,11 +62,105 @@ function ehAndroid() {
  * mostrar a escala salva que chegar de outro aparelho.
  */
 let naoSalvoDaEscala = {};
-window.addEventListener('hashchange', () => { naoSalvoDaEscala = {}; });
+let equipeDoNaoSalvo = null;
+window.addEventListener('hashchange', () => { naoSalvoDaEscala = {}; equipeDoNaoSalvo = null; });
+
+/** Gerenciamento das equipes no aparelho: criar, abrir, renomear, entrar por convite e remover. */
+function grupoDasEquipes(ctx) {
+  const { equipes } = ctx;
+  if (!equipes) return null;
+  const todas = equipes.todas;
+  const ativa = equipes.ativa;
+
+  const abrirRenomear = (item) => abrirFolha({
+    titulo: 'Renomear equipe',
+    conteudo: (fechar) => {
+      const nome = h('input', { type: 'text', name: 'nome', value: item.nome, maxlength: String(MAXIMO_DO_NOME), required: true });
+      const salvar = botao({ rotulo: 'Salvar nome', peso: 'primario', tipo: 'submit' });
+      const formulario = h('form', { class: 'formulario', novalidate: true },
+        campo({ id: 'equipe-renomear', rotulo: 'Nome da equipe', controle: nome }),
+        h('div', { class: 'acoes' }, salvar));
+      formulario.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        const limpo = limparNomeDaEquipe(nome.value);
+        if (mostrarErros(formulario, limpo ? {} : { nome: 'Informe o nome da equipe.' })) return;
+        fechar();
+        await equipes.renomear(item.id, limpo);
+        avisar(`Equipe renomeada para ${limpo}.`);
+      });
+      return formulario;
+    },
+  });
+
+  const abrirNova = () => abrirFolha({
+    titulo: 'Nova equipe',
+    conteudo: (fechar) => {
+      const nome = h('input', { type: 'text', name: 'nome', maxlength: String(MAXIMO_DO_NOME), required: true });
+      const criar = botao({ rotulo: 'Criar equipe', peso: 'primario', icone: 'mais', tipo: 'submit' });
+      const formulario = h('form', { class: 'formulario', novalidate: true },
+        campo({
+          id: 'equipe-nova', rotulo: 'Nome da equipe', controle: nome,
+          ajuda: 'Por exemplo: Eletrônica ou Predial. Cada equipe tem sua própria planilha.',
+        }),
+        h('div', { class: 'acoes' }, criar));
+      formulario.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        const limpo = limparNomeDaEquipe(nome.value);
+        if (mostrarErros(formulario, limpo ? {} : { nome: 'Informe o nome da equipe.' })) return;
+        fechar();
+        await equipes.criar(limpo);
+        avisar(`Equipe ${limpo} criada. Cadastre as pessoas ou ligue ao GitHub.`);
+      });
+      return formulario;
+    },
+  });
+
+  return secao('Equipes',
+    h('ul', { class: 'lista' }, todas.map((item) => {
+      const ehAtiva = item.id === ativa.id;
+      const detalhe = item.estado.ligada
+        ? `${item.estado.conexao.dono}/${item.estado.conexao.repo} · ${item.estado.conexao.caminho}`
+        : 'Só neste aparelho';
+      return h('li', { class: 'equipe-linha' },
+        h('div', { class: 'equipe-info' },
+          h('strong', { class: 'item-titulo' }, item.nome),
+          h('span', { class: 'apoio-texto' }, detalhe),
+        ),
+        h('div', { class: 'acoes' },
+          ehAtiva
+            ? h('span', { class: 'selo selo-positivo' }, 'Ativa')
+            : botao({ rotulo: 'Abrir', aoClicar: () => equipes.selecionar(item.id) }),
+          botao({ rotulo: 'Renomear', peso: 'discreto', aoClicar: () => abrirRenomear(item) }),
+          todas.length > 1 && botao({
+            rotulo: 'Remover', peso: 'destrutivo',
+            aoClicar: async () => {
+              if (!(await confirmar({
+                titulo: `Remover a equipe ${item.nome} deste aparelho?`,
+                texto: 'A cópia desta equipe sai deste aparelho. Se ela estiver ligada ao GitHub, a escala dos colegas continua lá.',
+                rotulo: 'Remover', destrutivo: true,
+              }))) return;
+              await equipes.remover(item.id);
+              avisar(`Equipe ${item.nome} removida deste aparelho.`);
+            },
+          }),
+        ),
+      );
+    })),
+    h('div', { class: 'acoes' },
+      botao({ rotulo: 'Nova equipe', icone: 'mais', aoClicar: abrirNova }),
+      botao({ rotulo: 'Entrar com um convite', icone: 'entrar', href: '#/entrar' }),
+    ),
+  );
+}
 
 /** Os ajustes da escala: hora da passagem e começo da semana. */
 function grupoDaEscala(ctx) {
-  const { estado } = ctx;
+  const { estado, equipes } = ctx;
+  const ativaId = equipes?.ativa.id ?? null;
+  if (ativaId !== equipeDoNaoSalvo) {
+    naoSalvoDaEscala = {};
+    equipeDoNaoSalvo = ativaId;
+  }
   const { horaPassagem, primeiroDia } = { ...ajustesDe(estado.documento), ...naoSalvoDaEscala };
   const hora = h('input', { type: 'time', name: 'horaPassagem', value: horaPassagem, step: '60', required: true });
   const segunda = h('input', { type: 'radio', name: 'primeiroDia', value: '1', checked: primeiroDia === 1 });
@@ -118,7 +213,8 @@ function grupoDaEscala(ctx) {
     document.getElementById(ID_DE_SALVAR_A_ESCALA)?.focus();
     avisar('Ajustes da escala salvos.');
   });
-  return secao('Escala', formulario);
+  const titulo = equipes && equipes.todas.length > 1 ? `Escala · ${equipes.ativa.nome}` : 'Escala';
+  return secao(titulo, formulario);
 }
 
 /** O que vale só neste aparelho: quem o usa e o tema. */
@@ -136,9 +232,10 @@ function grupoDoAparelho(ctx) {
     h('input', { type: 'radio', name: 'tema', value: tema.id, checked: tema.id === escolhido, onchange: () => escolherTema(tema.id) }),
     h('span', { class: 'opcao-nome' }, tema.rotulo))));
 
+  const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
-      campo({ id: 'ajuste-eu', rotulo: 'Quem usa este aparelho', controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' }),
+      campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' }),
       h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
     ),
   );
@@ -147,8 +244,9 @@ function grupoDoAparelho(ctx) {
 /** A sincronia com o GitHub. */
 function grupoDaSincronia(ctx) {
   const { estado, agora } = ctx;
+  const tituloSincronia = ctx.equipes && ctx.equipes.todas.length > 1 ? `Sincronia · ${ctx.equipes.ativa.nome}` : 'Sincronia';
   if (!estado.ligada) {
-    return secao('Sincronia',
+    return secao(tituloSincronia,
       h('p', { class: 'corpo-texto' }, 'A escala está só neste aparelho. Ligue ao GitHub para os colegas verem e editarem, ou entre na escala de alguém com o convite.'),
       h('div', { class: 'acoes' },
         botao({ rotulo: 'Ligar ao GitHub', icone: 'nuvem', href: '#/conectar' }),
@@ -232,7 +330,7 @@ function grupoDaSincronia(ctx) {
     }),
   });
 
-  return secao('Sincronia',
+  return secao(tituloSincronia,
     h('dl', { class: 'ficha' },
       h('div', {}, h('dt', {}, 'Repositório'), h('dd', { class: 'dado-texto' }, `${conexao.dono}/${conexao.repo}`)),
       h('div', {}, h('dt', {}, 'Arquivo'), h('dd', { class: 'dado-texto' }, conexao.caminho)),
@@ -307,6 +405,7 @@ export function telaAjustes(ctx) {
     formulario: true,
     conteudo: [
       cabecalho({ titulo: 'Ajustes' }),
+      grupoDasEquipes(ctx),
       grupoDaEscala(ctx),
       grupoDosFeriados(ctx),
       grupoDoAparelho(ctx),

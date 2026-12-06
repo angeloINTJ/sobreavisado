@@ -129,14 +129,18 @@ export class Estado extends EventTarget {
    * @param {typeof fetch} [opcoes.fetch] para os testes
    * @param {() => Date} [opcoes.relogio] para os testes
    * @param {number} [opcoes.tempoLimite] o limite de cada chamada ao GitHub, em ms (dados/github.js); para os testes
+   * @param {string} [opcoes.prefixo] prefixo das chaves no armazém (para múltiplas equipes)
+   * @param {string|null} [opcoes.aparelhoId] id compartilhado do aparelho entre equipes
    */
-  constructor({ armazem, api = API_DO_GITHUB, fetch: buscar, relogio = () => new Date(), tempoLimite }) {
+  constructor({ armazem, api = API_DO_GITHUB, fetch: buscar, relogio = () => new Date(), tempoLimite, prefixo = '', aparelhoId = null }) {
     super();
     this.armazem = armazem;
     this.api = api;
     this.buscar = buscar;
     this.relogio = relogio;
     this.tempoLimite = tempoLimite;
+    this.prefixo = prefixo;
+    this.aparelhoId = aparelhoId;
     this.documento = documentoVazio();
     this.conexao = null;
     this.sincronia = { ...SINCRONIA_INICIAL };
@@ -150,16 +154,28 @@ export class Estado extends EventTarget {
     this.fila = Promise.resolve();
   }
 
+  /** Chave no armazém para esta equipe. */
+  chave(nome) {
+    return `${this.prefixo}${nome}`;
+  }
+
   /** Lê o que está guardado. Um documento guardado por versão antiga passa pela normalização. */
   async carregar() {
-    const [documento, conexao, sincronia, aparelho] = await Promise.all(
-      ['documento', 'conexao', 'sincronia', 'aparelho'].map((chave) => this.armazem.ler(chave)),
+    const [documento, conexao, sincronia] = await Promise.all(
+      ['documento', 'conexao', 'sincronia'].map((nome) => this.armazem.ler(this.chave(nome))),
     );
     this.documento = normalizarDocumento(documento);
     this.conexao = conexao ?? null;
     this.sincronia = { ...SINCRONIA_INICIAL, ...sincronia };
-    this.aparelho = aparelho?.id ? aparelho : { id: novoId(), eu: null };
-    if (!aparelho?.id) await this.armazem.gravar('aparelho', this.aparelho);
+    if (this.prefixo === '') {
+      const aparelho = await this.armazem.ler('aparelho');
+      const id = aparelho?.id || this.aparelhoId || novoId();
+      this.aparelho = { id, eu: aparelho?.eu ?? null };
+      if (!aparelho?.id) await this.armazem.gravar('aparelho', this.aparelho);
+    } else {
+      const eu = await this.armazem.ler(this.chave('eu'));
+      this.aparelho = { id: this.aparelhoId || novoId(), eu: eu ?? null };
+    }
   }
 
   /** Avisa as telas de que algo mudou. */
@@ -231,7 +247,7 @@ export class Estado extends EventTarget {
   /** Grava a sincronia da memória; só dentro de uma mudança na fila. */
   async guardarSincronia() {
     const { sha, pendente, ultimaEm, erro } = this.sincronia;
-    await this.armazem.gravar('sincronia', { sha, pendente, ultimaEm, erro });
+    await this.armazem.gravar(this.chave('sincronia'), { sha, pendente, ultimaEm, erro });
   }
 
   /**
@@ -247,7 +263,7 @@ export class Estado extends EventTarget {
       if (!mesmoConteudo(novo?.dias, this.documento.dias)) {
         throw new TypeError('Uma edição não muda a escala aceita (dias): isso é uma decisão, por estado.decidir.');
       }
-      await this.armazem.gravar('documento', novo);
+      await this.armazem.gravar(this.chave('documento'), novo);
       this.documento = novo;
       if (this.ligada) {
         this.sincronia.pendente = true;
@@ -301,7 +317,7 @@ export class Estado extends EventTarget {
         if (erro instanceof Recusa) return { feito: false, motivo: erro.motivo };
         throw erro;
       }
-      await this.armazem.gravar('documento', documento);
+      await this.armazem.gravar(this.chave('documento'), documento);
       this.documento = documento;
       this.avisar('edicao');
       return { feito: true, motivo: null };
@@ -334,7 +350,8 @@ export class Estado extends EventTarget {
   /** Marca quem usa este aparelho (só neste aparelho; não vai para a escala). */
   async definirEu(pessoa) {
     this.aparelho = { ...this.aparelho, eu: pessoa };
-    await this.armazem.gravar('aparelho', this.aparelho);
+    if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
+    else await this.armazem.gravar(this.chave('eu'), pessoa);
     this.avisar('aparelho');
   }
 
@@ -406,7 +423,7 @@ export class Estado extends EventTarget {
       if (this.conexao !== conexao) return false;
       const editouNoMeio = this.documento !== enviado;
       const documento = editouNoMeio ? mesclar(normalizarDocumento(this.documento), resultado.documento) : resultado.documento;
-      await this.armazem.gravar('documento', documento);
+      await this.armazem.gravar(this.chave('documento'), documento);
       this.documento = documento;
       this.sincronia = { sha: resultado.sha, pendente: editouNoMeio, ultimaEm: this.relogio().toISOString(), erro: null };
       await this.guardarSincronia();
@@ -479,8 +496,8 @@ export class Estado extends EventTarget {
   adotar(conexao, resultado) {
     return this.naFila(async () => {
       clearTimeout(this.temporizador);
-      await this.armazem.gravar('conexao', conexao);
-      await this.armazem.gravar('documento', resultado.documento);
+      await this.armazem.gravar(this.chave('conexao'), conexao);
+      await this.armazem.gravar(this.chave('documento'), resultado.documento);
       this.conexao = conexao;
       this.documento = resultado.documento;
       this.sincronia = { sha: resultado.sha, pendente: false, ultimaEm: this.relogio().toISOString(), erro: null };
@@ -513,7 +530,7 @@ export class Estado extends EventTarget {
     const conexao = { ...this.conexao, token };
     await this.cliente(conexao).conferir();
     await this.naFila(async () => {
-      await this.armazem.gravar('conexao', conexao);
+      await this.armazem.gravar(this.chave('conexao'), conexao);
       this.conexao = conexao;
       this.sincronia = { ...this.sincronia, erro: null };
       await this.guardarSincronia();
@@ -530,7 +547,7 @@ export class Estado extends EventTarget {
   sair() {
     return this.naFila(async () => {
       clearTimeout(this.temporizador);
-      await Promise.all(['conexao', 'documento', 'sincronia'].map((chave) => this.armazem.apagar(chave)));
+      await Promise.all(['documento', 'conexao', 'sincronia'].map((nome) => this.armazem.apagar(this.chave(nome))));
       this.conexao = null;
       this.documento = documentoVazio();
       this.sincronia = { ...SINCRONIA_INICIAL };

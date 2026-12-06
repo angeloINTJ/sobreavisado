@@ -16,6 +16,8 @@
  * dentro de outra é lida duas vezes.
  */
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
+import { pessoasAtivas } from '../../dominio/escala.js';
+import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 
@@ -44,16 +46,19 @@ function emCurso(botaoDeEnvio, rotulo) {
  * @param {object} ctx
  */
 export function telaConectar(ctx) {
-  const { estado } = ctx;
-  const titulo = 'Ligar ao GitHub';
-  const dono = h('input', { type: 'text', name: 'dono', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-  const repo = h('input', { type: 'text', name: 'repo', value: 'sobreavisado-dados', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-  const caminho = h('input', { type: 'text', name: 'caminho', value: 'escala.json', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-  const token = h('input', { type: 'password', name: 'token', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const { estado, equipes } = ctx;
+  const titulo = equipes && equipes.todas.length > 1 ? `Ligar ao GitHub · ${equipes.ativa.nome}` : 'Ligar ao GitHub';
+  const referencia = equipes?.conexaoDeReferencia();
+  const dono = h('input', { type: 'text', name: 'dono', value: referencia?.dono ?? '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const repo = h('input', { type: 'text', name: 'repo', value: referencia?.repo ?? 'sobreavisado-dados', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const caminhoPadrao = equipes ? arquivoSugerido(equipes.ativa.nome) : 'escala.json';
+  const caminho = h('input', { type: 'text', name: 'caminho', value: caminhoPadrao, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const token = h('input', { type: 'password', name: 'token', value: referencia?.token ?? '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const enviar = botao({ rotulo: 'Ligar ao GitHub', peso: 'primario', icone: 'nuvem', tipo: 'submit' });
 
   const formulario = h('form', { class: 'formulario', novalidate: true },
+    referencia && faixa('Dono, repositório e token vieram da outra equipe deste aparelho. Mude só o nome do arquivo para criar uma planilha separada no mesmo repositório.', 'neutro'),
     h('ol', { class: 'passos' },
       h('li', {}, 'Crie no GitHub um repositório privado e vazio, só para a escala. ',
         h('a', { href: 'https://github.com/new', target: '_blank', rel: 'noopener noreferrer' }, 'Criar repositório')),
@@ -96,8 +101,9 @@ export function telaConectar(ctx) {
  * @param {object} ctx
  */
 export function telaConvite(ctx) {
-  const { estado } = ctx;
-  const titulo = 'Convidar colegas';
+  const { estado, equipes } = ctx;
+  const nomeEquipe = equipes && equipes.todas.length > 1 ? equipes.ativa.nome : null;
+  const titulo = nomeEquipe ? `Convidar colegas · ${nomeEquipe}` : 'Convidar colegas';
   const cabeca = cabecalho({ titulo, voltar: { href: '#/ajustes', rotulo: 'Ajustes' } });
   if (!estado.ligada) {
     return {
@@ -106,7 +112,9 @@ export function telaConvite(ctx) {
     };
   }
   const link = linkDoConvite(estado.conexao);
-  const texto = 'Convite para a escala do celular do sobreaviso. Abra no Chrome do celular:';
+  const texto = nomeEquipe
+    ? `Convite para a escala de ${nomeEquipe} do sobreaviso. Abra no Chrome do celular:`
+    : 'Convite para a escala do celular do sobreaviso. Abra no Chrome do celular:';
 
   const copiar = async () => {
     try {
@@ -151,17 +159,25 @@ export function telaConvite(ctx) {
  * @param {object} ctx
  */
 export function telaEntrar(ctx) {
-  const { estado } = ctx;
+  const { estado, equipes } = ctx;
   const titulo = 'Entrar na escala';
   const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const recebido = ctx.conviteRecebido;
   const colado = h('textarea', { name: 'convite', rows: '3', autocomplete: 'off', spellcheck: 'false' });
+  const nome = h('input', {
+    type: 'text',
+    name: 'nome',
+    value: recebido?.convite ? nomeSugeridoDoCaminho(recebido.convite.caminho) : '',
+    maxlength: String(MAXIMO_DO_NOME),
+    autocomplete: 'off',
+  });
   const enviar = botao({ rotulo: 'Entrar na escala', peso: 'primario', icone: 'entrar', tipo: 'submit' });
 
   const entrar = async (convite) => {
     const voltar = emCurso(enviar, 'Entrando…');
     try {
-      await estado.entrarComConvite(convite);
+      if (equipes) await equipes.entrarComConvite(convite, { nome: nome.value });
+      else await estado.entrarComConvite(convite);
       ctx.conviteRecebido = null;
       avisar('Pronto: este aparelho está na escala.');
       ctx.navegar('#/');
@@ -177,11 +193,14 @@ export function telaEntrar(ctx) {
     formulario.append(faixa(recebido.erro, 'perigo'));
   }
   if (recebido?.convite) {
-    const { dono, repo } = recebido.convite;
-    const outra = estado.ligada && (estado.conexao.dono !== dono || estado.conexao.repo !== repo || estado.conexao.caminho !== recebido.convite.caminho);
+    const { dono, repo, caminho } = recebido.convite;
+    const jaExiste = equipes?.todas.some(({ estado: est }) => est.conexao
+      && est.conexao.dono === dono && est.conexao.repo === repo && est.conexao.caminho === caminho);
+    const temDados = equipes && (equipes.todas.length > 1 || equipes.algumaLigada
+      || pessoasAtivas(equipes.estado.documento).length > 0 || Object.keys(equipes.estado.documento.dias).length > 0);
     formulario.append(
       h('p', { class: 'corpo-texto' }, `Este convite liga o app à escala do sobreaviso guardada em ${dono}/${repo}, no GitHub.`),
-      outra && faixa('Este aparelho já está em outra escala. Entrando nesta, a cópia deste aparelho é trocada pela do convite.', 'alerta'),
+      !jaExiste && temDados && faixa('Este convite adiciona uma nova equipe neste aparelho, mantendo as outras.', 'neutro'),
     );
   } else {
     formulario.append(
@@ -189,7 +208,10 @@ export function telaEntrar(ctx) {
       campo({ id: 'entrar-convite', rotulo: 'Convite', controle: colado }),
     );
   }
-  formulario.append(h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' }))));
+  formulario.append(
+    campo({ id: 'entrar-nome', rotulo: 'Nome da equipe', opcional: true, controle: nome, ajuda: 'Por exemplo: Eletrônica ou Predial.' }),
+    h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' }))),
+  );
 
   formulario.addEventListener('submit', async (evento) => {
     evento.preventDefault();

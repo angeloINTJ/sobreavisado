@@ -128,10 +128,15 @@ const SOLTO = { sugestao: 'Na sugestão', proposta: 'Na proposta', aceita: 'Na e
  * recusa ou a falha do último Propor ({texto, tom}), que volta a cada desenho.
  */
 const rascunhos = new Map();
-/** O mês que está sendo proposto, para o botão continuar "Propondo…" se a tela for redesenhada no meio. */
+/** A chave (equipe/mês) que está sendo proposta, para o botão continuar "Propondo…" se a tela for redesenhada no meio. */
 let propondo = null;
 /** O seletor trocou o mês: o foco volta a ele no desenho do mês novo. */
 let focarNoMes = false;
+
+/** Chave única do rascunho por equipe e mês. */
+function chaveDoRascunho(ctx, mes) {
+  return `${ctx.equipes?.ativa.id ?? 'principal'}/${mes}`;
+}
 
 /** As frases do começo de um rascunho: quem saiu de um dia da origem e os avisos da sugestão, sem repetir. */
 function avisosDoComeco(documento, { avisos, substituicoes }) {
@@ -184,11 +189,12 @@ export function telaConstrutor(ctx, parametro) {
     };
   }
 
-  if (!rascunhos.has(mes) || !rascunhoDaEscala(documento, rascunhos.get(mes).rascunho)) {
+  const chave = chaveDoRascunho(ctx, mes);
+  if (!rascunhos.has(chave) || !rascunhoDaEscala(documento, rascunhos.get(chave).rascunho)) {
     const comeco = comecarRascunho(documento, mes, agora);
-    rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
+    rascunhos.set(chave, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
   }
-  const { resultado } = rascunhos.get(mes);
+  const { resultado } = rascunhos.get(chave);
 
   // ---- o mês
   const escolhaDoMes = h('select', {
@@ -218,13 +224,13 @@ export function telaConstrutor(ctx, parametro) {
 
   /** Guarda o rascunho novo e limpa o resultado do último Propor, que já não fala dele. */
   const guardar = (mudancas) => {
-    rascunhos.set(mes, { ...rascunhos.get(mes), ...mudancas, resultado: null });
+    rascunhos.set(chave, { ...rascunhos.get(chave), ...mudancas, resultado: null });
     document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
   };
 
   /** Redesenha as faixas do mês, o calendário, a legenda, os avisos e o painel com o rascunho e o documento de agora. */
   const desenharRascunho = () => {
-    const { rascunho, avisos } = rascunhos.get(mes);
+    const { rascunho, avisos } = rascunhos.get(chave);
     const atual = estado.documento;
     const daProposta = avisoDaPropostaDoMes(atual, rascunho, ctx.agora);
     // A proposta que espera aceite e não está no rascunho: a faixa oferece começar por ela.
@@ -251,7 +257,7 @@ export function telaConstrutor(ctx, parametro) {
   /** Escolhe quem fica com o dia: o dia fica fixo, ou a frase diz por que não pode. */
   const escolher = (dia, pessoa) => {
     const atual = estado.documento;
-    const { rascunho, motivo } = escolherNoDia(atual, rascunhos.get(mes).rascunho, dia, pessoa, new Date());
+    const { rascunho, motivo } = escolherNoDia(atual, rascunhos.get(chave).rascunho, dia, pessoa, new Date());
     if (motivo) {
       // A folha mostrou a pessoa como possível, e a escala mudou depois (uma sincronia): o calendário se redesenha com ela.
       desenharRascunho();
@@ -267,7 +273,7 @@ export function telaConstrutor(ctx, parametro) {
 
   /** Solta um dia: ele fica com a pessoa e perde o alfinete. */
   const soltarUm = (dia) => {
-    guardar({ rascunho: soltarDia(rascunhos.get(mes).rascunho, dia) });
+    guardar({ rascunho: soltarDia(rascunhos.get(chave).rascunho, dia) });
     desenharRascunho();
     focarNoDia(dia);
     avisar(fraseDoSoltar([dia]));
@@ -280,7 +286,7 @@ export function telaConstrutor(ctx, parametro) {
   function comecarPelaProposta() {
     const atual = estado.documento;
     const comeco = comecarRascunho(atual, mes, new Date());
-    rascunhos.set(mes, { rascunho: comeco.rascunho, avisos: avisosDoComeco(atual, comeco), resultado: null });
+    rascunhos.set(chave, { rascunho: comeco.rascunho, avisos: avisosDoComeco(atual, comeco), resultado: null });
     document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
     desenharRascunho();
     document.querySelector('#conteudo h1')?.focus();
@@ -291,7 +297,7 @@ export function telaConstrutor(ctx, parametro) {
 
   /** A folha do dia: quem está nele e se é fixo, o feriado, quem está ausente, e quem pode ficar com ele. */
   function abrirDia(dia) {
-    const { rascunho } = rascunhos.get(mes);
+    const { rascunho } = rascunhos.get(chave);
     const atual = estado.documento;
     const pessoa = rascunho.dias[dia];
     const nome = pessoa === null ? 'ninguém' : nomeDe(atual, pessoa);
@@ -316,7 +322,7 @@ export function telaConstrutor(ctx, parametro) {
     rotulo: 'Sugerir de novo', icone: 'sincronizar',
     aoClicar: () => {
       const atual = estado.documento;
-      const refeito = sugerirDeNovo(atual, rascunhos.get(mes).rascunho, new Date());
+      const refeito = sugerirDeNovo(atual, rascunhos.get(chave).rascunho, new Date());
       guardar({ rascunho: refeito.rascunho, avisos: frasesDosAvisos(atual, refeito.avisos) });
       desenharRascunho();
       avisar(refeito.frase);
@@ -326,7 +332,7 @@ export function telaConstrutor(ctx, parametro) {
   const soltar = botao({
     rotulo: 'Soltar os dias fixos',
     aoClicar: () => {
-      const { rascunho } = rascunhos.get(mes);
+      const { rascunho } = rascunhos.get(chave);
       const dias = Object.keys(rascunho.fixos).sort();
       if (!dias.length) return;
       guardar({ rascunho: soltarTodos(rascunho) });
@@ -343,7 +349,7 @@ export function telaConstrutor(ctx, parametro) {
   const regiaoDoResultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DO_RESULTADO },
     resultado && faixa(resultado.texto, resultado.tom));
   const propor = botao({
-    rotulo: propondo === mes ? 'Propondo…' : rotuloDoPropor, peso: 'primario', icone: 'modelo', desabilitado: propondo === mes,
+    rotulo: propondo === chave ? 'Propondo…' : rotuloDoPropor, peso: 'primario', icone: 'modelo', desabilitado: propondo === chave,
     aoClicar: () => proporEsteMes(ctx, mes, rotuloDoPropor, desenharRascunho),
   });
   propor.id = ID_DE_PROPOR;
@@ -352,7 +358,7 @@ export function telaConstrutor(ctx, parametro) {
   const cancelar = botao({
     rotulo: 'Cancelar', peso: 'discreto', href: voltar.href,
     aoClicar: (evento) => {
-      if (!evento.ctrlKey && !evento.metaKey && !evento.shiftKey) rascunhos.delete(mes);
+      if (!evento.ctrlKey && !evento.metaKey && !evento.shiftKey) rascunhos.delete(chave);
     },
   });
 
@@ -378,9 +384,9 @@ export function telaConstrutor(ctx, parametro) {
  * Mostra a recusa ou a falha do Propor na região viva e a guarda para os
  * próximos desenhos do mês; a região rola até ficar à vista.
  */
-function mostrarResultado(mes, texto, tom) {
-  const entrada = rascunhos.get(mes);
-  if (entrada) rascunhos.set(mes, { ...entrada, resultado: { texto, tom } });
+function mostrarResultado(chave, texto, tom) {
+  const entrada = rascunhos.get(chave);
+  if (entrada) rascunhos.set(chave, { ...entrada, resultado: { texto, tom } });
   const regiao = document.getElementById(ID_DO_RESULTADO);
   regiao?.replaceChildren(faixa(texto, tom));
   regiao?.scrollIntoView({ block: 'nearest' });
@@ -404,13 +410,14 @@ function devolverOPropor(rotulo) {
  */
 async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
   const { estado } = ctx;
-  const entrada = rascunhos.get(mes);
+  const chave = chaveDoRascunho(ctx, mes);
+  const entrada = rascunhos.get(chave);
   if (propondo || !entrada) return;
   const { rascunho } = entrada;
   const doMes = nomeDoMes(mes);
   const agoraDoToque = new Date();
   // Uma tentativa nova: o resultado da anterior sai da tela e da memória (um redesenho no meio o traria de volta).
-  rascunhos.set(mes, { ...entrada, resultado: null });
+  rascunhos.set(chave, { ...entrada, resultado: null });
   document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
 
   // A escala pode ter mudado em outro aparelho depois do rascunho: conferir antes evita gravar (e subir) nada. A tela,
@@ -418,7 +425,7 @@ async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
   const recusa = conferirRascunho(estado.documento, rascunho, agoraDoToque);
   if (recusa) {
     redesenhar();
-    mostrarResultado(mes, recusa, 'alerta');
+    mostrarResultado(chave, recusa, 'alerta');
     return;
   }
   if (situacaoDaProposta(estado.documento, mes, agoraDoToque).estado === 'pendente' && !(await confirmar({
@@ -429,11 +436,11 @@ async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
   // Quem usa o aparelho pode ter saído do revezamento enquanto a tela estava aberta.
   const autor = pessoaDoAparelho(estado);
   if (!autor) {
-    mostrarResultado(mes, 'Quem usa este aparelho saiu do revezamento. Escolha outra pessoa em Ajustes e tente de novo.', 'perigo');
+    mostrarResultado(chave, 'Quem usa este aparelho saiu do revezamento. Escolha outra pessoa em Ajustes e tente de novo.', 'perigo');
     return;
   }
 
-  propondo = mes;
+  propondo = chave;
   const botaoDoPropor = document.getElementById(ID_DE_PROPOR);
   if (botaoDoPropor) {
     botaoDoPropor.disabled = true;
@@ -448,17 +455,17 @@ async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
   } catch (erro) {
     console.error(erro);
     propondo = null;
-    mostrarResultado(mes, FALHA_AO_GUARDAR, 'perigo');
+    mostrarResultado(chave, FALHA_AO_GUARDAR, 'perigo');
     devolverOPropor(rotulo);
     return;
   }
   propondo = null;
   if (motivo) {
-    mostrarResultado(mes, motivo, 'alerta');
+    mostrarResultado(chave, motivo, 'alerta');
     devolverOPropor(rotulo);
     return;
   }
-  rascunhos.delete(mes);
+  rascunhos.delete(chave);
   avisar(`Proposta de ${doMes} salva. Ela vale quando todos com dia no mês aceitarem.`);
   ctx.navegar(rotaDaProposta(mes));
   await fazerValerNoAparelho(ctx, mes);

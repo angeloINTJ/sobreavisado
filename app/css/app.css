@@ -610,6 +610,25 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 /* O embutido desligado recua: o selo diz o estado em palavra, e o título em tinta-2 o acompanha. */
 .linha-feriado[data-desligado] .item-titulo { color: var(--tinta-2); }
 
+/* ---------- múltiplas equipes ---------- */
+
+.topo-equipe {
+  max-width: 180px; min-height: 40px; padding: var(--espaco-2) var(--espaco-3);
+  border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
+  background: var(--superficie); color: var(--tinta);
+  font: 600 13px/16px var(--font-texto);
+}
+.agora-equipes { display: grid; gap: var(--espaco-4); }
+.agora-equipe-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.agora-equipe-nome { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; }
+.agora-nome-equipe { font: 600 24px/30px var(--font-display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.equipe-linha {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4);
+}
+.equipe-linha + .equipe-linha { border-top: 1px solid var(--linha); }
+.equipe-info { display: grid; gap: var(--espaco-1); min-width: 0; }
+
 /* ---------- toque e movimento ---------- */
 
 @media (pointer: coarse) {

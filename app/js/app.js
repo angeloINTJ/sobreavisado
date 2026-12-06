@@ -25,7 +25,7 @@
 import { ArmazemIndexedDB } from './dados/armazem.js';
 import { API_DO_GITHUB } from './dados/github.js';
 import { lerConvite } from './dominio/convite.js';
-import { Estado } from './estado.js';
+import { Equipes } from './equipes.js';
 import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
@@ -162,10 +162,10 @@ function devolverFoco({ id, rotulo, texto, tag }) {
 
 async function iniciar() {
   iniciarTema();
-  let estado;
+  let equipes;
   try {
-    estado = new Estado({ armazem: await ArmazemIndexedDB.abrir(), api: raizDaApi() });
-    await estado.carregar();
+    equipes = new Equipes({ armazem: await ArmazemIndexedDB.abrir(), api: raizDaApi() });
+    await equipes.carregar();
   } catch (erro) {
     console.error(erro);
     preencher(raizDoApp, h('p', { class: 'falha' },
@@ -183,7 +183,8 @@ async function iniciar() {
   let mudouDuranteFormulario = false;
 
   const ctx = {
-    estado,
+    equipes,
+    get estado() { return equipes.estado; },
     agora: new Date(),
     conviteRecebido: null,
     troca: null,
@@ -226,6 +227,11 @@ async function iniciar() {
       mudouDuranteFormulario = false;
     }
 
+    if (segmentos[0] === 'pedido' && segmentos.length === 2 && !Object.hasOwn(equipes.estado.documento.pedidos, segmentos[1])) {
+      const outra = equipes.encontrarPorPedido(segmentos[1]);
+      if (outra) equipes.selecionar(outra).catch(() => {});
+    }
+
     const tela = rota
       ? rota.tela(ctx, ...rota.parametros)
       : { titulo: 'Página não encontrada', conteudo: [h('p', { class: 'corpo-texto' }, 'Esta página não existe no app. '), h('a', { href: '#/' }, 'Voltar para Agora')] };
@@ -235,12 +241,19 @@ async function iniciar() {
     const mesmaRota = chaveDaRota === rotaDesenhada;
     const rolagem = mesmaRota ? window.scrollY : 0;
     const foco = mesmaRota ? marcaDoFoco() : null;
+    const seletorDeEquipe = equipes.todas.length > 1 && h('select', {
+      class: 'topo-equipe',
+      'aria-label': 'Equipe',
+      onchange: (evento) => { equipes.selecionar(evento.target.value); },
+    }, equipes.todas.map(({ id, nome }) => h('option', { value: id, selected: id === equipes.ativa.id }, nome)));
+
     preencher(raizDoApp, h('div', { class: 'casca casca-com-nav' },
       h('header', { class: 'topo' }, h('div', { class: 'topo-moldura' },
         h('a', { class: 'marca', href: '#/' }, 'Sobreavisado'),
-        estado.ligada && h('button', {
+        seletorDeEquipe,
+        equipes.algumaLigada && h('button', {
           class: 'botao-icone', type: 'button', 'aria-label': 'Sincronizar agora', title: 'Sincronizar agora',
-          onclick: () => estado.sincronizarAgora(),
+          onclick: () => equipes.sincronizarTodas(),
         }, icone('sincronizar')),
       )),
       navegacao(segmentos),
@@ -258,8 +271,18 @@ async function iniciar() {
     }
   }
 
-  estado.addEventListener('mudou', ({ detail: motivo }) => {
+  equipes.addEventListener('mudou', ({ detail: { equipeId, motivo } }) => {
     if (motivo === 'sincronizando') return;
+    if (motivo === 'equipe') {
+      ctx.troca = null;
+      mudouDuranteFormulario = false;
+      if (!document.querySelector('dialog[open]')) desenhar();
+      return;
+    }
+    if (equipeId !== equipes.ativa.id) {
+      if (segmentosDaRota().length === 0 && !document.querySelector('dialog[open]')) desenhar();
+      return;
+    }
     if (telaAtual?.formulario && ['recebido', 'sincronizado', 'erro'].includes(motivo)) {
       if (motivo === 'recebido' && !mudouDuranteFormulario) {
         mudouDuranteFormulario = true;
@@ -287,15 +310,15 @@ async function iniciar() {
 
   // Sincronia: agora, ao voltar para a frente, quando a rede volta, e de tempos em tempos.
   let ultimaVolta = Date.now();
-  if (estado.ligada) estado.sincronizarAgora();
+  if (equipes.algumaLigada) equipes.sincronizarTodas();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
-    if (Date.now() - ultimaVolta > VOLTA_MINIMA) estado.sincronizarAgora();
+    if (Date.now() - ultimaVolta > VOLTA_MINIMA) equipes.sincronizarTodas();
     ultimaVolta = Date.now();
     if (!telaAtual?.formulario && !document.querySelector('dialog[open]')) desenhar();
   });
-  window.addEventListener('online', () => estado.sincronizarAgora());
-  setInterval(() => { if (!document.hidden) estado.sincronizarAgora(); }, INTERVALO_DE_SINCRONIA);
+  window.addEventListener('online', () => equipes.sincronizarTodas());
+  setInterval(() => { if (!document.hidden) equipes.sincronizarTodas(); }, INTERVALO_DE_SINCRONIA);
 
   // O relógio: a tela Agora e o mês andam sozinhos (o "até", a passagem, o dia de hoje).
   setInterval(() => {

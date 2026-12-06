@@ -3069,11 +3069,14 @@ async function principal() {
       await escolherNoConstrutor(c, deC, dia, null);
       assert.deepEqual(await fixosDoCalendario(c), [dia]);
 
-      // C entra na escala de A e B pelo convite: a cópia dele é trocada pela de lá, e Dora não está nela.
+      // C entra na escala de A e B pelo convite: no aparelho multi-equipe ela entra como nova equipe ativa, e a de Dora fica preservada.
       await c.goto(linkDoConvite(await lerDoArmazem(a, 'conexao')));
       await c.getByRole('button', { name: 'Entrar na escala' }).click();
-      await c.locator('.agora-nome').waitFor();
-      const documento = await lerDoArmazem(c, 'documento');
+      await c.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      const equipesC = await lerDoArmazem(c, 'equipes');
+      assert.equal(equipesC.lista.length, 2, 'C agora tem duas equipes');
+      const ativaC = equipesC.lista.find((item) => item.id === equipesC.ativa);
+      const documento = await lerDoArmazem(c, `${ativaC.prefixo}documento`);
       assert.equal(idDe(documento, 'Dora Melo'), undefined, 'a escala de lá não tem Dora');
       await c.goto(`${base}#/montar/${mesC}`);
       await c.getByLabel('Quem usa este aparelho').selectOption({ label: 'Ana Lima' });
@@ -3083,13 +3086,88 @@ async function principal() {
         'o rascunho começa de novo, com as pessoas da escala de lá');
     });
 
+    await passo('múltiplas equipes (Eletrônica e Predial): tela inicial mostra quem está de sobreaviso nas duas, cada uma com sua planilha e arquivo no GitHub', async () => {
+      const { mesA } = proposta;
+      // Aparelho A: renomeia a equipe atual para Eletrônica e cria a Predial.
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('button', { name: 'Renomear' }).first().click();
+      await a.getByLabel('Nome da equipe').fill('Eletrônica');
+      await a.getByRole('button', { name: 'Salvar nome' }).click();
+      await a.getByText('Equipe renomeada para Eletrônica.').waitFor();
+
+      await a.getByRole('button', { name: 'Nova equipe' }).click();
+      await a.getByLabel('Nome da equipe').fill('Predial');
+      await a.getByRole('button', { name: 'Criar equipe' }).click();
+      await a.getByText('Equipe Predial criada. Cadastre as pessoas ou ligue ao GitHub.').waitFor();
+
+      // Cadastra Diego e Eva na Predial (planilha separada da Eletrônica).
+      await a.goto(`${base}#/pessoas/nova`);
+      await a.getByLabel('Nome').fill('Diego Alves');
+      await a.getByLabel('WhatsApp').fill('11999990011');
+      await a.getByRole('button', { name: 'Salvar' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pessoas' }).waitFor();
+
+      await a.goto(`${base}#/pessoas/nova`);
+      await a.getByLabel('Nome').fill('Eva Costa');
+      await a.getByLabel('WhatsApp').fill('11999990012');
+      await a.getByRole('button', { name: 'Salvar' }).click();
+      await a.getByRole('heading', { level: 1, name: 'Pessoas' }).waitFor();
+      assert.equal(await a.getByText('Ana Lima').count(), 0, 'pessoas da Eletrônica não aparecem na Predial');
+
+      // Liga a Predial ao GitHub falso: dono, repo e token vêm da Eletrônica, e o arquivo sugerido é predial.json.
+      await a.goto(`${base}#/conectar`);
+      assert.equal(await a.getByLabel('Dono do repositório').inputValue(), github.dados.dono);
+      assert.equal(await a.getByLabel('Repositório', { exact: true }).inputValue(), github.dados.repo);
+      assert.equal(await a.getByLabel('Arquivo da escala').inputValue(), 'predial.json');
+      await a.getByRole('button', { name: 'Ligar ao GitHub' }).click();
+      await a.getByRole('heading', { level: 1, name: /Convidar colegas/ }).waitFor();
+      const linkPredial = linkDoConvite(await (async () => {
+        const eq = await lerDoArmazem(a, 'equipes');
+        const pred = eq.lista.find((item) => item.nome === 'Predial');
+        return lerDoArmazem(a, `${pred.prefixo}conexao`);
+      })());
+
+      // Monta e aprova a escala de mesA na Predial (Diego propõe, Eva aceita).
+      await a.goto(`${base}#/montar/${mesA}`);
+      await a.getByLabel('Quem usa este aparelho').selectOption({ label: 'Diego Alves' });
+      await esperarOMes(a, mesA);
+      await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${nomeDoMes(mesA)}` }).waitFor();
+
+      await a.goto(`${base}#/ajustes`);
+      await a.getByLabel(/Quem usa este aparelho/).selectOption({ label: 'Eva Costa' });
+      await a.goto(`${base}#/proposta/${mesA}`);
+      await a.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesA)}` }).click();
+      await a.getByText(`A escala de ${nomeDoMes(mesA)} já vale`).waitFor();
+
+      // Tela inicial Agora mostra Eletrônica e Predial juntas.
+      await a.goto(`${base}#/`);
+      await a.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      await a.getByRole('heading', { level: 2, name: 'Eletrônica', exact: true }).waitFor();
+      await a.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
+      await capturar(a, '18-equipes');
+
+      // Aparelho B (já na Eletrônica) entra na Predial pelo convite sem perder a Eletrônica.
+      await b.goto(linkPredial);
+      await b.getByText('Este convite adiciona uma nova equipe neste aparelho, mantendo as outras.').waitFor();
+      await b.getByRole('button', { name: 'Entrar na escala' }).click();
+      await b.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      await b.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
+      assert.equal(await b.locator('.agora-equipe-nome').count(), 2, 'B vê os cartões das duas equipes');
+      // Alterna para a primeira equipe e confere que a planilha de Pessoas voltou para Ana/Bruno.
+      await b.getByLabel('Equipe', { exact: true }).selectOption({ index: 0 });
+      await b.goto(`${base}#/pessoas`);
+      await b.getByText('Ana Lima').waitFor();
+      assert.equal(await b.getByText('Diego Alves').count(), 0);
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não
       // existe quando se liga ao GitHub (o app trata como "escala nova"), e o 401 do token
       // errado. O resto é defeito.
       const esperado = (texto) => /ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(texto)
-        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/escala\.json\)$/.test(texto)
+        || /status of 404 .*\/api-falsa\/repos\/[^/]+\/[^/]+\/contents\/(?:escala|predial)\.json\)$/.test(texto)
         || /status of 401 .*\/api-falsa\/repos\/[^/]+\/[^/]+\)$/.test(texto)
         || /e2e: sem espaço no armazém/.test(texto);
       // O 409 é o compare-and-swap: duas rodadas gravam o arquivo ao mesmo tempo, e a que o leva lê de novo e

@@ -1,0 +1,167 @@
+/**
+ * equipes.test.mjs — o gerenciador de múltiplas equipes (Eletrônica e Predial),
+ * a migração da 0.3.0 e o isolamento entre as planilhas no mesmo aparelho.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
+import { ficarComDia, salvarPessoa } from '../app/js/dominio/edicao.js';
+import { documentoVazio } from '../app/js/dominio/escala.js';
+import { criarPedido } from '../app/js/dominio/pedidos.js';
+import { Equipes, arquivoSugerido, nomeSugeridoDoCaminho } from '../app/js/equipes.js';
+import { Estado } from '../app/js/estado.js';
+import { criarGitHubFalso } from './apoio/github_falso.mjs';
+
+test('arquivoSugerido e nomeSugeridoDoCaminho geram nomes limpos', () => {
+  assert.equal(arquivoSugerido('Eletrônica'), 'eletronica.json');
+  assert.equal(arquivoSugerido('Predial'), 'predial.json');
+  assert.equal(arquivoSugerido('Principal'), 'escala.json');
+  assert.equal(arquivoSugerido('   '), 'escala.json');
+
+  assert.equal(nomeSugeridoDoCaminho('eletronica.json'), 'Eletronica');
+  assert.equal(nomeSugeridoDoCaminho('equipes/predial-sul.json'), 'Predial sul');
+  assert.equal(nomeSugeridoDoCaminho('escala.json'), 'Principal');
+  assert.equal(nomeSugeridoDoCaminho(''), 'Principal');
+});
+
+test('migração transparente da 0.3.0 preserva documento, conexão e eu', async () => {
+  const armazem = new ArmazemNaMemoria();
+  const antigo = new Estado({ armazem, relogio: () => new Date(1000) });
+  await antigo.carregar();
+  await antigo.editar((doc, carimbo) => salvarPessoa(doc, 'p1', { nome: 'Ana Lima', telefone: '5511999990001' }, carimbo));
+  await antigo.definirEu('p1');
+  const idAntigo = antigo.aparelho.id;
+
+  const equipes = new Equipes({ armazem, relogio: () => new Date(2000) });
+  await equipes.carregar();
+
+  assert.equal(equipes.todas.length, 1);
+  assert.equal(equipes.ativa.id, 'principal');
+  assert.equal(equipes.ativa.nome, 'Principal');
+  assert.equal(equipes.estado.aparelho.id, idAntigo);
+  assert.equal(equipes.estado.aparelho.eu, 'p1');
+  assert.equal(equipes.estado.documento.pessoas.p1.nome, 'Ana Lima');
+});
+
+test('criar Eletrônica e Predial isola planilhas, pessoas, eu e arquivos no GitHub', async () => {
+  const armazem = new ArmazemNaMemoria();
+  const github = criarGitHubFalso();
+  const agora = new Date('2026-12-03T12:00:00');
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => agora });
+  await equipes.carregar();
+
+  await equipes.renomear('principal', 'Eletrônica');
+  await equipes.estado.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await equipes.estado.definirEu('e1');
+  await equipes.estado.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const predial = await equipes.criar('Predial');
+  assert.equal(equipes.ativa.id, predial.id);
+  assert.equal(equipes.todas.length, 2);
+  assert.equal(equipes.estado.aparelho.eu, null);
+  assert.deepEqual(Object.keys(equipes.estado.documento.pessoas), []);
+
+  await equipes.estado.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await equipes.estado.definirEu('p1');
+
+  const ref = equipes.conexaoDeReferencia();
+  assert.equal(ref.dono, github.dados.dono);
+  assert.equal(ref.repo, github.dados.repo);
+  assert.equal(ref.token, github.dados.token);
+  await equipes.estado.conectar({ dono: ref.dono, repo: ref.repo, token: ref.token, caminho: arquivoSugerido('Predial') }, 'https://ex.test/app/');
+
+  assert.equal(equipes.porId('principal').estado.documento.pessoas.p1, undefined);
+  assert.equal(equipes.porId(predial.id).estado.documento.pessoas.e1, undefined);
+  assert.equal(equipes.porId('principal').estado.aparelho.eu, 'e1');
+  assert.equal(equipes.porId(predial.id).estado.aparelho.eu, 'p1');
+  assert.equal(equipes.porId('principal').estado.conexao.caminho, 'eletronica.json');
+  assert.equal(equipes.porId(predial.id).estado.conexao.caminho, 'predial.json');
+});
+
+test('entrarComConvite adota na única vazia, adiciona segunda equipe sem apagar a primeira e evita duplicata', async () => {
+  const github = criarGitHubFalso();
+
+  // Outro aparelho prepara Eletrônica e Predial no GitHub falso.
+  const origemEletronica = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemEletronica.carregar();
+  await origemEletronica.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemEletronica.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const origemPredial = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemPredial.carregar();
+  await origemPredial.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await origemPredial.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  // Aparelho novo entra primeiro na Eletrônica: adota na equipe única vazia.
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+
+  const primeira = await equipes.entrarComConvite(origemEletronica.conexao);
+  assert.equal(primeira.nova, false);
+  assert.equal(equipes.todas.length, 1);
+  assert.equal(equipes.ativa.nome, 'Eletronica');
+  assert.equal(equipes.estado.documento.pessoas.e1.nome, 'Ana Lima');
+
+  // Depois entra na Predial: adiciona segunda equipe sem apagar a primeira.
+  const segunda = await equipes.entrarComConvite(origemPredial.conexao, { nome: 'Predial' });
+  assert.equal(segunda.nova, true);
+  assert.equal(equipes.todas.length, 2);
+  assert.equal(equipes.ativa.nome, 'Predial');
+  assert.equal(equipes.estado.documento.pessoas.p1.nome, 'Diego Alves');
+  assert.equal(equipes.porId(primeira.id).estado.documento.pessoas.e1.nome, 'Ana Lima');
+
+  // Entrar com o mesmo convite da Eletrônica reutiliza a equipe existente e a seleciona.
+  const repetida = await equipes.entrarComConvite(origemEletronica.conexao, { nome: 'Eletrônica' });
+  assert.equal(repetida.nova, false);
+  assert.equal(repetida.id, primeira.id);
+  assert.equal(equipes.todas.length, 2);
+  assert.equal(equipes.ativa.nome, 'Eletrônica');
+
+  // Convite inválido (token errado) não suja a lista.
+  await assert.rejects(() => equipes.entrarComConvite({ ...origemPredial.conexao, caminho: 'outra.json', token: 'github_pat_errado_00000000000000000000000' }));
+  assert.equal(equipes.todas.length, 2);
+});
+
+test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isolamento', async () => {
+  const github = criarGitHubFalso();
+  const armazem = new ArmazemNaMemoria();
+  const agora = new Date('2026-12-03T12:00:00');
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => agora });
+  await equipes.carregar();
+
+  await equipes.renomear('principal', 'Eletrônica');
+  await equipes.estado.editar((doc, c) => {
+    let d = salvarPessoa(doc, 'e1', { nome: 'Ana', telefone: '5511999990001' }, c);
+    d = salvarPessoa(d, 'e2', { nome: 'Bruno', telefone: '5511999990002' }, c);
+    return d;
+  });
+  await equipes.estado.decidir((doc, c, agora) => ficarComDia(doc, 'e1', '2026-12-20', agora, c));
+  await equipes.estado.decidir((doc, c, agora) => ficarComDia(doc, 'e2', '2026-12-21', agora, c));
+  await equipes.estado.editar((doc, c) => {
+    const res = criarPedido(doc, 'ped-ele', { de: 'e1', para: 'e2', entrega: ['2026-12-20'], recebe: ['2026-12-21'] }, agora, c);
+    assert.equal(res.motivo, null);
+    return res.documento;
+  });
+  await equipes.estado.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const predial = await equipes.criar('Predial');
+  await equipes.estado.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  assert.equal(equipes.encontrarPorPedido('ped-ele'), 'principal');
+  assert.equal(equipes.encontrarPorPedido('inexistente'), null);
+
+  await equipes.sincronizarTodas();
+  assert.ok(equipes.porId('principal').estado.sincronia.ultimaEm);
+  assert.ok(equipes.porId(predial.id).estado.sincronia.ultimaEm);
+
+  await equipes.remover(predial.id);
+  assert.equal(equipes.todas.length, 1);
+  assert.equal(equipes.ativa.id, 'principal');
+
+  await assert.rejects(() => equipes.remover('principal'), /pelo menos uma equipe/);
+
+  // Garante que documentoVazio continua sendo a base sem erro.
+  assert.equal(documentoVazio().formato, 3);
+});
