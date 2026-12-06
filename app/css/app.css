@@ -516,6 +516,7 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
   border: 1px solid var(--linha); border-radius: var(--raio-controle);
 }
 .semana-dia:hover { border-color: var(--linha-forte); }
+.semana-dia:focus-visible { outline-offset: -2px; }
 .semana-dia[aria-current="date"] { border-color: var(--acento); }
 .semana-dia[aria-current="date"] .semana-dia-nome { color: var(--acento); }
 .semana-dia-nome { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
@@ -836,13 +837,23 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 /* ---------- toque e movimento ---------- */
 
 .deslizavel { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-.semana-apoio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
-.link-acao {
-  display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; cursor: pointer;
-  font: 400 13px/18px var(--font-texto); color: var(--acento);
-  text-decoration: underline; text-underline-offset: var(--espaco-1);
+.carrossel { overflow: hidden; }
+.carrossel-trilho { display: flex; align-items: flex-start; will-change: transform; }
+.carrossel-painel { flex: 0 0 100%; width: 100%; min-width: 0; }
+.secao-cabeca-semana { flex-wrap: nowrap; }
+.secao-cabeca-semana .secao-titulo,
+.cabeca-mes .cabeca-titulo h1 {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.link-acao:hover { color: var(--acento-forte); }
+.semana-intervalo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-acao {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 0 var(--espaco-2); border: 0; border-radius: var(--raio-controle);
+  background: transparent; cursor: pointer; text-decoration: none;
+  font: 600 13px/16px var(--font-texto); color: var(--acento);
+}
+.link-acao:hover { background: var(--superficie-2); color: var(--acento-forte); }
+.link-acao[data-inativo] { visibility: hidden; pointer-events: none; }
 
 @media (pointer: coarse) {
   .botao, .chip, .voltar, .marca, .linha-pessoa-dados, .gaveta-link, .link-acao { min-height: var(--alvo-toque); }

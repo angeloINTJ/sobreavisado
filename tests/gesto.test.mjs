@@ -17,6 +17,14 @@ test('gesto: flick rápido aceita distância menor a partir de 32 px', () => {
   assert.equal(decidirDeslize({ dx: -36, dy: 2, dt: 320 }), null, 'lento abaixo de 48 px não dispara');
 });
 
+test('gesto: largura ajusta o limiar do arraste lento entre 48 e 84 px', () => {
+  // Em um container de 360 px, 22% é 79 px: 60 px lento não passa, 80 px passa.
+  assert.equal(decidirDeslize({ dx: -60, dy: 0, dt: 400, largura: 360 }), null);
+  assert.equal(decidirDeslize({ dx: -80, dy: 0, dt: 400, largura: 360 }), 'proximo');
+  // Flick rápido continua aceitando a partir de 32 px mesmo com largura grande.
+  assert.equal(decidirDeslize({ dx: 36, dy: 0, dt: 180, largura: 600 }), 'anterior');
+});
+
 test('gesto: movimento vertical, diagonal ambígua ou toque parado não dispara', () => {
   assert.equal(decidirDeslize({ dx: 0, dy: 0, dt: 100 }), null);
   assert.equal(decidirDeslize({ dx: 12, dy: -90, dt: 200 }), null);

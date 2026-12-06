@@ -1,5 +1,26 @@
 # Mudanças
 
+## 0.4.3 — 2026-12-06
+
+Torna a troca de semana (`#/`) e de mês (`#/mes`) um carrossel horizontal fluido (1:1 com o dedo) e sem fim, eliminando qualquer salto vertical ao navegar para fora do dia ou do mês atual.
+
+O que muda:
+
+- **Carrossel horizontal fluido e sem fim (`app/js/ui/gesto.js`).** Em repouso mantém apenas um painel no DOM; ao arrastar horizontalmente, monta os painéis vizinhos sob demanda, acompanha o ponteiro em `1:1` (`translate3d`), recicla sem fim quando o gesto ultrapassa uma largura e anima suavemente ao soltar (`240 ms`). Botões de seta e **Hoje** usam a mesma animação deslizante, e múltiplas equipes na tela inicial deslizam sincronizadas.
+- **Zero salto vertical na tela inicial (`#/`).** O cabeçalho da semana mantém título em 1 linha, botão **Hoje** sempre reservado ao lado das setas (`data-inativo` na semana atual) e linha fixa com o intervalo da semana (`semana-intervalo`) em todas as semanas.
+- **Zero salto vertical na tela de mês (`#/mes`).** Removida a linha condicional de apoio do cabeçalho; **Hoje** fica ao lado das setas com `[data-inativo]` no mês atual, `faixaDoMes` desce para baixo do calendário e a rolagem é preservada ao trocar de mês.
+
+O que foi medido em 2026-12-06 na versão 0.4.3 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 621 testes em 26 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 63 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.3` (`versionCode 89`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.2 — 2026-12-06
 
 Centraliza o dia atual na faixa da semana da tela inicial e adiciona navegação por deslize horizontal para trocar de semana (`#/`) e de mês (`#/mes`).

@@ -42,7 +42,7 @@ import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo }
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
-import { aoDeslizarHorizontal } from '../gesto.js';
+import { criarCarrosselHorizontal } from '../gesto.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
@@ -250,16 +250,55 @@ export function telaMes(ctx, parametro) {
   const { ano, mes } = mesPedido(parametro, agora);
   const titulo = tituloDoMes(ano, mes);
   const [antes, depois] = [vizinho(ano, mes, -1), vizinho(ano, mes, 1)];
-  const ehEsteMes = ano === agora.getFullYear() && mes === agora.getMonth() + 1;
+  const anoHoje = agora.getFullYear();
+  const mesHoje = agora.getMonth() + 1;
+  const ehEsteMes = ano === anoHoje && mes === mesHoje;
+
+  let carrossel = null;
+  const cliqueSimples = (evento) => evento.button === 0 && !evento.metaKey && !evento.ctrlKey && !evento.shiftKey && !evento.altKey;
+
+  const linkHoje = h('a', {
+    class: 'link-acao',
+    href: '#/mes',
+    'aria-label': 'Voltar para o mês de hoje',
+    title: 'Voltar para o mês de hoje',
+    dataset: { inativo: ehEsteMes ? '' : undefined },
+    'aria-hidden': ehEsteMes ? 'true' : null,
+    tabindex: ehEsteMes ? '-1' : null,
+    onclick: (evento) => {
+      if (!carrossel || !cliqueSimples(evento) || ehEsteMes) return;
+      evento.preventDefault();
+      const diff = (anoHoje - ano) * 12 + (mesHoje - mes);
+      if (diff === 0) return;
+      const passo = diff > 0 ? 1 : -1;
+      const painelAlvo = Math.abs(diff) > 1 ? calendario(ctx, anoHoje, mesHoje, false) : null;
+      carrossel.irPara(diff, painelAlvo);
+    },
+  }, 'Hoje');
 
   const cabeca = cabecalho({
     titulo,
     acoes: [
-      botaoIcone({ icone: 'anterior', rotulo: `Ir para ${tituloDoMes(antes.ano, antes.mes)}`, href: rotaDoMes(antes.ano, antes.mes) }),
-      botaoIcone({ icone: 'proximo', rotulo: `Ir para ${tituloDoMes(depois.ano, depois.mes)}`, href: rotaDoMes(depois.ano, depois.mes) }),
+      linkHoje,
+      botaoIcone({
+        icone: 'anterior', rotulo: `Ir para ${tituloDoMes(antes.ano, antes.mes)}`, href: rotaDoMes(antes.ano, antes.mes),
+        aoClicar: (evento) => {
+          if (!carrossel || !cliqueSimples(evento)) return;
+          evento.preventDefault();
+          carrossel.irPara(-1);
+        },
+      }),
+      botaoIcone({
+        icone: 'proximo', rotulo: `Ir para ${tituloDoMes(depois.ano, depois.mes)}`, href: rotaDoMes(depois.ano, depois.mes),
+        aoClicar: (evento) => {
+          if (!carrossel || !cliqueSimples(evento)) return;
+          evento.preventDefault();
+          carrossel.irPara(1);
+        },
+      }),
     ],
-    apoio: !ehEsteMes && h('a', { href: '#/mes' }, 'Voltar para o mês de hoje'),
   });
+  cabeca.classList.add('cabeca-mes');
 
   if (pessoasAtivas(estado.documento).length === 0) {
     return {
@@ -276,11 +315,36 @@ export function telaMes(ctx, parametro) {
   if (!admin && edicaoAdmin) edicaoAdmin = null;
 
   const grade = calendario(ctx, ano, mes, emEdicaoAdmin);
+  let areaCalendario = grade;
   if (!emEdicaoAdmin) {
-    aoDeslizarHorizontal(grade, {
-      aoAnterior: () => ctx.navegar(rotaDoMes(antes.ano, antes.mes)),
-      aoProximo: () => ctx.navegar(rotaDoMes(depois.ano, depois.mes)),
+    const atualizarTituloAoVivo = (deslocCont) => {
+      const alvo = vizinho(ano, mes, deslocCont);
+      const h1 = cabeca.querySelector('h1');
+      if (h1) h1.textContent = tituloDoMes(alvo.ano, alvo.mes);
+      const naAtual = alvo.ano === anoHoje && alvo.mes === mesHoje;
+      if (naAtual) {
+        linkHoje.dataset.inativo = '';
+        linkHoje.setAttribute('aria-hidden', 'true');
+        linkHoje.tabIndex = -1;
+      } else {
+        delete linkHoje.dataset.inativo;
+        linkHoje.removeAttribute('aria-hidden');
+        linkHoje.removeAttribute('tabindex');
+      }
+    };
+    carrossel = criarCarrosselHorizontal({
+      painelAtual: grade,
+      criarVizinho: (relativo) => {
+        const alvo = vizinho(ano, mes, relativo);
+        return calendario(ctx, alvo.ano, alvo.mes, false);
+      },
+      aoPassoContinuo: atualizarTituloAoVivo,
+      aoConfirmar: (passoTotal) => {
+        const destino = vizinho(ano, mes, passoTotal);
+        ctx.navegar(rotaDoMes(destino.ano, destino.mes));
+      },
     });
+    areaCalendario = carrossel.elemento;
   }
   const ativas = pessoasAtivas(estado.documento);
   const totalAlteracoes = emEdicaoAdmin ? Object.keys(edicaoAdmin.mudancas).length : 0;
@@ -349,8 +413,6 @@ export function telaMes(ctx, parametro) {
     conteudo: [
       cabeca,
       faixaDaHora(ctx),
-      // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
-      faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
       // O motivo de um dia que não serve entra sob a instrução, no mesmo item da grade: vazio, não abre folga.
       ctx.troca && faixa(h('div', { class: 'pilha-curta' },
         h('div', {},
@@ -360,8 +422,10 @@ export function telaMes(ctx, parametro) {
       h('div', { class: 'grade-painel' },
         h('div', { class: 'painel-principal' },
           painelAdmin,
-          grade,
+          areaCalendario,
           legenda(grade),
+          // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
+          faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
           !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
             podeVer(ctx, 'montar') && botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
             botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),

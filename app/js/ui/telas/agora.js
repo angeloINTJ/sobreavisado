@@ -34,7 +34,7 @@ import { avisoDeConflito } from '../ausencia.js';
 import { abrirFolha, botao, botaoIcone, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
-import { aoDeslizarHorizontal } from '../gesto.js';
+import { criarCarrosselHorizontal } from '../gesto.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
@@ -177,18 +177,20 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** Muda a semana exibida na tela inicial e redesenha mantendo rolagem e foco. */
-function mudarSemana(ctx, novoDeslocamento) {
-  deslocamentoSemana = novoDeslocamento;
-  ctx.navegar(location.hash);
+/** Rótulo curto da semana, sempre em 1 linha. */
+function rotuloDaSemana(deslocamento) {
+  if (deslocamento === 0) return 'Esta semana';
+  if (deslocamento === 1) return 'Próxima semana';
+  if (deslocamento === -1) return 'Semana passada';
+  return deslocamento > 1 ? `Em ${deslocamento} semanas` : `Há ${-deslocamento} semanas`;
 }
 
-/** A faixa da semana: sete dias centrados em `centro`, com deslize horizontal. */
+/** A faixa da semana: sete dias centrados em `centro`. */
 export function faixaDaSemana(ctx, centro, equipeId = null) {
   const { estado, agora, equipes } = ctx;
   const documento = estado.documento;
   const hoje = chaveDe(agora);
-  const lista = h('ol', { class: 'semana' },
+  return h('ol', { class: 'semana' },
     semanaCentrada(documento, centro, hoje).map((dia) => {
       const pessoa = pessoaDe(documento, dia.pessoa);
       return h('li', {},
@@ -207,40 +209,91 @@ export function faixaDaSemana(ctx, centro, equipeId = null) {
       );
     }),
   );
-  return aoDeslizarHorizontal(lista, {
-    aoAnterior: () => mudarSemana(ctx, deslocamentoSemana - 1),
-    aoProximo: () => mudarSemana(ctx, deslocamentoSemana + 1),
-  });
 }
 
-/** A seção da semana com título, setas, apoio para voltar e faixa deslizável. */
-function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null }) {
+/** A seção da semana com título, intervalo fixo, setas e carrossel fluido. */
+function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null, grupo = [] }) {
   const hoje = chaveDe(ctx.agora);
-  const centro = somarDias(hoje, deslocamentoSemana * 7);
-  const dias = semanaCentrada(estado.documento, centro, hoje);
-  const intervalo = maiuscula(intervaloDeDias(dias[0].chave, dias[6].chave));
-  let base = intervalo;
-  if (deslocamentoSemana === 0) base = 'Esta semana';
-  else if (deslocamentoSemana === 1) base = 'Próxima semana';
-  else if (deslocamentoSemana === -1) base = 'Semana passada';
+  const criarFaixa = (desloc) => faixaDaSemana({ ...ctx, estado }, somarDias(hoje, desloc * 7), equipeId);
+  const intervaloDe = (desloc) => {
+    const dias = semanaCentrada(estado.documento, somarDias(hoje, desloc * 7), hoje);
+    return maiuscula(intervaloDeDias(dias[0].chave, dias[6].chave));
+  };
 
-  const titulo = nomeEquipe ? `${base} · ${nomeEquipe}` : base;
+  const tituloEl = h('h2', { class: 'secao-titulo' }, '');
+  const intervaloEl = h('p', { class: 'apoio-texto semana-intervalo' }, '');
+  const botaoHoje = h('button', {
+    type: 'button',
+    class: 'link-acao',
+    'aria-label': 'Voltar para esta semana',
+    title: 'Voltar para esta semana',
+    onclick: () => navegarGrupo(-deslocamentoSemana),
+  }, 'Hoje');
+
+  function atualizarCabeca(desloc) {
+    const base = rotuloDaSemana(desloc);
+    tituloEl.textContent = nomeEquipe ? `${base} · ${nomeEquipe}` : base;
+    intervaloEl.textContent = intervaloDe(desloc);
+    const naAtual = desloc === 0;
+    if (naAtual) {
+      botaoHoje.dataset.inativo = '';
+      botaoHoje.setAttribute('aria-hidden', 'true');
+      botaoHoje.tabIndex = -1;
+    } else {
+      delete botaoHoje.dataset.inativo;
+      botaoHoje.removeAttribute('aria-hidden');
+      botaoHoje.removeAttribute('tabindex');
+    }
+  }
+
+  atualizarCabeca(deslocamentoSemana);
+
+  const carrossel = criarCarrosselHorizontal({
+    painelAtual: criarFaixa(deslocamentoSemana),
+    criarVizinho: (relativo) => criarFaixa(deslocamentoSemana + relativo),
+    aoPassoContinuo: (deslocCont) => {
+      for (const item of grupo) item.atualizarCabeca(deslocamentoSemana + deslocCont);
+    },
+    aoConfirmar: (passoTotal) => {
+      deslocamentoSemana += passoTotal;
+      for (const item of grupo) item.atualizarCabeca(deslocamentoSemana);
+    },
+    aoEspelhar: (estadoEspelho) => {
+      for (const item of grupo) {
+        if (item !== registro) item.carrossel.espelhar(estadoEspelho);
+      }
+    },
+  });
+
+  const registro = { carrossel, atualizarCabeca, criarFaixa };
+  grupo.push(registro);
+
+  function navegarGrupo(passo) {
+    if (!passo) return;
+    const destino = deslocamentoSemana + passo;
+    for (const item of grupo) item.atualizarCabeca(destino);
+    grupo.forEach((item, indice) => {
+      const painelAlvo = Math.abs(passo) > 1 ? item.criarFaixa(destino) : null;
+      item.carrossel.irPara(passo, painelAlvo, {
+        notificar: indice === 0,
+      });
+    });
+  }
+
   const sufixo = nomeEquipe ? ` · ${nomeEquipe}` : '';
-  const cabeca = h('div', { class: 'secao-cabeca' },
-    h('h2', { class: 'secao-titulo' }, titulo),
+  const cabeca = h('div', { class: 'secao-cabeca secao-cabeca-semana' },
+    tituloEl,
     h('div', { class: 'cabeca-acoes' },
-      botaoIcone({ icone: 'anterior', rotulo: `Semana anterior${sufixo}`, aoClicar: () => mudarSemana(ctx, deslocamentoSemana - 1) }),
-      botaoIcone({ icone: 'proximo', rotulo: `Próxima semana${sufixo}`, aoClicar: () => mudarSemana(ctx, deslocamentoSemana + 1) }),
+      botaoHoje,
+      botaoIcone({ icone: 'anterior', rotulo: `Semana anterior${sufixo}`, aoClicar: () => navegarGrupo(-1) }),
+      botaoIcone({ icone: 'proximo', rotulo: `Próxima semana${sufixo}`, aoClicar: () => navegarGrupo(1) }),
     ),
   );
-  const apoio = deslocamentoSemana !== 0 && h('div', { class: 'semana-apoio' },
-    Math.abs(deslocamentoSemana) === 1 && h('span', { class: 'apoio-texto' }, intervalo),
-    h('button', { type: 'button', class: 'link-acao', onclick: () => mudarSemana(ctx, 0) }, 'Voltar para esta semana'),
-  );
+
   return h('section', { class: 'secao' },
     cabeca,
-    apoio,
-    faixaDaSemana({ ...ctx, estado }, centro, equipeId),
+    intervaloEl,
+    carrossel.elemento,
   );
 }
 
@@ -310,9 +363,10 @@ export function telaAgora(ctx) {
   if (equipes && equipes.todas.length > 1) {
     const ativa = equipes.ativa;
     const cartoes = equipes.todas.map((entrada) => cartaoDaEquipe(ctx, entrada));
+    const grupoSemanas = [];
     const semanas = equipes.todas
       .filter((entrada) => pessoasAtivas(entrada.estado.documento).length > 0)
-      .map((entrada) => secaoDaSemana(ctx, { estado: entrada.estado, equipeId: entrada.id, nomeEquipe: entrada.nome }));
+      .map((entrada) => secaoDaSemana(ctx, { estado: entrada.estado, equipeId: entrada.id, nomeEquipe: entrada.nome, grupo: grupoSemanas }));
     const conteudo = [
       h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'De sobreaviso agora')),
       h('div', { class: 'agora-equipes' }, cartoes),

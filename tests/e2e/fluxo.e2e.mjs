@@ -3720,6 +3720,7 @@ async function principal() {
 
     await passo('tela inicial centraliza o dia atual e deslize horizontal troca semana e mês sem abrir o dia', async () => {
       const deslizar = async (pagina, seletor, dx, dy = 0) => {
+        await pagina.waitForFunction(() => [...document.querySelectorAll('.carrossel')].every((c) => c.querySelectorAll('.carrossel-painel').length === 1));
         const alvo = pagina.locator(seletor).first();
         await alvo.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         const caixa = await alvo.boundingBox();
@@ -3752,22 +3753,55 @@ async function principal() {
         await a.clock.setFixedTime(AGORA);
       }
 
-      // 2) No AGORA (qui 3), deslizar na faixa da semana avança/volta 7 dias sem abrir folha do dia.
+      // 2) No AGORA (qui 3), deslizar na faixa da semana é fluido (1:1 com 3 painéis durante o arraste), sem fim e sem salto vertical.
+      await a.goto(`${base}#/mes`);
       await a.goto(`${base}#/`);
       await a.locator('.semana').first().waitFor();
-      await deslizar(a, '.semana', -140, 0);
+      const ySemana0 = await a.evaluate(() => {
+        const el = document.querySelector('.semana');
+        el?.scrollIntoView({ block: 'center', behavior: 'instant' });
+        return Math.round(el.getBoundingClientRect().y);
+      });
+
+      // Durante o arraste (antes de soltar), o carrossel monta 3 painéis e aplica translate3d ao vivo.
+      const caixaSem = await a.locator('.semana').first().boundingBox();
+      await a.mouse.move(caixaSem.x + caixaSem.width / 2, caixaSem.y + caixaSem.height / 2);
+      await a.mouse.down();
+      await a.mouse.move(caixaSem.x + caixaSem.width / 2 - 140, caixaSem.y + caixaSem.height / 2, { steps: 6 });
+      const duranteArraste = await a.evaluate(() => ({
+        paineis: document.querySelectorAll('.carrossel').item(0)?.querySelectorAll('.carrossel-painel').length ?? 0,
+        transform: document.querySelector('.carrossel-trilho')?.style.transform ?? '',
+      }));
+      assert.equal(duranteArraste.paineis, 3, 'durante o arraste, carrossel monta os 3 painéis');
+      assert.ok(duranteArraste.transform.includes('translate3d('), 'trilho acompanha o ponteiro 1:1');
+      await a.mouse.up();
+
       await a.getByRole('heading', { level: 2, name: /^Próxima semana/ }).first().waitFor();
+      await a.waitForFunction(() => document.querySelector('.carrossel')?.querySelectorAll('.carrossel-painel').length === 1);
       assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar semana não abre folha do dia');
+      const ySemana1 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
+      assert.ok(Math.abs(ySemana1 - ySemana0) <= 1, `semana +1 sem salto vertical (${ySemana0} -> ${ySemana1})`);
+
       const diasProxima = await a.locator('.semana').first().locator('.semana-dia-numero').allInnerTexts();
       assert.deepEqual(diasProxima, ['7', '8', '9', '10', '11', '12', '13']);
 
-      await deslizar(a, '.semana', 140, 0);
+      // Continua sem fim para +2 semanas.
+      await deslizar(a, '.semana', -140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Em 2 semanas/ }).first().waitFor();
+      const ySemana2 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
+      assert.ok(Math.abs(ySemana2 - ySemana0) <= 1, `semana +2 sem salto vertical (${ySemana0} -> ${ySemana2})`);
+
+      // Volta direto para esta semana pelo botão Hoje.
+      await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
       const diasAtuais = await a.locator('.semana').first().locator('.semana-dia').evaluateAll((els) => els.map((el) => el.getAttribute('aria-current')));
       assert.equal(diasAtuais[3], 'date', 'ao voltar para esta semana, hoje segue no índice 3');
 
       await deslizar(a, '.semana', 140, 0);
       await a.getByRole('heading', { level: 2, name: /^Semana passada/ }).first().waitFor();
+      const ySemanaMenos1 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
+      assert.ok(Math.abs(ySemanaMenos1 - ySemana0) <= 1, `semana -1 sem salto vertical (${ySemana0} -> ${ySemanaMenos1})`);
+
       await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
 
@@ -3775,15 +3809,27 @@ async function principal() {
       await deslizar(a, '.semana', 0, -100);
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
 
-      // 3) Em Mês, deslizar no calendário troca de mês sem abrir folha do dia; clique normal abre.
+      // 3) Em Mês, deslizar no calendário é fluido, sem fim e sem salto vertical (inclusive ao entrar em mês sem escala aceita); clique normal abre.
       await a.goto(`${base}#/mes/2026-12`);
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
+      const yMes0 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
+
       await deslizar(a, '.calendario', -160, 0);
       await a.getByRole('heading', { level: 1, name: 'Janeiro de 2027' }).waitFor();
       assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar para próximo mês não abre folha do dia');
+      const yMes1 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
+      assert.ok(Math.abs(yMes1 - yMes0) <= 1, `mês +1 sem salto vertical (${yMes0} -> ${yMes1})`);
 
-      await deslizar(a, '.calendario', 160, 0);
+      // Fevereiro de 2027 não tem escala aceita: a faixa fica abaixo do calendário e não desloca a grade.
+      await deslizar(a, '.calendario', -160, 0);
+      await a.getByRole('heading', { level: 1, name: 'Fevereiro de 2027' }).waitFor();
+      const yMes2 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
+      assert.ok(Math.abs(yMes2 - yMes0) <= 1, `mês +2 (sem escala) sem salto vertical (${yMes0} -> ${yMes2})`);
+
+      await a.getByRole('link', { name: 'Voltar para o mês de hoje' }).click();
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
+      const yMesVolta = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
+      assert.ok(Math.abs(yMesVolta - yMes0) <= 1, `volta para mês atual sem salto vertical (${yMes0} -> ${yMesVolta})`);
 
       await deslizar(a, '.calendario', 0, -120);
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();

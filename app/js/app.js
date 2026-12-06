@@ -300,7 +300,8 @@ async function iniciar() {
     document.title = tela.titulo === 'Sobreavisado' ? 'Sobreavisado' : `${tela.titulo} · Sobreavisado`;
 
     const mesmaRota = chaveDaRota === rotaDesenhada;
-    const rolagem = mesmaRota ? window.scrollY : 0;
+    const mesmoMes = segmentos[0] === 'mes' && (rotaDesenhada === '#/mes' || rotaDesenhada?.startsWith('#/mes/'));
+    const rolagem = (mesmaRota || mesmoMes) ? window.scrollY : 0;
     const foco = mesmaRota ? marcaDoFoco() : null;
     const seletorDeEquipe = equipes.todas.length > 1 && h('select', {
       class: 'topo-equipe',
