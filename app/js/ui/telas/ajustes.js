@@ -36,6 +36,7 @@ import { quandoSincronizou } from '../../dominio/textos.js';
 import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } from '../atualizacao.js';
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
+import { grupoDeExportar } from '../exportar.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { RESUMO_LICENCA, TEXTO_LICENCA_MIT, textoAvisosDeTerceiros } from '../licenca.js';
@@ -574,6 +575,7 @@ export function telaAjustes(ctx, categoria = 'aparelho') {
     equipes: () => [cartaoSecao(grupoDasEquipes(ctx))],
     escala: () => [cartaoSecao(grupoDaEscala(ctx))],
     feriados: () => [cartaoSecao(grupoDosFeriados(ctx))],
+    exportar: () => [cartaoSecao(grupoDeExportar(ctx))],
     sincronia: () => [cartaoSecao(grupoDaSincronia(ctx))],
     aparelho: () => [cartaoSecao(grupoDoAparelho(ctx))],
     permissoes: () => [cartaoSecao(grupoDasPermissoes(ctx))],

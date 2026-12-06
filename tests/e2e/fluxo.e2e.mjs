@@ -173,7 +173,7 @@
  *   E2E_AGORA=2027-01-01T05:00 NODE_PATH=<...> npm run e2e
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3520,7 +3520,7 @@ async function principal() {
       await botaoMenu.click();
       const gaveta = a.locator('#gaveta-ajustes');
       await gaveta.locator('a', { hasText: 'Escala' }).waitFor();
-      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Permissões', 'Widget e versão', 'Licença']) {
+      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Exportar', 'Sincronia e GitHub', 'Este aparelho', 'Permissões', 'Widget e versão', 'Licença']) {
         await gaveta.getByRole('link', { name: titulo, exact: true }).waitFor();
       }
       assert.equal(await gaveta.getByRole('link', { name: 'Todos os ajustes', exact: true }).count(), 0, 'menu não tem mais Todos os ajustes');
@@ -3632,7 +3632,7 @@ async function principal() {
           await a.goto(`${base}${rotaSemSeletor}`);
           assert.equal(await a.locator('.topo-equipe').count(), 0, `${rotaSemSeletor} não exibe seletor de equipe`);
         }
-        for (const rotaComSeletor of ['#/mes', '#/pessoas', '#/ajustes/aparelho', '#/convite']) {
+        for (const rotaComSeletor of ['#/mes', '#/pessoas', '#/ajustes/aparelho', '#/ajustes/exportar', '#/convite']) {
           await a.goto(`${base}${rotaComSeletor}`);
           assert.equal(await a.locator('.topo-equipe').count(), 1, `${rotaComSeletor} exibe seletor de equipe`);
         }
@@ -3989,6 +3989,31 @@ async function principal() {
       } finally {
         await ctxRev.close();
       }
+    });
+
+    await passo('Ajustes Exportar gera planilha mensal em PDF A4 no modelo da empresa', async () => {
+      await a.goto(`${base}#/ajustes/exportar`);
+      await a.getByRole('heading', { level: 1, name: 'Exportar', exact: true }).waitFor();
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Exportar');
+
+      await a.getByLabel('Modelo da empresa').check();
+      await a.getByLabel('Título da planilha').fill('Escala Mensal de Sobreaviso');
+      await a.getByLabel('Código da Qualidade').fill('FOR-MAN-012');
+      await a.getByLabel('Revisão').fill('03');
+      await a.getByLabel('Telefone de sobreaviso').fill('(11) 99999-0000');
+
+      const [download] = await Promise.all([
+        a.waitForEvent('download'),
+        a.getByRole('button', { name: 'Exportar PDF', exact: true }).click(),
+      ]);
+      assert.match(download.suggestedFilename(), /\.pdf$/);
+      const caminhoPdf = await download.path();
+      assert.ok(caminhoPdf, 'arquivo PDF baixado');
+      const conteudoPdf = readFileSync(caminhoPdf, 'latin1');
+      assert.equal(conteudoPdf.startsWith('%PDF-1.4\n'), true, 'começa com cabeçalho PDF 1.4');
+      assert.equal(conteudoPdf.endsWith('%%EOF\n'), true, 'termina com %%EOF');
+      assert.equal(conteudoPdf.includes('FOR-MAN-012'), true, 'inclui código da Qualidade');
+      assert.equal(conteudoPdf.includes('\\(11\\) 99999-0000'), true, 'inclui telefone de sobreaviso');
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

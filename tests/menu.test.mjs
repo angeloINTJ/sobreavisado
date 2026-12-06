@@ -53,6 +53,7 @@ test('menu: mostra seletor de equipes em telas que atuam sobre a equipe ativa', 
     ['ajustes', 'aparelho'],
     ['ajustes', 'escala'],
     ['ajustes', 'feriados'],
+    ['ajustes', 'exportar'],
     ['ajustes', 'sincronia'],
     ['ajustes', 'permissoes'],
   ]) {

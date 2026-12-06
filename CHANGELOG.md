@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.5.1 — 2026-12-06
+
+Adiciona a base do recurso **Exportar** em Ajustes (`#/ajustes/exportar`) para gerar a planilha mensal de sobreaviso em PDF A4.
+
+O que muda:
+
+- **Gerador PDF A4 puro (`app/js/dominio/pdf.js`).** Gera um PDF 1.4 válido sem dependências externas, com codificação WinAnsi e tabela dinâmica de 3 colunas (**Dia**, **Dia da semana**, **Nome**) ajustada automaticamente para 28, 29, 30 ou 31 dias em uma página A4.
+- **Categoria Exportar em Ajustes (`app/js/ui/exportar.js`, `app/js/ui/menu.js`, `app/js/ui/telas/ajustes.js`).** Permite escolher o mês, alternar entre **Padrão do app** e **Modelo da empresa** (com título, código da Qualidade, revisão e telefone de sobreaviso na última linha do cabeçalho, além de Equipe e Mês/Ano acima da tabela), baixar em `.pdf` ou compartilhar no celular.
+
+O que foi medido em 2026-12-06 na versão 0.5.1 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 635 testes em 28 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 65 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.364 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.5.1` (`versionCode 95`), assinado v2/v3 | `npm run android` |
+
 ## 0.5.0 — 2026-12-06
 
 Convites de uso único e revogação individual com encerramento total do acesso no PWA e no widget Android.

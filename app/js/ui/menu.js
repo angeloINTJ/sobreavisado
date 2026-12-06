@@ -6,13 +6,14 @@ import { h, icone } from './dom.js';
 import { podeVer } from './permissoes.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.5.0';
+export const VERSAO = '0.5.1';
 
 /** As categorias da tela de Ajustes, na ordem de apresentação. */
 export const CATEGORIAS_DE_AJUSTES = [
   { id: 'equipes', grupo: 'Organização', titulo: 'Equipes', icone: 'pessoas', permissao: 'equipes' },
   { id: 'escala', grupo: 'Organização', titulo: 'Escala', icone: 'mes', permissao: 'escala' },
   { id: 'feriados', grupo: 'Organização', titulo: 'Feriados', icone: 'ausencia', permissao: 'feriados' },
+  { id: 'exportar', grupo: 'Organização', titulo: 'Exportar', icone: 'baixar', permissao: null },
   { id: 'sincronia', grupo: 'Conexão e acesso', titulo: 'Sincronia e GitHub', icone: 'nuvem', permissao: 'sincronia' },
   { id: 'aparelho', grupo: 'Sistema', titulo: 'Este aparelho', icone: 'agora', permissao: null },
   { id: 'permissoes', grupo: 'Sistema', titulo: 'Permissões', icone: 'chave', permissao: null },
@@ -21,7 +22,7 @@ export const CATEGORIAS_DE_AJUSTES = [
 ];
 
 const ROTAS_COM_EQUIPE = new Set(['mes', 'montar', 'modelo', 'proposta', 'passar', 'pedidos', 'conectar', 'convite']);
-const AJUSTES_COM_EQUIPE = new Set(['escala', 'feriados', 'sincronia', 'aparelho']);
+const AJUSTES_COM_EQUIPE = new Set(['escala', 'feriados', 'exportar', 'sincronia', 'aparelho']);
 
 /**
  * Diz se a rota atual tem efeito prático ao trocar a equipe no seletor do topo.
