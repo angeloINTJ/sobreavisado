@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  chaveDe, dataDe, diaDaSemana, diasDaSemana, diasDoMes, diasEntre, ehChave, ehHora, ehMes, gradeDoMes, inicioDaSemana,
-  instante, somarDias, ultimoDiaDoMes,
+  chaveDe, dataDe, diaDaSemana, diasCentrados, diasDaSemana, diasDoMes, diasEntre, ehChave, ehHora, ehMes, gradeDoMes,
+  inicioDaSemana, instante, somarDias, ultimoDiaDoMes,
 } from '../app/js/dominio/datas.js';
 
 test('datas: chaveDe usa o fuso local e completa com zeros', () => {
@@ -67,6 +67,28 @@ test('datas: diasDaSemana devolve os sete dias da semana do dia', () => {
     '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06',
   ]);
   assert.deepEqual(diasDaSemana('2026-12-03', 0)[0], '2026-11-29');
+});
+
+test('datas: diasCentrados coloca a chave exatamente no meio dos sete dias', () => {
+  const domingo = diasCentrados('2026-12-06');
+  assert.equal(domingo.length, 7);
+  assert.equal(domingo[3], '2026-12-06');
+  assert.deepEqual(domingo, [
+    '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09',
+  ]);
+
+  const virada = diasCentrados('2027-01-01');
+  assert.equal(virada[3], '2027-01-01');
+  assert.deepEqual(virada, [
+    '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04',
+  ]);
+
+  for (const dia of ['2026-11-30', '2026-12-03', '2026-12-05']) {
+    const sete = diasCentrados(dia);
+    assert.equal(sete.length, 7);
+    assert.equal(sete[3], dia);
+    assert.ok(sete.every((d, i) => i === 0 || d === somarDias(sete[i - 1], 1)));
+  }
 });
 
 test('datas: gradeDoMes cobre o mês em semanas inteiras', () => {

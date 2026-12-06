@@ -51,7 +51,7 @@ export function avatar(pessoa, tamanho = 40) {
   const classe = `avatar avatar-${tamanho}`;
   if (!pessoa) return h('span', { class: `${classe} avatar-ninguem`, 'aria-hidden': 'true' });
   if (pessoa.foto) {
-    return h('span', { class: classe, 'aria-hidden': 'true' }, h('img', { src: pessoa.foto, alt: '', decoding: 'async' }));
+    return h('span', { class: classe, 'aria-hidden': 'true' }, h('img', { src: pessoa.foto, alt: '', decoding: 'async', draggable: 'false' }));
   }
   return h('span', { class: `${classe} avatar-iniciais`, 'aria-hidden': 'true' }, iniciais(pessoa.nome));
 }

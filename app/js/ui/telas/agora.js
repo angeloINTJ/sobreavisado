@@ -25,15 +25,16 @@
  */
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
-import { chaveDe, diaDaSemana } from '../../dominio/datas.js';
-import { plantaoAgora, proximosPlantoes, semana } from '../../dominio/plantao.js';
+import { chaveDe, diaDaSemana, somarDias } from '../../dominio/datas.js';
+import { plantaoAgora, proximosPlantoes, semanaCentrada } from '../../dominio/plantao.js';
 import {
   DIAS_CURTOS, diaLongo, emQuantoTempo, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
 } from '../../dominio/textos.js';
 import { avisoDeConflito } from '../ausencia.js';
-import { abrirFolha, botao, estadoVazio, secao } from '../componentes.js';
+import { abrirFolha, botao, botaoIcone, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
+import { aoDeslizarHorizontal } from '../gesto.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
@@ -166,14 +167,29 @@ function cartaoDeAgora(ctx) {
   );
 }
 
-/** A faixa da semana: sete dias com a foto de quem fica com o celular. */
-export function faixaDaSemana(ctx, chave, equipeId = null) {
+/** Quantas semanas à frente ou atrás da atual a tela inicial está mostrando. */
+let deslocamentoSemana = 0;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', () => {
+    const caminho = location.hash.replace(/^#\/?/, '').split('?')[0];
+    if (caminho !== '') deslocamentoSemana = 0;
+  });
+}
+
+/** Muda a semana exibida na tela inicial e redesenha mantendo rolagem e foco. */
+function mudarSemana(ctx, novoDeslocamento) {
+  deslocamentoSemana = novoDeslocamento;
+  ctx.navegar(location.hash);
+}
+
+/** A faixa da semana: sete dias centrados em `centro`, com deslize horizontal. */
+export function faixaDaSemana(ctx, centro, equipeId = null) {
   const { estado, agora, equipes } = ctx;
   const documento = estado.documento;
-  const { primeiroDia } = ajustesDe(documento);
   const hoje = chaveDe(agora);
-  return h('ol', { class: 'semana' },
-    semana(documento, chave, hoje, primeiroDia).map((dia) => {
+  const lista = h('ol', { class: 'semana' },
+    semanaCentrada(documento, centro, hoje).map((dia) => {
       const pessoa = pessoaDe(documento, dia.pessoa);
       return h('li', {},
         h('button', {
@@ -190,6 +206,41 @@ export function faixaDaSemana(ctx, chave, equipeId = null) {
         h('span', { class: 'semana-dia-pessoa' }, pessoa ? primeiroNome(pessoa.nome) : '—')),
       );
     }),
+  );
+  return aoDeslizarHorizontal(lista, {
+    aoAnterior: () => mudarSemana(ctx, deslocamentoSemana - 1),
+    aoProximo: () => mudarSemana(ctx, deslocamentoSemana + 1),
+  });
+}
+
+/** A seção da semana com título, setas, apoio para voltar e faixa deslizável. */
+function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null }) {
+  const hoje = chaveDe(ctx.agora);
+  const centro = somarDias(hoje, deslocamentoSemana * 7);
+  const dias = semanaCentrada(estado.documento, centro, hoje);
+  const intervalo = maiuscula(intervaloDeDias(dias[0].chave, dias[6].chave));
+  let base = intervalo;
+  if (deslocamentoSemana === 0) base = 'Esta semana';
+  else if (deslocamentoSemana === 1) base = 'Próxima semana';
+  else if (deslocamentoSemana === -1) base = 'Semana passada';
+
+  const titulo = nomeEquipe ? `${base} · ${nomeEquipe}` : base;
+  const sufixo = nomeEquipe ? ` · ${nomeEquipe}` : '';
+  const cabeca = h('div', { class: 'secao-cabeca' },
+    h('h2', { class: 'secao-titulo' }, titulo),
+    h('div', { class: 'cabeca-acoes' },
+      botaoIcone({ icone: 'anterior', rotulo: `Semana anterior${sufixo}`, aoClicar: () => mudarSemana(ctx, deslocamentoSemana - 1) }),
+      botaoIcone({ icone: 'proximo', rotulo: `Próxima semana${sufixo}`, aoClicar: () => mudarSemana(ctx, deslocamentoSemana + 1) }),
+    ),
+  );
+  const apoio = deslocamentoSemana !== 0 && h('div', { class: 'semana-apoio' },
+    Math.abs(deslocamentoSemana) === 1 && h('span', { class: 'apoio-texto' }, intervalo),
+    h('button', { type: 'button', class: 'link-acao', onclick: () => mudarSemana(ctx, 0) }, 'Voltar para esta semana'),
+  );
+  return h('section', { class: 'secao' },
+    cabeca,
+    apoio,
+    faixaDaSemana({ ...ctx, estado }, centro, equipeId),
   );
 }
 
@@ -261,10 +312,7 @@ export function telaAgora(ctx) {
     const cartoes = equipes.todas.map((entrada) => cartaoDaEquipe(ctx, entrada));
     const semanas = equipes.todas
       .filter((entrada) => pessoasAtivas(entrada.estado.documento).length > 0)
-      .map((entrada) => secao(
-        `Esta semana · ${entrada.nome}`,
-        faixaDaSemana({ ...ctx, estado: entrada.estado }, chaveDe(agora), entrada.id),
-      ));
+      .map((entrada) => secaoDaSemana(ctx, { estado: entrada.estado, equipeId: entrada.id, nomeEquipe: entrada.nome }));
     const conteudo = [
       h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'De sobreaviso agora')),
       h('div', { class: 'agora-equipes' }, cartoes),
@@ -323,7 +371,7 @@ export function telaAgora(ctx) {
           meusDias(ctx),
         ),
       ),
-      secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
+      secaoDaSemana(ctx, { estado }),
       linhaDeSincronia(ctx),
     ],
   };

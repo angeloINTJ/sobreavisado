@@ -42,6 +42,7 @@ import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo }
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
+import { aoDeslizarHorizontal } from '../gesto.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
@@ -275,6 +276,12 @@ export function telaMes(ctx, parametro) {
   if (!admin && edicaoAdmin) edicaoAdmin = null;
 
   const grade = calendario(ctx, ano, mes, emEdicaoAdmin);
+  if (!emEdicaoAdmin) {
+    aoDeslizarHorizontal(grade, {
+      aoAnterior: () => ctx.navegar(rotaDoMes(antes.ano, antes.mes)),
+      aoProximo: () => ctx.navegar(rotaDoMes(depois.ano, depois.mes)),
+    });
+  }
   const ativas = pessoasAtivas(estado.documento);
   const totalAlteracoes = emEdicaoAdmin ? Object.keys(edicaoAdmin.mudancas).length : 0;
 

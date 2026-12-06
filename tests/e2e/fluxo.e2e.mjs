@@ -3718,6 +3718,82 @@ async function principal() {
       }
     });
 
+    await passo('tela inicial centraliza o dia atual e deslize horizontal troca semana e mês sem abrir o dia', async () => {
+      const deslizar = async (pagina, seletor, dx, dy = 0) => {
+        const alvo = pagina.locator(seletor).first();
+        await alvo.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const caixa = await alvo.boundingBox();
+        assert.ok(caixa, `caixa de ${seletor}`);
+        const x = caixa.x + caixa.width / 2;
+        const y = caixa.y + caixa.height / 2;
+        await pagina.mouse.move(x, y);
+        await pagina.mouse.down();
+        await pagina.mouse.move(x + dx, y + dy, { steps: 6 });
+        await pagina.mouse.up();
+      };
+
+      // 1) Com o relógio em domingo 2026-12-06, dom 6 fica exatamente no meio (índice 3).
+      const domingo = new Date('2026-12-06T12:00:00');
+      await a.clock.setFixedTime(domingo);
+      try {
+        await a.goto(`${base}#/`);
+        await a.locator('.semana').first().waitFor();
+        const diasDomingo = await a.locator('.semana').first().locator('.semana-dia').evaluateAll((els) => els.map((el) => ({
+          nome: el.querySelector('.semana-dia-nome')?.textContent,
+          numero: el.querySelector('.semana-dia-numero')?.textContent,
+          atual: el.getAttribute('aria-current'),
+        })));
+        assert.equal(diasDomingo.length, 7);
+        assert.deepEqual(diasDomingo.map((d) => `${d.nome} ${d.numero}`), [
+          'qui 3', 'sex 4', 'sáb 5', 'dom 6', 'seg 7', 'ter 8', 'qua 9',
+        ], 'dia atual (dom 6) fica centralizado na faixa');
+        assert.equal(diasDomingo[3].atual, 'date', 'índice central marcado como hoje');
+      } finally {
+        await a.clock.setFixedTime(AGORA);
+      }
+
+      // 2) No AGORA (qui 3), deslizar na faixa da semana avança/volta 7 dias sem abrir folha do dia.
+      await a.goto(`${base}#/`);
+      await a.locator('.semana').first().waitFor();
+      await deslizar(a, '.semana', -140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Próxima semana/ }).first().waitFor();
+      assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar semana não abre folha do dia');
+      const diasProxima = await a.locator('.semana').first().locator('.semana-dia-numero').allInnerTexts();
+      assert.deepEqual(diasProxima, ['7', '8', '9', '10', '11', '12', '13']);
+
+      await deslizar(a, '.semana', 140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
+      const diasAtuais = await a.locator('.semana').first().locator('.semana-dia').evaluateAll((els) => els.map((el) => el.getAttribute('aria-current')));
+      assert.equal(diasAtuais[3], 'date', 'ao voltar para esta semana, hoje segue no índice 3');
+
+      await deslizar(a, '.semana', 140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Semana passada/ }).first().waitFor();
+      await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
+      await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
+
+      // Arrasto vertical na semana não troca de semana.
+      await deslizar(a, '.semana', 0, -100);
+      await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
+
+      // 3) Em Mês, deslizar no calendário troca de mês sem abrir folha do dia; clique normal abre.
+      await a.goto(`${base}#/mes/2026-12`);
+      await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
+      await deslizar(a, '.calendario', -160, 0);
+      await a.getByRole('heading', { level: 1, name: 'Janeiro de 2027' }).waitFor();
+      assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar para próximo mês não abre folha do dia');
+
+      await deslizar(a, '.calendario', 160, 0);
+      await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
+
+      await deslizar(a, '.calendario', 0, -120);
+      await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
+
+      await a.locator('.calendario-dia:not([data-fora])').first().click();
+      await a.locator('dialog.folha').waitFor();
+      await a.locator('dialog.folha').getByRole('button', { name: 'Fechar' }).click();
+      await a.locator('dialog.folha').waitFor({ state: 'detached' });
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não

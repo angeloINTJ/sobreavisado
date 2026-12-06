@@ -26,7 +26,7 @@
  *
  * Domínio puro: o "agora" chega por parâmetro.
  */
-import { chaveDe, diasDaSemana, gradeDoMes, instante, primeiroDiaDoMes, somarDias, ultimoDiaDoMes } from './datas.js';
+import { chaveDe, diasCentrados, diasDaSemana, gradeDoMes, instante, primeiroDiaDoMes, somarDias, ultimoDiaDoMes } from './datas.js';
 
 /** Quantos dias as procuras andam, para trás e para a frente, no máximo. */
 export const LIMITE_PADRAO = 62;
@@ -132,6 +132,20 @@ function haTroca(documento, chave, pessoa) {
  */
 export function semana(documento, chave, hoje, primeiroDia = 1) {
   return diasDaSemana(chave, primeiroDia).map((dia) => {
+    const pessoa = pessoaDoDia(documento, dia);
+    return { chave: dia, pessoa, hoje: dia === hoje, troca: haTroca(documento, dia, pessoa) };
+  });
+}
+
+/**
+ * Sete dias seguidos com `centro` no meio, para a faixa da tela inicial.
+ * @param {object} documento
+ * @param {string} centro a chave do dia central
+ * @param {string} hoje a chave de hoje (dia de calendário), para o destaque
+ * @returns {Array<{chave: string, pessoa: string|null, hoje: boolean, troca: boolean}>}
+ */
+export function semanaCentrada(documento, centro, hoje) {
+  return diasCentrados(centro).map((dia) => {
     const pessoa = pessoaDoDia(documento, dia);
     return { chave: dia, pessoa, hoje: dia === hoje, troca: haTroca(documento, dia, pessoa) };
   });

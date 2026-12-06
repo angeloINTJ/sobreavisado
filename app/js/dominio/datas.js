@@ -145,6 +145,15 @@ export function diasDaSemana(chave, primeiroDia = 1) {
 }
 
 /**
+ * Sete dias seguidos com `chave` exatamente no meio (3 dias antes e 3 depois).
+ * @param {string} chave
+ * @returns {string[]}
+ */
+export function diasCentrados(chave) {
+  return Array.from({ length: 7 }, (_, indice) => somarDias(chave, indice - 3));
+}
+
+/**
  * O primeiro dia do mês.
  * @param {number} ano
  * @param {number} mes de 1 a 12

@@ -13,6 +13,7 @@ import { test } from 'node:test';
 
 import {
   contagemDoMes, diaDePlantao, diaEncerrado, fimDoDia, mes, pessoaDoDia, plantaoAgora, proximosPlantoes, semana,
+  semanaCentrada,
 } from '../app/js/dominio/plantao.js';
 
 const dia = (p) => ({ p, t: 1, por: 'teste' });
@@ -123,6 +124,22 @@ test('plantão: semana começando no domingo', () => {
   assert.equal(dias[6].chave, '2026-12-05');
 });
 
+test('plantão: semanaCentrada centraliza o dia escolhido e marca hoje e trocas', () => {
+  const atual = semanaCentrada(DOC, '2026-12-04', '2026-12-04');
+  assert.equal(atual.length, 7);
+  assert.equal(atual[3].chave, '2026-12-04');
+  assert.equal(atual[3].hoje, true);
+  assert.deepEqual(atual.map((d) => d.chave), [
+    '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07',
+  ]);
+  assert.deepEqual(atual.map((d) => d.pessoa), ['ana', 'ana', 'bruno', 'bruno', 'carla', 'carla', null]);
+  assert.deepEqual(atual.map((d) => d.troca), [true, false, true, false, true, false, false]);
+
+  const proxima = semanaCentrada(DOC, '2026-12-11', '2026-12-04');
+  assert.equal(proxima[3].chave, '2026-12-11');
+  assert.equal(proxima.some((d) => d.hoje), false, 'outra semana não marca hoje');
+});
+
 test('plantão: mês traz a grade com os dias de fora marcados', () => {
   const grade = mes(DOC, 2026, 12, '2026-12-03');
   assert.equal(grade.length, 5);
@@ -158,6 +175,7 @@ test('plantão: nenhuma função altera o documento recebido', () => {
   const antes = structuredClone(DOC);
   plantaoAgora(DOC, new Date(2026, 11, 3, 9, 0), PASSAGEM);
   semana(DOC, '2026-12-03', '2026-12-03');
+  semanaCentrada(DOC, '2026-12-03', '2026-12-03');
   mes(DOC, 2026, 12, '2026-12-03');
   contagemDoMes(DOC, 2026, 12);
   proximosPlantoes(DOC, 'ana', '2026-12-01');

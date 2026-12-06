@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.4.2 — 2026-12-06
+
+Centraliza o dia atual na faixa da semana da tela inicial e adiciona navegação por deslize horizontal para trocar de semana (`#/`) e de mês (`#/mes`).
+
+O que muda:
+
+- **Dia atual centralizado na tela inicial (`#/`).** A faixa da semana (`semanaCentrada` / `diasCentrados`) mostra sete dias seguidos com o dia de hoje exatamente no centro (3 dias antes e 3 depois), com setas (`Semana anterior` / `Próxima semana`) e botão `Voltar para esta semana` quando deslocada.
+- **Troca de semana e mês por deslize horizontal (`app/js/ui/gesto.js`).** Deslizar o dedo (ou ponteiro) horizontalmente na faixa da semana (`#/`) avança ou volta 7 dias, e no calendário (`#/mes`) avança ou volta um mês. O gesto preserva a rolagem vertical, desativa o drag nativo de avatares com foto (`draggable="false"`) e suprime o clique acidental após o deslize para não abrir a folha do dia.
+
+O que foi medido em 2026-12-06 na versão 0.4.2 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 620 testes em 26 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 63 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.2` (`versionCode 88`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.1 — 2026-12-06
 
 Adiciona o item e a tela de **Licença** no padrão do `simut-pro` / `simut`, com portão automatizado de consistência e avisos formais de terceiros.
