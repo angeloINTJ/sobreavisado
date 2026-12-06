@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.4.1 — 2026-12-06
+
+Adiciona o item e a tela de **Licença** no padrão do `simut-pro` / `simut`, com portão automatizado de consistência e avisos formais de terceiros.
+
+O que muda:
+
+- **Item e tela de Licença (`#/ajustes/licenca`).** No rodapé do menu hambúrguer, logo abaixo da versão (`Sobreavisado 0.4.1`), o item **Licença** (sempre acessível, inclusive em convites restritos) abre três cartões: **Em resumo** (explicação em linguagem simples em português), **Licença MIT** (texto oficial em inglês, idêntico ao arquivo `LICENSE`) e **Avisos de terceiros** (Bricolage Grotesque e Lucide Icons).
+- **Avisos de terceiros e portão de consistência.** Adicionado `THIRD_PARTY_NOTICES.md` na raiz do repositório e a suíte `tests/licenca.test.mjs`, garantindo que o texto exibido na UI é idêntico a `LICENSE`, que ano (`2026`) e titular (`Ângelo Moisés Alves`) batem em todos os arquivos e que os componentes de terceiros correspondem aos arquivos de `LICENSES/`.
+
+O que foi medido em 2026-12-06 na versão 0.4.1 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 615 testes em 25 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 62 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.1` (`versionCode 87`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.0 — 2026-12-06
 
 O app passa a suportar **múltiplas equipes independentes** no mesmo aparelho (no PWA e no widget Android), controle granular de **permissões por convite** com **Super administrador global**, **modo administrador**, **aprovação da hora de passagem** pelos colegas (documento no **formato 4**) e nova **tela Agora**. **Antes de editar na 0.4.0, os colegas precisam saber que o PWA 0.3.0 recusa o formato 4 e, ao encontrá-lo, para de sincronizar, sem gravar, até atualizar.**

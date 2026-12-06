@@ -135,10 +135,20 @@ a:hover { color: var(--acento-forte); }
 
 .gaveta-rodape {
   border-top: 1px solid var(--linha);
-  padding: var(--espaco-3) var(--espaco-4) calc(var(--espaco-4) + env(safe-area-inset-bottom));
-  display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-2);
+  padding: var(--espaco-3);
+  padding-bottom: calc(var(--espaco-4) + env(safe-area-inset-bottom));
+  display: grid; gap: var(--espaco-2);
 }
-.gaveta-versao { font: 500 13px/20px var(--font-mono); color: var(--tinta-2); }
+.gaveta-versao { padding: 0 var(--espaco-3); font: 500 13px/20px var(--font-mono); color: var(--tinta-2); }
+.licenca-resumo { display: grid; gap: var(--espaco-3); color: var(--tinta); }
+.licenca-nota { font: 400 13px/18px var(--font-texto); font-style: italic; color: var(--tinta-2); }
+.licenca-texto {
+  margin: 0; padding: var(--espaco-3);
+  border: 1px solid var(--linha); border-radius: var(--raio-controle);
+  background: var(--superficie-2);
+  font: 400 13px/20px var(--font-mono); color: var(--tinta);
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto;
+}
 .botao-tema {
   display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; padding: 0; cursor: pointer;

@@ -15,7 +15,7 @@ A escala do celular do sobreaviso: quem está com ele agora, até quando, quem v
 | Pedido | Um pedido de troca ou de passar dias: "Mandar pedido no WhatsApp" para quem pediu; "Aceitar" e "Recusar" para quem recebe; "Cancelar o pedido" enquanto ele espera resposta. |
 | Pessoas | Nome, WhatsApp e foto de cada um, na ordem da lista: quando duas pessoas estão iguais no saldo, a de cima fica com o dia na sugestão da escala. "Escolher dos contatos" (no Chrome do Android) traz nome, número e foto da agenda do celular. Daqui se chega a Ausências. |
 | Ausências | As férias e os dias indisponíveis de todos, as próximas primeiro. "Marcar ausência" marca as suas. |
-| Ajustes (menu hambúrguer) | Organizado por categorias: **Organização** (Equipes, Escala com hora da passagem aprovada pelos colegas e começo da semana, Feriados), **Conexão e acesso** (Sincronia e GitHub, Convidar colegas com permissões granulares, equipes extras, convite pessoal e Super administrador global, Entrar com convite) e **Sistema** (Este aparelho com identidade, tema, cor de destaque e modo administrador; Permissões listando as funções habilitadas; Widget e versão). |
+| Ajustes (menu hambúrguer) | Organizado por categorias: **Organização** (Equipes, Escala com hora da passagem aprovada pelos colegas e começo da semana, Feriados), **Conexão e acesso** (Sincronia e GitHub, Convidar colegas com permissões granulares, equipes extras, convite pessoal e Super administrador global, Entrar com convite), **Sistema** (Este aparelho com identidade, tema, cor de destaque e modo administrador; Permissões listando as funções habilitadas; Widget e versão) e, no rodapé do menu, **Licença** (resumo da Licença MIT, texto oficial e avisos de terceiros). |
 | Feriados, em Ajustes | A lista dos feriados do ano de agora ou do seguinte: os nacionais, o do Rio Grande do Sul e os de Montenegro já vêm nela. "Desligar" tira um feriado da conta da sugestão e "Ligar" o devolve; "Marcar feriado" acrescenta outro (por exemplo, um ponto facultativo), e "Remover" tira o que foi marcado. Vale para todos, sem aceite. |
 
 A foto do perfil do WhatsApp não pode ser lida por outro app: o WhatsApp não oferece esse acesso, e as versões recentes para Android nem deixam salvar ou compartilhar essa foto. Por isso a foto vem da agenda do celular, da câmera ou da galeria.
@@ -94,6 +94,7 @@ docs/PLANO.md  como o app funciona e por quê
 tests/         testes de unidade (node --test), vetores para o Java e tests/e2e/
 tools/         servidor, portão do Ângulo, carimbo do service worker, geradores
 LICENSE        licença MIT do projeto
+THIRD_PARTY_NOTICES.md  avisos de software de terceiros
 LICENSES/      licenças de terceiros
 ```
 
@@ -101,8 +102,8 @@ A interface segue o [Ângulo](ANGULO.md). O que vale para quem mexe no código e
 
 ## Autor e licença
 
-Criado por **Ângelo Moisés Alves**. Distribuído sob a **Licença MIT** ([`LICENSE`](LICENSE)).
+Criado por **Ângelo Moisés Alves**. Distribuído sob a **Licença MIT** ([`LICENSE`](LICENSE)) e documentado na tela **Licença** do app (`#/ajustes/licenca`).
 
 ### Licenças de terceiros
 
-Bricolage Grotesque, SIL Open Font License 1.1 (`LICENSES/bricolage-grotesque-OFL-1.1.txt`); ícones Lucide, ISC (`LICENSES/lucide-ISC.txt`).
+Bricolage Grotesque, SIL Open Font License 1.1 (`LICENSES/bricolage-grotesque-OFL-1.1.txt`); ícones Lucide, ISC (`LICENSES/lucide-ISC.txt`). Detalhes em [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

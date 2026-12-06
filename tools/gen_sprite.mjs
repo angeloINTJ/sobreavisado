@@ -77,6 +77,7 @@ const ICONES = {
   ausencia: 'calendar-x',
   fixo: 'pin',
   menu: 'menu',
+  licenca: 'file-text',
 };
 
 /**

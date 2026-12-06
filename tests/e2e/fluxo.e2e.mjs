@@ -3318,6 +3318,9 @@ async function principal() {
         assert.equal(await dRestrito.getByLabel('Trocar e passar dias de sobreaviso').isChecked(), false);
         assert.equal(await dRestrito.getByLabel('Escolher quem usa este aparelho').isChecked(), false);
         assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), false);
+        await dRestrito.goto(`${base}#/ajustes/licenca`);
+        await dRestrito.getByRole('heading', { level: 1, name: 'Licença', exact: true }).waitFor();
+        await dRestrito.getByText(/Copyright \(c\) 2026 Ângelo Moisés Alves/).waitFor();
         await dRestrito.goto(`${base}#/pedidos`);
         assert.equal(await dRestrito.getByLabel(/Quem/).count(), 0, 'não permite pedir sem permissão de edição');
         await dRestrito.goto(`${base}#/pessoas`);
@@ -3508,12 +3511,24 @@ async function principal() {
       await botaoMenu.click();
       const gaveta = a.locator('#gaveta-ajustes');
       await gaveta.locator('a', { hasText: 'Escala' }).waitFor();
-      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Permissões', 'Widget e versão']) {
+      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Permissões', 'Widget e versão', 'Licença']) {
         await gaveta.getByRole('link', { name: titulo, exact: true }).waitFor();
       }
       assert.equal(await gaveta.getByRole('link', { name: 'Todos os ajustes', exact: true }).count(), 0, 'menu não tem mais Todos os ajustes');
       await capturar(a, '19-menu-hamburguer');
 
+      await gaveta.getByRole('link', { name: 'Licença', exact: true }).click();
+      await a.getByRole('heading', { level: 1, name: 'Licença', exact: true }).waitFor();
+      assert.equal(new URL(a.url()).hash, '#/ajustes/licenca');
+      await a.getByRole('heading', { level: 2, name: 'Em resumo', exact: true }).waitFor();
+      await a.getByRole('heading', { level: 2, name: 'Licença MIT', exact: true }).waitFor();
+      await a.getByRole('heading', { level: 2, name: 'Avisos de terceiros', exact: true }).waitFor();
+      await a.getByText(/Copyright \(c\) 2026 Ângelo Moisés Alves/).waitFor();
+      await a.getByText(/Bricolage Grotesque/).waitFor();
+      await a.getByText(/Lucide Icons/).waitFor();
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Licença');
+
+      await botaoMenu.click();
       await gaveta.getByRole('link', { name: 'Escala', exact: true }).click();
       await a.getByRole('heading', { level: 1, name: 'Escala', exact: true }).waitFor();
       assert.equal(new URL(a.url()).hash, '#/ajustes/escala');

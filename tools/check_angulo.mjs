@@ -65,7 +65,7 @@ const CORES_DO_WIDGET = ['android/res/values/colors.xml', 'android/res/values-ni
 /** Onde emoji é procurado: pastas (por extensão) e arquivos soltos. */
 const PASTAS_SEM_EMOJI = ['app', 'android', 'tests', 'tools', 'docs', '.github'];
 const EXTENSOES_DE_TEXTO = new Set(['.js', '.mjs', '.html', '.css', '.webmanifest', '.json', '.md', '.yml', '.java', '.xml', '.sh']);
-const GUIAS = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'ANGULO.md', 'CHANGELOG.md', 'package.json'];
+const GUIAS = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'ANGULO.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'package.json'];
 
 // Pictogramas e dingbats, cada um com o seletor de apresentação se houver. As
 // setas ficam de fora de propósito: são pontuação em diagrama de texto.

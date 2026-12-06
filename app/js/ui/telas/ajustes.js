@@ -38,6 +38,7 @@ import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, estadoVazio, fa
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
+import { RESUMO_LICENCA, TEXTO_LICENCA_MIT, textoAvisosDeTerceiros } from '../licenca.js';
 import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
 import {
   acessoIndisponivel, adminAtivo, listarPermissoesDaEquipe, podeEscolherUsuario, podeUsarAdmin, podeVer,
@@ -547,6 +548,21 @@ function cartaoSecao(elemento) {
   return elemento;
 }
 
+/** Licença do software, resumo em linguagem simples e avisos de terceiros (padrão simut-pro). */
+function grupoDaLicenca() {
+  return [
+    cartaoSecao(secao('Em resumo',
+      h('p', { class: 'apoio-texto' }, 'Software livre. Abaixo, o que isso significa na prática.'),
+      h('div', { class: 'licenca-resumo' }, RESUMO_LICENCA.map((paragrafo) => h('p', { class: 'corpo-texto' }, paragrafo))),
+      h('p', { class: 'licenca-nota' }, 'Resumo informativo, escrito para ser entendido. Não substitui o texto da licença.'))),
+    cartaoSecao(secao('Licença MIT',
+      h('p', { class: 'licenca-nota' }, 'O texto abaixo fica em inglês porque é a versão original — é ela que tem valor legal.'),
+      h('pre', { class: 'licenca-texto' }, TEXTO_LICENCA_MIT))),
+    cartaoSecao(secao('Avisos de terceiros',
+      h('pre', { class: 'licenca-texto' }, textoAvisosDeTerceiros()))),
+  ];
+}
+
 /**
  * @param {object} ctx
  * @param {string|null} [categoria]
@@ -562,6 +578,7 @@ export function telaAjustes(ctx, categoria = 'aparelho') {
     aparelho: () => [cartaoSecao(grupoDoAparelho(ctx))],
     permissoes: () => [cartaoSecao(grupoDasPermissoes(ctx))],
     app: () => [cartaoSecao(grupoDoWidget(ctx)), cartaoSecao(grupoDaVersao())],
+    licenca: () => grupoDaLicenca(),
   };
 
   const info = CATEGORIAS_DE_AJUSTES.find((item) => item.id === cat);

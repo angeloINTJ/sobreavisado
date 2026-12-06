@@ -6,7 +6,7 @@ import { h, icone } from './dom.js';
 import { podeVer } from './permissoes.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.4.0';
+export const VERSAO = '0.4.1';
 
 /** As categorias da tela de Ajustes, na ordem de apresentação. */
 export const CATEGORIAS_DE_AJUSTES = [
@@ -17,6 +17,7 @@ export const CATEGORIAS_DE_AJUSTES = [
   { id: 'aparelho', grupo: 'Sistema', titulo: 'Este aparelho', icone: 'agora', permissao: null },
   { id: 'permissoes', grupo: 'Sistema', titulo: 'Permissões', icone: 'chave', permissao: null },
   { id: 'app', grupo: 'Sistema', titulo: 'Widget e versão', icone: 'widget', permissao: 'widget' },
+  { id: 'licenca', grupo: 'Rodape', titulo: 'Licença', icone: 'licenca', permissao: null },
 ];
 
 /**
@@ -89,7 +90,8 @@ export function gavetaDeAjustes(ctx, { aberta, fechar }) {
         h('p', { class: 'gaveta-grupo-titulo' }, grupo.titulo),
         grupo.itens))),
     h('div', { class: 'gaveta-rodape' },
-      h('span', { class: 'gaveta-versao' }, `Sobreavisado ${VERSAO}`)),
+      h('span', { class: 'gaveta-versao' }, `Sobreavisado ${VERSAO}`),
+      link({ href: '#/ajustes/licenca', rotulo: 'Licença', nomeDoIcone: 'licenca' })),
   );
 
   return [fundo, gaveta];
