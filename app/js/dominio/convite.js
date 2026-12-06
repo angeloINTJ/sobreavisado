@@ -126,17 +126,22 @@ function camposConferidos(dados) {
     chave: conexao.chave,
     app: dados.app,
   };
-  if (pessoaValida(dados?.pessoa)) {
-    base.pessoa = dados.pessoa;
-    const pessoaNome = textoCurto(dados?.pessoaNome, 60);
-    if (pessoaNome) base.pessoaNome = pessoaNome;
+  const superAdmin = dados?.superAdmin === true;
+  if (superAdmin) {
+    base.superAdmin = true;
+  } else {
+    if (pessoaValida(dados?.pessoa)) {
+      base.pessoa = dados.pessoa;
+      const pessoaNome = textoCurto(dados?.pessoaNome, 60);
+      if (pessoaNome) base.pessoaNome = pessoaNome;
+    }
+    if (dados?.somenteLeitura === true) base.somenteLeitura = true;
+    if (Array.isArray(dados?.perms)) {
+      const escolhidas = new Set(dados.perms.filter((item) => typeof item === 'string'));
+      base.perms = PERMISSOES_DO_CONVITE.filter((item) => escolhidas.has(item));
+    }
   }
   if (conexao.equipe) base.equipe = conexao.equipe;
-  if (dados?.somenteLeitura === true) base.somenteLeitura = true;
-  if (Array.isArray(dados?.perms)) {
-    const escolhidas = new Set(dados.perms.filter((item) => typeof item === 'string'));
-    base.perms = PERMISSOES_DO_CONVITE.filter((item) => escolhidas.has(item));
-  }
   if (Array.isArray(dados?.ver)) {
     const vistos = new Set([`${base.dono}/${base.repo}/${base.caminho}`]);
     const ver = [];

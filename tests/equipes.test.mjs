@@ -279,3 +279,67 @@ test('convite com perms persiste permissoes na equipe principal e restringe equi
   assert.deepEqual(recarregado.permissoes(), ['escala', 'widget']);
   assert.deepEqual(recarregado.permissoes(predial.id), []);
 });
+
+test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaAcesso detecta rebaixamento', async () => {
+  const github = criarGitHubFalso();
+
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+
+  // Primeiro entra com um convite restrito e travado em pessoa.
+  const conviteRestrito = {
+    ...origemA.conexao,
+    equipe: 'Eletrônica',
+    pessoa: 'e1',
+    pessoaNome: 'Ana Lima',
+    perms: ['widget'],
+    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+  };
+  await equipes.entrarComConvite(conviteRestrito);
+  const predial = equipes.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.equal(equipes.ehSomenteLeitura(predial.id), true);
+  assert.equal(equipes.estado.aparelho.euTravado, true);
+  assert.deepEqual(equipes.permissoes(), ['widget']);
+
+  // Convite superAdmin faz upgrade de todas as equipes e destrava pessoa.
+  const conviteSuper = {
+    ...origemA.conexao,
+    equipe: 'Eletrônica',
+    superAdmin: true,
+    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+  };
+  assert.equal(equipes.rebaixariaAcesso(conviteSuper), false);
+  await equipes.entrarComConvite(conviteSuper);
+  assert.equal(equipes.ehSomenteLeitura(equipes.ativa.id), false);
+  assert.equal(equipes.ehSomenteLeitura(predial.id), false);
+  assert.equal(equipes.permissoes(equipes.ativa.id), null);
+  assert.equal(equipes.permissoes(predial.id), null);
+  assert.equal(equipes.estado.aparelho.euTravado, false);
+  assert.equal(equipes.porId(predial.id).estado.aparelho.euTravado, false);
+
+  const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
+  await recarregado.carregar();
+  assert.equal(recarregado.ehSomenteLeitura(recarregado.ativa.id), false);
+  assert.equal(recarregado.ehSomenteLeitura(predial.id), false);
+  assert.equal(recarregado.permissoes(recarregado.ativa.id), null);
+  assert.equal(recarregado.permissoes(predial.id), null);
+  assert.equal(recarregado.estado.aparelho.euTravado, false);
+
+  // Após acesso total, convite restrito/pessoal/somenteLeitura detecta rebaixamento.
+  assert.equal(recarregado.rebaixariaAcesso(conviteRestrito), true);
+  assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, somenteLeitura: true }), true);
+  assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, pessoa: 'e1' }), true);
+  assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, caminho: 'outra.json', perms: ['widget'] }), false);
+  assert.equal(recarregado.rebaixariaAcesso(conviteSuper), false);
+});

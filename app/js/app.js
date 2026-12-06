@@ -30,7 +30,7 @@ import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
 import { gavetaDeAjustes } from './ui/menu.js';
-import { iniciarTema } from './ui/preferencias.js';
+import { definirModoAdmin, iniciarTema } from './ui/preferencias.js';
 import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
 import { telaAusencia, telaAusencias } from './ui/telas/ausencias.js';
@@ -240,6 +240,11 @@ async function iniciar() {
       history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
       return false;
     }
+    if (equipes.rebaixariaAcesso(convite)) {
+      ctx.conviteRecebido = { convite, rebaixamento: true };
+      history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
+      return false;
+    }
     // O convite não fica na barra de endereço nem no histórico.
     history.replaceState(null, '', `${location.pathname}${location.search}#/`);
     entrandoPorConvite = true;
@@ -254,6 +259,7 @@ async function iniciar() {
     ));
     try {
       await equipes.entrarComConvite(convite);
+      if (convite.superAdmin === true) definirModoAdmin(true);
       ctx.conviteRecebido = null;
     } catch (erro) {
       ctx.conviteRecebido = { convite, erro: erro.message };

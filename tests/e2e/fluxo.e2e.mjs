@@ -3254,6 +3254,24 @@ async function principal() {
       const achadoAdmin = new URL(hrefAdmin).searchParams.get('text').match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
       assert.ok(achadoAdmin, 'o link com admin vai na mensagem do WhatsApp');
 
+      // 3) Convite de Super administrador (acesso total em todas as equipes).
+      await a.getByLabel('Super administrador (acesso total em todas as equipes)').check();
+      assert.equal(await a.getByLabel('Para quem é este convite?').isDisabled(), true, 'seletor de pessoa desabilitado no Super admin');
+      assert.equal(await a.getByLabel('Predial').isChecked(), true, 'Predial marcada automaticamente');
+      assert.equal(await a.getByLabel('Predial').isDisabled(), true, 'Predial travada no Super admin');
+      assert.equal(await a.getByLabel('Modo administrador').isChecked(), true, 'Modo admin marcado automaticamente');
+      assert.equal(await a.getByLabel('Modo administrador').isDisabled(), true, 'Modo admin travado no Super admin');
+      await a.evaluate(() => {
+        window.__copiadoSuper = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoSuper = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkSuper = await a.evaluate(() => window.__copiadoSuper);
+      assert.match(linkSuper, /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'link de Super administrador copiado');
+
       const abrirContextoD = async () => {
         const contexto = await navegador.newContext({
           viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
@@ -3318,8 +3336,45 @@ async function principal() {
           await dRestrito.goto(`${base}${rotaProibida}`);
           await dRestrito.getByText('Este ajuste não está disponível neste convite.').waitFor();
         }
+
+        // Upgrade de um aparelho restrito usando o convite de Super administrador restaura acesso total em ambas as equipes.
+        await dRestrito.goto(linkSuper);
+        await dRestrito.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await dRestrito.goto(`${base}#/ajustes/aparelho`);
+        assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), true, 'Super admin ativa Modo administrador');
+        await dRestrito.getByLabel('Quem usa este aparelho').waitFor();
+        await dRestrito.goto(`${base}#/ajustes/equipes`);
+        await dRestrito.getByRole('heading', { level: 1, name: 'Equipes' }).waitFor();
       } finally {
         await ctxRestrito.close();
+      }
+
+      // Aparelho novo com convite de Super administrador + proteção contra rebaixamento acidental.
+      const { contexto: ctxSuper, pagina: dSuper } = await abrirContextoD();
+      try {
+        await dSuper.goto(linkSuper);
+        await dSuper.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await dSuper.goto(`${base}#/ajustes/aparelho`);
+        assert.equal(await dSuper.getByLabel('Modo administrador').isChecked(), true, 'Super admin entra com Modo administrador ativo');
+        await dSuper.getByLabel('Modo administrador').uncheck();
+        await dSuper.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+        assert.equal(await dSuper.getByText('Modo só visualização').count(), 0, 'Predial não fica em modo só visualização');
+        await dSuper.getByLabel('Quem usa este aparelho').waitFor();
+        await dSuper.goto(`${base}#/pessoas`);
+        await dSuper.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
+        await dSuper.goto(`${base}#/mes`);
+        await dSuper.getByRole('link', { name: 'Montar a escala do mês' }).waitFor();
+
+        // Abrir um convite restrito no mesmo navegador pede confirmação e permite manter acesso.
+        await dSuper.goto(achadoPadrao[0]);
+        await dSuper.getByText(/Atenção: este convite reduz as permissões deste aparelho\./).waitFor();
+        assert.equal(new URL(dSuper.url()).hash, '#/entrar', 'convite que rebaixa acesso redireciona para confirmação');
+        await dSuper.getByRole('button', { name: 'Manter meu acesso', exact: true }).click();
+        await dSuper.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await dSuper.goto(`${base}#/ajustes/equipes`);
+        await dSuper.getByRole('heading', { level: 1, name: 'Equipes' }).waitFor();
+      } finally {
+        await ctxSuper.close();
       }
 
       // Agora com convite que inclui a permissão de Modo administrador.

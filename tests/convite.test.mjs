@@ -161,3 +161,32 @@ test('convite: perms filtra desconhecidas, preserva lista vazia e não vai no wi
   const legado = lerConvite(linkDoConvite(DADOS));
   assert.equal(Object.hasOwn(legado, 'perms'), false);
 });
+
+test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva ver e não vai no widget', () => {
+  const extra = {
+    dono: DADOS.dono,
+    repo: DADOS.repo,
+    caminho: 'predial.json',
+    token: DADOS.token,
+    chave: CHAVE,
+    equipe: 'Predial',
+  };
+  const link = linkDoConvite({
+    ...DADOS,
+    equipe: 'Eletrônica',
+    superAdmin: true,
+    pessoa: 'ana',
+    pessoaNome: 'Ana Lima',
+    somenteLeitura: true,
+    perms: ['widget'],
+    ver: [extra],
+  });
+  const lido = lerConvite(link);
+  assert.deepEqual(lido, {
+    ...DADOS,
+    equipe: 'Eletrônica',
+    superAdmin: true,
+    ver: [extra],
+  });
+  assert.equal(linkParaWidget(lido), linkParaWidget(DADOS));
+});

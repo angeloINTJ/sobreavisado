@@ -239,11 +239,11 @@ export class Equipes extends EventTarget {
     this.avisar(this.ativaId, 'equipe');
   }
 
-  async #entrarUma(convite, { nome, somenteLeitura = false, permissoes = null, selecionar = true } = {}) {
+  async #entrarUma(convite, { nome, somenteLeitura = false, permissoes = null, selecionar = true, superAdmin = false } = {}) {
     const nomeInformado = limparNomeDaEquipe(nome);
     const nomeDoConvite = nomeInformado || limparNomeDaEquipe(convite.equipe);
     const permissoesNorm = normalizarPermissoes(permissoes);
-    const conviteEfetivo = { ...convite, somenteLeitura };
+    const conviteEfetivo = { ...convite, somenteLeitura, ...(superAdmin ? { superAdmin: true } : {}) };
     const existente = this.todas.find(({ estado }) => estado.conexao
       && ['dono', 'repo', 'caminho'].every((campo) => estado.conexao[campo] === convite[campo]));
     if (existente) {
@@ -304,10 +304,68 @@ export class Equipes extends EventTarget {
   }
 
   /**
+   * Verdadeiro se aplicar este convite reduziria permissões ou travaria pessoa
+   * em alguma equipe já conectada neste aparelho.
+   */
+  rebaixariaAcesso(convite) {
+    if (!convite || convite.superAdmin === true) return false;
+    const alvos = [{
+      conexao: convite,
+      novoSomenteLeitura: convite.somenteLeitura === true,
+      novasPerms: Array.isArray(convite.perms) ? normalizarPermissoes(convite.perms) : null,
+      novaPessoa: Boolean(convite.pessoa),
+    }];
+    if (Array.isArray(convite.ver)) {
+      const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
+      for (const extra of convite.ver) {
+        alvos.push({
+          conexao: extra,
+          novoSomenteLeitura: true,
+          novasPerms: permsExtra,
+          novaPessoa: false,
+        });
+      }
+    }
+    for (const alvo of alvos) {
+      const existente = this.todas.find(({ estado }) => estado.conexao
+        && ['dono', 'repo', 'caminho'].every((campo) => estado.conexao[campo] === alvo.conexao[campo]));
+      if (!existente) continue;
+      const tinhaAdmin = existente.permissoes === null || existente.permissoes.includes('admin');
+      const teriaAdmin = alvo.novasPerms === null || alvo.novasPerms.includes('admin');
+      if (tinhaAdmin && !teriaAdmin) return true;
+      if (!existente.somenteLeitura && alvo.novoSomenteLeitura) return true;
+      if (existente.permissoes === null && Array.isArray(alvo.novasPerms)) return true;
+      if (!existente.estado.aparelho.euTravado && alvo.novaPessoa) return true;
+    }
+    return false;
+  }
+
+  /**
    * Entra em uma equipe por convite (e em eventuais equipes extras em `ver`
-   * como somente leitura), mantendo a equipe principal do convite ativa.
+   * como somente leitura, ou com acesso total no modo Super administrador),
+   * mantendo a equipe principal do convite ativa.
    */
   async entrarComConvite(convite, { nome } = {}) {
+    if (convite.superAdmin === true) {
+      const principal = await this.#entrarUma(convite, {
+        nome,
+        somenteLeitura: false,
+        permissoes: null,
+        selecionar: true,
+        superAdmin: true,
+      });
+      if (Array.isArray(convite.ver)) {
+        for (const extra of convite.ver) {
+          await this.#entrarUma(extra, {
+            somenteLeitura: false,
+            permissoes: null,
+            selecionar: false,
+            superAdmin: true,
+          });
+        }
+      }
+      return principal;
+    }
     const permsPrincipal = Array.isArray(convite.perms) ? [...convite.perms] : null;
     const principal = await this.#entrarUma(convite, {
       nome,

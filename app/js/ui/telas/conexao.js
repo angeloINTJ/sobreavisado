@@ -20,10 +20,11 @@ import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../..
 import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
-import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
+import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
-import { DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, podeVer } from '../permissoes.js';
+import { DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, podeUsarAdmin, podeVer } from '../permissoes.js';
+import { definirModoAdmin } from '../preferencias.js';
 
 /** O endereço do app, que vai no convite: a página sem o fragmento. */
 export function enderecoDoApp() {
@@ -133,6 +134,9 @@ export function telaConvite(ctx) {
     perm,
     caixa: h('input', { type: 'checkbox', name: 'perms', value: perm.id, checked: perm.padrao }),
   }));
+  const podeSuperAdmin = podeUsarAdmin(ctx);
+  const caixaSuperAdmin = podeSuperAdmin ? h('input', { type: 'checkbox', name: 'superAdmin' }) : null;
+  const ajudaVer = h('p', { class: 'campo-ajuda' });
   const lugarAcoes = h('div', { class: 'acoes' });
 
   const pessoaEscolhida = () => {
@@ -140,6 +144,22 @@ export function telaConvite(ctx) {
     return id ? ativas.find((pessoa) => pessoa.id === id) ?? null : null;
   };
   const dadosAtuais = () => {
+    if (caixaSuperAdmin?.checked) {
+      const ver = outrasLigadas.map((entrada) => ({
+        dono: entrada.estado.conexao.dono,
+        repo: entrada.estado.conexao.repo,
+        caminho: entrada.estado.conexao.caminho,
+        token: entrada.estado.conexao.token,
+        chave: entrada.estado.conexao.chave,
+        equipe: entrada.nome,
+      }));
+      return {
+        ...estado.conexao,
+        ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
+        superAdmin: true,
+        ...(ver.length > 0 ? { ver } : {}),
+      };
+    }
     const escolhida = pessoaEscolhida();
     const ver = caixasVer
       .filter(({ caixa }) => caixa.checked)
@@ -163,6 +183,11 @@ export function telaConvite(ctx) {
     };
   };
   const textoAtual = (escolhida) => {
+    if (caixaSuperAdmin?.checked) {
+      return outrasLigadas.length > 0
+        ? 'Convite de Super administrador para todas as equipes do sobreaviso. Abra no Chrome do celular:'
+        : 'Convite de Super administrador para a escala do sobreaviso. Abra no Chrome do celular:';
+    }
     const daEquipe = nomeEquipe ? ` de ${nomeEquipe}` : '';
     if (escolhida) {
       return `${primeiroNome(escolhida.nome)}, seu convite para a escala${daEquipe} do sobreaviso. Abra no Chrome do celular:`;
@@ -172,13 +197,37 @@ export function telaConvite(ctx) {
       : 'Convite para a escala do celular do sobreaviso. Abra no Chrome do celular:';
   };
 
+  const sincronizarModoSuperAdmin = () => {
+    const ativo = Boolean(caixaSuperAdmin?.checked);
+    if (seletorPessoa) {
+      if (ativo) seletorPessoa.value = '';
+      seletorPessoa.disabled = ativo;
+    }
+    for (const { caixa } of caixasVer) {
+      if (ativo) caixa.checked = true;
+      caixa.disabled = ativo;
+    }
+    for (const { caixa } of caixasPerms) {
+      if (ativo) caixa.checked = true;
+      caixa.disabled = ativo;
+    }
+  };
+
   const desenharAcoes = () => {
-    const escolhida = pessoaEscolhida();
+    const superAtivo = Boolean(caixaSuperAdmin?.checked);
+    const escolhida = superAtivo ? null : pessoaEscolhida();
     const link = linkDoConvite(dadosAtuais());
     const texto = textoAtual(escolhida);
-    ajudaPessoa.textContent = escolhida
-      ? `Ao abrir este link, o app já entra validado como ${escolhida.nome} (sem deixar trocar de pessoa em Ajustes).`
-      : 'Quem abrir escolhe o próprio nome no aparelho.';
+    if (superAtivo) {
+      ajudaPessoa.textContent = 'Super administrador não fica preso a uma pessoa e pode atuar em todas as equipes.';
+    } else {
+      ajudaPessoa.textContent = escolhida
+        ? `Ao abrir este link, o app já entra validado como ${escolhida.nome} (sem deixar trocar de pessoa em Ajustes).`
+        : 'Quem abrir escolhe o próprio nome no aparelho.';
+    }
+    ajudaVer.textContent = superAtivo
+      ? 'Todas as equipes conectadas entram com acesso total (leitura, edição e administrador).'
+      : 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.';
 
     const copiar = async () => {
       try {
@@ -214,7 +263,15 @@ export function telaConvite(ctx) {
   if (seletorPessoa) seletorPessoa.addEventListener('change', desenharAcoes);
   for (const { caixa } of caixasVer) caixa.addEventListener('change', desenharAcoes);
   for (const { caixa } of caixasPerms) caixa.addEventListener('change', desenharAcoes);
+  caixaSuperAdmin?.addEventListener('change', () => {
+    sincronizarModoSuperAdmin();
+    desenharAcoes();
+  });
   const aplicarPerfil = (todas) => {
+    if (caixaSuperAdmin) {
+      caixaSuperAdmin.checked = false;
+      sincronizarModoSuperAdmin();
+    }
     for (const { perm, caixa } of caixasPerms) caixa.checked = todas ? true : perm.padrao;
     desenharAcoes();
   };
@@ -236,13 +293,16 @@ export function telaConvite(ctx) {
         h('legend', {}, 'Equipes que também pode visualizar'),
         h('div', { class: 'pilha-curta' }, caixasVer.map(({ entrada, caixa }) =>
           h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)))),
-        h('p', { class: 'campo-ajuda' }, 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.')),
+        ajudaVer),
       h('fieldset', { class: 'campo' },
         h('legend', {}, 'Permissões deste convite'),
         h('div', { class: 'acoes' },
           botao({ rotulo: 'Padrão (usuário comum)', peso: 'discreto', aoClicar: () => aplicarPerfil(false) }),
           botao({ rotulo: 'Acesso completo', peso: 'discreto', aoClicar: () => aplicarPerfil(true) }),
         ),
+        caixaSuperAdmin && h('div', { class: 'pilha-curta' },
+          h('label', { class: 'caixa' }, caixaSuperAdmin, h('span', {}, 'Super administrador (acesso total em todas as equipes)')),
+          h('p', { class: 'campo-ajuda' }, 'Dá acesso completo de leitura, edição, ajustes e modo administrador em todas as equipes conectadas neste aparelho, sem trava de usuário.')),
         h('div', { class: 'pilha-curta' }, caixasPerms.map(({ perm, caixa }) =>
           h('label', { class: 'caixa', title: perm.ajuda }, caixa, h('span', {}, perm.rotulo)))),
         h('p', { class: 'campo-ajuda' }, 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
@@ -265,6 +325,7 @@ export function telaEntrar(ctx) {
   const titulo = 'Entrar na escala';
   const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const recebido = ctx.conviteRecebido;
+  const ehRebaixamento = Boolean(recebido?.rebaixamento);
   const colado = h('textarea', { name: 'convite', rows: '3', autocomplete: 'off', spellcheck: 'false' });
   const nome = h('input', {
     type: 'text',
@@ -273,16 +334,21 @@ export function telaEntrar(ctx) {
     maxlength: String(MAXIMO_DO_NOME),
     autocomplete: 'off',
   });
-  const enviar = botao({ rotulo: 'Entrar na escala', peso: 'primario', icone: 'entrar', tipo: 'submit' });
+  const enviar = ehRebaixamento
+    ? botao({ rotulo: 'Aplicar convite mesmo assim', peso: 'destrutivo', icone: 'entrar', tipo: 'submit' })
+    : botao({ rotulo: 'Entrar na escala', peso: 'primario', icone: 'entrar', tipo: 'submit' });
 
   const entrar = async (convite) => {
     const voltar = emCurso(enviar, 'Entrando…');
     try {
       if (equipes) await equipes.entrarComConvite(convite, { nome: nome.value });
       else await estado.entrarComConvite(convite);
+      if (convite.superAdmin === true) definirModoAdmin(true);
       ctx.conviteRecebido = null;
       const atual = equipes ? equipes.estado : estado;
-      if (convite.pessoa && atual.aparelho.eu === convite.pessoa) {
+      if (convite.superAdmin === true) {
+        avisar('Pronto: acesso de Super administrador ativado em todas as equipes.');
+      } else if (convite.pessoa && atual.aparelho.eu === convite.pessoa) {
         avisar(`Pronto: você entrou como ${nomeDe(atual.documento, atual.aparelho.eu)}.`);
       } else {
         avisar('Pronto: este aparelho está na escala.');
@@ -299,14 +365,21 @@ export function telaEntrar(ctx) {
   if (recebido?.erro) {
     formulario.append(faixa(recebido.erro, 'perigo'));
   }
+  if (ehRebaixamento) {
+    formulario.append(faixa(
+      'Atenção: este convite reduz as permissões deste aparelho. Ele já tem acesso amplo a pelo menos uma equipe deste convite. Para testar o convite de um colega sem perder seu acesso de administrador, abra o link em uma aba anônima.',
+      'perigo',
+    ));
+  }
   if (recebido?.convite) {
-    const { dono, repo, caminho, pessoa, pessoaNome } = recebido.convite;
+    const { dono, repo, caminho, pessoa, pessoaNome, superAdmin } = recebido.convite;
     const jaExiste = equipes?.todas.some(({ estado: est }) => est.conexao
       && est.conexao.dono === dono && est.conexao.repo === repo && est.conexao.caminho === caminho);
     const temDados = equipes && (equipes.todas.length > 1 || equipes.algumaLigada
       || pessoasAtivas(equipes.estado.documento).length > 0 || Object.keys(equipes.estado.documento.dias).length > 0);
     formulario.append(
       h('p', { class: 'corpo-texto' }, `Este convite liga o app à escala do sobreaviso guardada em ${dono}/${repo}, no GitHub.`),
+      superAdmin && faixa('Convite de Super administrador. Libera acesso total e modo administrador em todas as equipes incluídas.', 'positivo'),
       pessoa && faixa(pessoaNome
         ? `Convite pessoal para ${pessoaNome}. O app já entra validado com o seu nome.`
         : 'Convite pessoal. O app já entra validado com o seu nome.', 'positivo'),
@@ -318,9 +391,14 @@ export function telaEntrar(ctx) {
       campo({ id: 'entrar-convite', rotulo: 'Convite', controle: colado }),
     );
   }
+  const acoes = ehRebaixamento
+    ? h('div', { class: 'acoes' },
+      botao({ rotulo: 'Manter meu acesso', peso: 'primario', aoClicar: () => { ctx.conviteRecebido = null; ctx.navegar('#/'); } }),
+      enviar)
+    : h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' }));
   formulario.append(
     campo({ id: 'entrar-nome', rotulo: 'Nome da equipe', opcional: true, controle: nome, ajuda: 'Por exemplo: Eletrônica ou Predial.' }),
-    h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/' }))),
+    h('div', {}, resultado, acoes),
   );
 
   formulario.addEventListener('submit', async (evento) => {
@@ -330,11 +408,23 @@ export function telaEntrar(ctx) {
       await entrar(recebido.convite);
       return;
     }
+    let lido;
     try {
-      await entrar(lerConvite(colado.value));
+      lido = lerConvite(colado.value);
     } catch (erro) {
       mostrarErros(formulario, { convite: erro.message });
+      return;
     }
+    if (equipes?.rebaixariaAcesso(lido)) {
+      const ok = await confirmar({
+        titulo: 'Reduzir permissões deste aparelho?',
+        texto: 'Este aparelho já tem acesso amplo a uma ou mais equipes deste convite. Para testar o convite de um colega sem perder seu acesso, use uma aba anônima.',
+        rotulo: 'Aplicar mesmo assim',
+        destrutivo: true,
+      });
+      if (!ok) return;
+    }
+    await entrar(lido);
   });
 
   return {
