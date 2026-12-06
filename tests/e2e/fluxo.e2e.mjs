@@ -1137,18 +1137,22 @@ async function principal() {
       await capturar(a, '13f-mes-aceito');
     });
 
-    await passo('a tela Agora mostra quem o domínio diz que está de sobreaviso, com o WhatsApp', async () => {
+    await passo('a tela Agora mostra quem o domínio diz que está de sobreaviso, com o WhatsApp na caixa de detalhes', async () => {
       await a.goto(base);
       const documento = await lerDoArmazem(a, 'documento');
       const esperado = plantaoAgora(documento, AGORA, { horaPassagem: ajustesDe(documento).horaPassagem });
       const nome = documento.pessoas[esperado.pessoa].nome;
       await a.getByRole('heading', { level: 1, name: nome }).waitFor();
+      await capturar(a, '06-agora');
       const telefone = documento.pessoas[esperado.pessoa].telefone;
       if (telefone) {
-        const href = await a.getByRole('link', { name: 'Mandar mensagem no WhatsApp' }).getAttribute('href');
+        await a.locator('.agora-cartao-botao').click();
+        const folha = a.locator('dialog.folha');
+        const href = await folha.getByRole('link', { name: 'Mandar mensagem no WhatsApp' }).getAttribute('href');
         assert.equal(href, `https://wa.me/${telefone}`);
+        await folha.getByRole('button', { name: 'Fechar' }).click();
+        await folha.waitFor({ state: 'detached' });
       }
-      await capturar(a, '06-agora');
     });
 
     await passo('a folha do dia: no dia de outra pessoa, "Mandar mensagem"; no dia de Ana, escolhida ali mesmo, "Passar" e "Trocar"; o dia que passou é só leitura', async () => {
@@ -3504,36 +3508,40 @@ async function principal() {
       };
 
       const medirCartoesAgora = () => a.evaluate(() => ({
-        cartoes: [...document.querySelectorAll('.agora-equipes > .cartao.agora')].map((el) => {
+        cartoes: [...document.querySelectorAll('.agora-equipes > .cartao.agora-destaque')].map((el) => {
           const r = el.getBoundingClientRect();
           return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
         }),
-        cabecas: [...document.querySelectorAll('.agora-equipes .agora-equipe-cabeca')].map((el) => {
-          const r = el.getBoundingClientRect();
-          return { height: Math.round(r.height) };
-        }),
       }));
 
-      // 1) No celular (390x844), trocar de equipe mantém a altura dos cartões e cabeçalhos exatamente igual e nomes curtos cabem na semana.
+      // 1) No celular (390x844), os cartões das equipes ficam lado a lado com mesma altura, sem botões de troca, e todas as semanas aparecem abaixo.
       await a.goto(`${base}#/`);
-      await a.locator('.agora-equipes > .cartao.agora').nth(1).waitFor();
+      await a.locator('.agora-equipes > .cartao.agora-destaque').nth(1).waitFor();
+      assert.equal(await a.getByRole('button', { name: 'Ver semana' }).count(), 0, 'Agora não tem botão Ver semana');
+      assert.equal(await a.getByText('Em exibição').count(), 0, 'Agora não tem selo Em exibição');
+      assert.equal(await a.locator('[aria-label="Detalhes da equipe"]').count(), 0, 'Agora não tem chips de troca de equipe');
+      await a.getByRole('heading', { level: 2, name: 'Esta semana · Eletrônica', exact: true }).waitFor();
+      await a.getByRole('heading', { level: 2, name: 'Esta semana · Predial', exact: true }).waitFor();
+
       const mobAntes = await medirCartoesAgora();
-      await semColisao('.agora-equipe-cabeca, .agora-depois, .acoes, .nav ul', 'Agora (celular)');
+      assert.equal(mobAntes.cartoes.length, 2);
+      assert.ok(Math.abs(mobAntes.cartoes[0].y - mobAntes.cartoes[1].y) <= 1, 'celular: cartões das equipes ficam lado a lado');
+      assert.ok(Math.abs(mobAntes.cartoes[0].height - mobAntes.cartoes[1].height) <= 1, 'celular: cartões têm a mesma altura');
+      await semColisao('.agora-destaque-topo, .acoes, .nav ul', 'Agora (celular)');
       const brunoTruncado = await a.evaluate(() =>
         [...document.querySelectorAll('.semana-dia-pessoa')].some((el) => el.textContent === 'Bruno' && el.scrollWidth > el.clientWidth + 1));
       assert.equal(brunoTruncado, false, 'celular: "Bruno" cabe inteiro na faixa da semana');
 
-      await a.locator('.agora-equipes').getByRole('button', { name: 'Ver semana', exact: true }).click();
-      await a.locator('.agora-equipes > .cartao.agora[data-ativa="true"] .agora-equipe-nome', { hasText: 'Predial' }).waitFor();
+      // Trocar pelo seletor de equipe da barra superior mantém altura dos cartões idêntica.
+      await a.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
       const mobDepois = await medirCartoesAgora();
-      assert.deepEqual(mobDepois.cabecas, mobAntes.cabecas, 'celular: altura do cabeçalho dos cartões não muda ao trocar equipe');
-      assert.deepEqual(mobDepois.cartoes.map((c) => c.height), mobAntes.cartoes.map((c) => c.height), 'celular: altura dos cartões não muda ao trocar equipe');
+      assert.deepEqual(mobDepois.cartoes.map((c) => c.height), mobAntes.cartoes.map((c) => c.height), 'celular: altura dos cartões não muda ao trocar equipe no topo');
 
-      // 2) Em tela grande (1280x800), painéis usam grade de computador sem quebra indevida nem colisão.
+      // 2) Em tela grande (1280x800), painéis usam grade de computador, detalhes abrem na caixa sobreposta e sem colisão.
       await a.setViewportSize({ width: 1280, height: 800 });
       try {
         await a.goto(`${base}#/`);
-        await a.locator('.agora-equipes > .cartao.agora').nth(1).waitFor();
+        await a.locator('.agora-equipes > .cartao.agora-destaque').nth(1).waitFor();
         assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Agora');
         const deskAntes = await medirCartoesAgora();
         assert.equal(deskAntes.cartoes.length, 2);
@@ -3541,12 +3549,10 @@ async function principal() {
         assert.ok(deskAntes.cartoes[1].x > deskAntes.cartoes[0].x, 'desktop: segundo cartão fica à direita do primeiro');
         assert.ok(Math.abs(deskAntes.cartoes[0].height - deskAntes.cartoes[1].height) <= 1, 'desktop: cartões irmãos têm a mesma altura');
 
-        await a.locator('.agora-equipes').getByRole('button', { name: 'Ver semana', exact: true }).click();
-        await a.locator('.agora-equipes > .cartao.agora[data-ativa="true"] .agora-equipe-nome', { hasText: 'Eletrônica' }).waitFor();
+        await a.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
         const deskDepois = await medirCartoesAgora();
-        assert.deepEqual(deskDepois.cabecas, deskAntes.cabecas, 'desktop: altura do cabeçalho dos cartões não muda ao trocar equipe');
-        assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe');
-        await semColisao('.agora-equipe-cabeca, .agora-depois, .acoes, .nav ul', 'Agora (desktop)');
+        assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe no topo');
+        await semColisao('.agora-destaque-topo, .acoes, .nav ul', 'Agora (desktop)');
         const agoraPaineis = await a.evaluate(() => {
           const pri = document.querySelector('.grade-painel > .painel-principal')?.getBoundingClientRect();
           const lat = document.querySelector('.grade-painel > .painel-lateral')?.getBoundingClientRect();
@@ -3555,6 +3561,17 @@ async function principal() {
         assert.ok(agoraPaineis.latX > agoraPaineis.priX, 'desktop: Próximos dias fica ao lado da semana');
         assert.ok(agoraPaineis.latW <= 360, `desktop: painel lateral compacto (<= 360px), deu ${agoraPaineis.latW}`);
         await capturar(a, '20-desktop-agora');
+
+        // Clicar no cartão abre a caixa sobreposta com detalhes (prazo, Depois e WhatsApp).
+        await a.locator('.agora-equipes .agora-cartao-botao').first().click();
+        const folhaAgora = a.locator('dialog.folha');
+        await folhaAgora.getByRole('heading', { level: 2, name: 'Eletrônica' }).waitFor();
+        await folhaAgora.getByText('Ana Lima').waitFor();
+        await folhaAgora.getByText(/^Até /).waitFor();
+        await folhaAgora.getByText('Depois', { exact: true }).waitFor();
+        await folhaAgora.getByRole('link', { name: 'Mandar mensagem no WhatsApp' }).waitFor();
+        await folhaAgora.getByRole('button', { name: 'Fechar' }).click();
+        await folhaAgora.waitFor({ state: 'detached' });
 
         await a.goto(`${base}#/mes`);
         await a.locator('.calendario').waitFor();

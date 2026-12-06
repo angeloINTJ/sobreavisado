@@ -31,7 +31,7 @@ import {
   DIAS_CURTOS, diaLongo, emQuantoTempo, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
 } from '../../dominio/textos.js';
 import { avisoDeConflito } from '../ausencia.js';
-import { botao, estadoVazio, secao } from '../componentes.js';
+import { abrirFolha, botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
@@ -46,68 +46,129 @@ function pessoaDe(documento, id) {
   return id && documento.pessoas[id] ? { id, ...documento.pessoas[id] } : null;
 }
 
-/** O cartão de quem está com o celular agora. */
+/** Texto do prazo do plantão atual. */
+function textoDoPrazo(plantao, agora, pessoa, proxima) {
+  if (!plantao.fimEm) {
+    return [h('p', { class: 'apoio-texto' }, pessoa ? 'Nenhuma troca marcada nos próximos dois meses.' : 'Ninguém escalado nos próximos dois meses.')];
+  }
+  if (pessoa) {
+    return [
+      h('p', { class: 'agora-prazo' }, `Até ${quandoMuda(plantao.fimEm, agora)}`),
+      h('p', { class: 'apoio-texto' }, `O celular muda de mão ${emQuantoTempo(plantao.fimEm, agora)}.`),
+    ];
+  }
+  return [
+    h('p', { class: 'agora-prazo' }, `${primeiroNome(proxima?.nome ?? 'Alguém')} assume ${quandoMuda(plantao.fimEm, agora)}`),
+    h('p', { class: 'apoio-texto' }, `${maiuscula(emQuantoTempo(plantao.fimEm, agora))}.`),
+  ];
+}
+
+/** Abre a caixa sobreposta com os detalhes do plantão atual e ações da pessoa. */
+function abrirDetalhesDoPlantao(ctx, { id, nome, estado, somenteLeitura }) {
+  const { agora, equipes } = ctx;
+  const documento = estado.documento;
+  const { horaPassagem } = ajustesDe(documento);
+  const semPessoas = pessoasAtivas(documento).length === 0;
+  const plantao = plantaoAgora(documento, agora, { horaPassagem });
+  const pessoa = semPessoas ? null : pessoaDe(documento, plantao.pessoa);
+  const conversa = pessoa?.telefone ? linkDoWhatsApp(pessoa.telefone) : null;
+  const proxima = semPessoas ? null : pessoaDe(documento, plantao.proxima);
+
+  abrirFolha({
+    titulo: nome || 'De sobreaviso agora',
+    conteudo: (fechar) => {
+      let acaoPrincipal = null;
+      if (semPessoas && !somenteLeitura && podeVer(ctx, 'pessoas', id)) {
+        acaoPrincipal = botao({
+          rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais',
+          aoClicar: async () => {
+            fechar();
+            if (id && equipes) await equipes.selecionar(id);
+            ctx.navegar('#/pessoas/nova');
+          },
+        });
+      } else if (conversa) {
+        acaoPrincipal = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank' });
+      } else if (pessoa && !somenteLeitura && podeVer(ctx, 'pessoas', id)) {
+        acaoPrincipal = botao({
+          rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario',
+          aoClicar: async () => {
+            fechar();
+            if (id && equipes) await equipes.selecionar(id);
+            ctx.navegar(`#/pessoas/${pessoa.id}`);
+          },
+        });
+      } else if (!semPessoas && !pessoa && !somenteLeitura) {
+        acaoPrincipal = botao({
+          rotulo: 'Abrir o dia de hoje', peso: 'primario', icone: 'mes',
+          aoClicar: async () => {
+            fechar();
+            if (id && equipes) await equipes.selecionar(id);
+            abrirDia({ ...ctx, estado }, plantao.dia);
+          },
+        });
+      }
+
+      const verMes = id && equipes && equipes.todas.length > 1 && botao({
+        rotulo: `Ver mês de ${nome}`, peso: 'secundario', icone: 'mes',
+        aoClicar: async () => {
+          fechar();
+          await equipes.selecionar(id);
+          ctx.navegar('#/mes');
+        },
+      });
+
+      const prazo = semPessoas
+        ? [h('p', { class: 'apoio-texto' }, 'Ninguém no revezamento ainda.')]
+        : textoDoPrazo(plantao, agora, pessoa, proxima);
+
+      return h('div', { class: 'pilha' },
+        h('div', { class: 'agora-pessoa' },
+          avatar(pessoa, 96),
+          h('div', { class: 'agora-texto' },
+            h('p', { class: 'agora-nome-equipe' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
+            somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
+            prazo,
+          ),
+        ),
+        pessoa && plantao.ate && h('div', { class: 'agora-depois' },
+          h('span', { class: 'rotulo-texto' }, 'Depois'),
+          avatar(proxima, 32),
+          h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
+        ),
+        (acaoPrincipal || verMes) && h('div', { class: 'acoes' }, acaoPrincipal, verMes),
+      );
+    },
+  });
+}
+
+/** O cartão em destaque de quem está com o celular agora (equipe única). */
 function cartaoDeAgora(ctx) {
-  const { estado, agora } = ctx;
+  const { estado, agora, equipes } = ctx;
   const documento = estado.documento;
   const { horaPassagem } = ajustesDe(documento);
   const plantao = plantaoAgora(documento, agora, { horaPassagem });
   const pessoa = pessoaDe(documento, plantao.pessoa);
-  const conversa = pessoa?.telefone ? linkDoWhatsApp(pessoa.telefone) : null;
-  const proxima = pessoaDe(documento, plantao.proxima);
+  const somenteLeitura = !podeEditarEquipe(ctx);
 
-  const foto = conversa
-    ? h('a', { class: 'agora-foto', href: conversa, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Mandar mensagem para ${pessoa.nome} no WhatsApp` }, avatar(pessoa, 96))
-    : h('span', { class: 'agora-foto' }, avatar(pessoa, 96));
-
-  let prazo;
-  if (!plantao.fimEm) {
-    prazo = h('p', { class: 'apoio-texto' }, pessoa ? 'Nenhuma troca marcada nos próximos dois meses.' : 'Ninguém escalado nos próximos dois meses.');
-  } else if (pessoa) {
-    prazo = [
-      h('p', { class: 'agora-prazo' }, `Até ${quandoMuda(plantao.fimEm, agora)}`),
-      h('p', { class: 'apoio-texto' }, `O celular muda de mão ${emQuantoTempo(plantao.fimEm, agora)}.`),
-    ];
-  } else {
-    // Ninguém agora: o que importa é quem assume, e quando. (Depois de um bloco
-    // sem ninguém vem sempre alguém: blocos vizinhos têm pessoas diferentes.)
-    prazo = [
-      h('p', { class: 'agora-prazo' }, `${primeiroNome(proxima?.nome ?? 'Alguém')} assume ${quandoMuda(plantao.fimEm, agora)}`),
-      h('p', { class: 'apoio-texto' }, `${maiuscula(emQuantoTempo(plantao.fimEm, agora))}.`),
-    ];
-  }
-
-  let acao;
-  const podeEditar = podeEditarEquipe(ctx);
-  if (conversa) {
-    acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa && podeVer(ctx, 'pessoas')) {
-    acao = botao({ rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', href: `#/pessoas/${pessoa.id}`, largo: true });
-  } else if (!pessoa && podeEditar) {
-    acao = botao({ rotulo: 'Abrir o dia de hoje', peso: 'primario', icone: 'mes', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
-  }
-
-  return h('section', { class: 'cartao agora', 'aria-labelledby': 'agora-nome' },
-    h('p', { class: 'agora-rotulo' }, 'De sobreaviso agora'),
-    h('div', { class: 'agora-pessoa' },
-      foto,
-      h('div', { class: 'agora-texto' },
-        h('h1', { id: 'agora-nome', class: 'agora-nome', tabindex: '-1' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
-        prazo,
-      ),
-    ),
-    acao,
-    pessoa && plantao.ate && h('div', { class: 'agora-depois' },
-      h('span', { class: 'rotulo-texto' }, 'Depois'),
-      avatar(proxima, 32),
-      h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
-    ),
+  return h('section', { class: 'cartao agora agora-destaque agora-destaque-unica', 'aria-labelledby': 'agora-nome' },
+    h('button', {
+      type: 'button',
+      class: 'agora-cartao-botao',
+      'aria-label': `${pessoa ? pessoa.nome : 'Ninguém escalado'}. Ver detalhes`,
+      onclick: () => abrirDetalhesDoPlantao(ctx, { id: equipes?.ativa.id, nome: null, estado, somenteLeitura }),
+    },
+    avatar(pessoa, 128),
+    h('div', { class: 'agora-destaque-texto' },
+      h('p', { class: 'agora-rotulo' }, 'De sobreaviso agora'),
+      h('h1', { id: 'agora-nome', class: 'agora-nome', tabindex: '-1' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
+    )),
   );
 }
 
 /** A faixa da semana: sete dias com a foto de quem fica com o celular. */
-export function faixaDaSemana(ctx, chave) {
-  const { estado, agora } = ctx;
+export function faixaDaSemana(ctx, chave, equipeId = null) {
+  const { estado, agora, equipes } = ctx;
   const documento = estado.documento;
   const { primeiroDia } = ajustesDe(documento);
   const hoje = chaveDe(agora);
@@ -118,7 +179,10 @@ export function faixaDaSemana(ctx, chave) {
         h('button', {
           class: 'semana-dia', type: 'button', 'aria-current': dia.hoje ? 'date' : null,
           'aria-label': `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${pessoa ? pessoa.nome : 'ninguém'}`,
-          onclick: () => abrirDia(ctx, dia.chave),
+          onclick: async () => {
+            if (equipeId && equipes && equipes.ativa.id !== equipeId) await equipes.selecionar(equipeId);
+            abrirDia({ ...ctx, estado }, dia.chave);
+          },
         },
         h('span', { class: 'semana-dia-nome' }, DIAS_CURTOS[diaDaSemana(dia.chave)]),
         h('span', { class: 'semana-dia-numero' }, String(Number(dia.chave.slice(8)))),
@@ -152,103 +216,33 @@ function meusDias(ctx) {
   return bloco;
 }
 
-/** O cartão de sobreaviso de uma equipe quando há múltiplas equipes no aparelho. */
-function cartaoDaEquipe(ctx, entrada, ativaId) {
-  const { equipes, agora } = ctx;
+/** O cartão em destaque de quem está de sobreaviso em uma equipe. */
+function cartaoDaEquipe(ctx, entrada) {
+  const { agora } = ctx;
   const { id, nome, estado, somenteLeitura: equipeLeitura } = entrada;
-  const ativa = id === ativaId;
   const somenteLeitura = Boolean(equipeLeitura && !adminAtivo(ctx, id));
   const documento = estado.documento;
   const { horaPassagem } = ajustesDe(documento);
+  const semPessoas = pessoasAtivas(documento).length === 0;
+  const plantao = semPessoas ? null : plantaoAgora(documento, agora, { horaPassagem });
+  const pessoa = plantao ? pessoaDe(documento, plantao.pessoa) : null;
+  const rotuloPessoa = pessoa ? pessoa.nome : 'Ninguém escalado';
 
-  const cabeca = h('div', { class: 'agora-equipe-cabeca' },
-    h('div', { class: 'agora-equipe-identidade' },
-      h('h2', { class: 'agora-equipe-nome' }, nome),
-      somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
-    ),
-    h('div', { class: 'agora-equipe-acoes' },
-      ativa
-        ? h('span', { class: 'selo selo-positivo' }, 'Em exibição')
-        : botao({ rotulo: 'Ver semana', peso: 'discreto', aoClicar: () => equipes.selecionar(id) }),
-    ),
-  );
-
-  if (pessoasAtivas(documento).length === 0) {
-    const cadastrar = !somenteLeitura && podeVer(ctx, 'pessoas', id) && botao({
-      rotulo: 'Cadastrar pessoa', peso: ativa ? 'primario' : 'secundario', icone: 'mais', largo: true,
-      aoClicar: async () => {
-        await equipes.selecionar(id);
-        ctx.navegar('#/pessoas/nova');
-      },
-    });
-    return h('section', { class: 'cartao agora', dataset: { ativa: ativa ? 'true' : null } },
-      cabeca,
-      h('p', { class: 'apoio-texto' }, 'Ninguém no revezamento ainda.'),
-      cadastrar && h('div', { class: 'agora-equipe-rodape' }, cadastrar),
-    );
-  }
-
-  const plantao = plantaoAgora(documento, agora, { horaPassagem });
-  const pessoa = pessoaDe(documento, plantao.pessoa);
-  const conversa = pessoa?.telefone ? linkDoWhatsApp(pessoa.telefone) : null;
-  const proxima = pessoaDe(documento, plantao.proxima);
-
-  const foto = conversa
-    ? h('a', { class: 'agora-foto', href: conversa, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Mandar mensagem para ${pessoa.nome} no WhatsApp` }, avatar(pessoa, 64))
-    : h('span', { class: 'agora-foto' }, avatar(pessoa, 64));
-
-  let prazo;
-  if (!plantao.fimEm) {
-    prazo = h('p', { class: 'apoio-texto' }, pessoa ? 'Nenhuma troca marcada nos próximos dois meses.' : 'Ninguém escalado nos próximos dois meses.');
-  } else if (pessoa) {
-    prazo = [
-      h('p', { class: 'agora-prazo' }, `Até ${quandoMuda(plantao.fimEm, agora)}`),
-      h('p', { class: 'apoio-texto' }, `O celular muda de mão ${emQuantoTempo(plantao.fimEm, agora)}.`),
-    ];
-  } else {
-    prazo = [
-      h('p', { class: 'agora-prazo' }, `${primeiroNome(proxima?.nome ?? 'Alguém')} assume ${quandoMuda(plantao.fimEm, agora)}`),
-      h('p', { class: 'apoio-texto' }, `${maiuscula(emQuantoTempo(plantao.fimEm, agora))}.`),
-    ];
-  }
-
-  let acao;
-  if (conversa) {
-    acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: ativa ? 'primario' : 'secundario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa && !somenteLeitura && podeVer(ctx, 'pessoas', id)) {
-    acao = botao({
-      rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', largo: true,
-      aoClicar: async () => {
-        await equipes.selecionar(id);
-        ctx.navegar(`#/pessoas/${pessoa.id}`);
-      },
-    });
-  } else if (!pessoa && !somenteLeitura) {
-    acao = botao({
-      rotulo: 'Abrir o dia de hoje', peso: ativa ? 'primario' : 'secundario', icone: 'mes', largo: true,
-      aoClicar: async () => {
-        await equipes.selecionar(id);
-        abrirDia({ ...ctx, estado }, plantao.dia);
-      },
-    });
-  }
-
-  const depois = pessoa && plantao.ate && h('div', { class: 'agora-depois' },
-    h('span', { class: 'rotulo-texto' }, 'Depois'),
-    avatar(proxima, 32),
-    h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
-  );
-
-  return h('section', { class: 'cartao agora', dataset: { ativa: ativa ? 'true' : null } },
-    cabeca,
-    h('div', { class: 'agora-pessoa' },
-      foto,
-      h('div', { class: 'agora-texto' },
-        h('p', { class: 'agora-nome-equipe' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
-        prazo,
+  return h('section', { class: 'cartao agora agora-destaque' },
+    h('button', {
+      type: 'button',
+      class: 'agora-cartao-botao',
+      'aria-label': `${nome}: ${rotuloPessoa}. Ver detalhes`,
+      onclick: () => abrirDetalhesDoPlantao(ctx, { id, nome, estado, somenteLeitura }),
+    },
+    avatar(pessoa, 128),
+    h('div', { class: 'agora-destaque-texto' },
+      h('div', { class: 'agora-destaque-topo' },
+        h('h2', { class: 'agora-equipe-nome' }, nome),
+        somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
       ),
-    ),
-    (acao || depois) && h('div', { class: 'agora-equipe-rodape' }, acao, depois),
+      h('p', { class: 'agora-nome-destaque' }, rotuloPessoa),
+    )),
   );
 }
 
@@ -260,25 +254,25 @@ export function telaAgora(ctx) {
   const { equipes, estado, agora } = ctx;
   if (equipes && equipes.todas.length > 1) {
     const ativa = equipes.ativa;
-    const cartoes = equipes.todas.map((entrada) => cartaoDaEquipe(ctx, entrada, ativa.id));
-    const seletor = h('div', { class: 'chips', role: 'group', 'aria-label': 'Detalhes da equipe' },
-      equipes.todas.map(({ id, nome }) => h('button', {
-        class: 'chip', type: 'button', 'aria-pressed': id === ativa.id ? 'true' : 'false',
-        onclick: () => equipes.selecionar(id),
-      }, nome)));
+    const cartoes = equipes.todas.map((entrada) => cartaoDaEquipe(ctx, entrada));
+    const semanas = equipes.todas
+      .filter((entrada) => pessoasAtivas(entrada.estado.documento).length > 0)
+      .map((entrada) => secao(
+        `Esta semana · ${entrada.nome}`,
+        faixaDaSemana({ ...ctx, estado: entrada.estado }, chaveDe(agora), entrada.id),
+      ));
     const conteudo = [
       h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'De sobreaviso agora')),
       h('div', { class: 'agora-equipes' }, cartoes),
-      seletor,
       faixaSomenteLeitura(ctx),
+      faixaDaHora(ctx),
+      faixasDasPropostas(ctx),
     ];
-    if (pessoasAtivas(ativa.estado.documento).length > 0) {
+    if (semanas.length > 0 || pessoasAtivas(ativa.estado.documento).length > 0) {
       conteudo.push(
-        faixaDaHora(ctx),
-        faixasDasPropostas(ctx),
         h('div', { class: 'grade-painel' },
           h('div', { class: 'painel-principal' },
-            secao(`Esta semana · ${ativa.nome}`, faixaDaSemana(ctx, chaveDe(agora))),
+            semanas.length > 0 && h('div', { class: 'agora-semanas' }, semanas),
             avisoDeConflito(ctx),
           ),
           h('div', { class: 'painel-lateral' },

@@ -44,7 +44,7 @@ const QUALIDADE = 0.82;
 /**
  * O avatar de uma pessoa.
  * @param {{nome: string, foto: string|null}|null} pessoa null = ninguém
- * @param {24|32|40|64|96} [tamanho]
+ * @param {24|32|40|64|96|128} [tamanho]
  * @returns {HTMLElement} decorativo (aria-hidden): quem o usa diz o nome em texto
  */
 export function avatar(pessoa, tamanho = 40) {
