@@ -8,9 +8,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
 <meta name="referrer" content="no-referrer" />
 <meta name="robots" content="noindex" />
-<!-- No iPhone, a página posta na tela de início abre sem a barra do Safari: é o
-     modo "app da tela de início" da prova. Ela não tem manifesto, para não
-     virar um segundo app instalável no Android. -->
+<!-- Manifesto próprio (scope ./) para o Chrome no Android conseguir instalar
+     a página em display-mode: standalone, separada do app principal, e provar
+     o modo "app da tela de início". As meta tags mantêm o suporte no iOS. -->
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#f6f6f4" />
+<meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Prova da passkey" />
 <title>Prova da passkey · Sobreavisado</title>

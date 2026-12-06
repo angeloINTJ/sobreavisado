@@ -160,6 +160,16 @@ async function principal() {
       assert.equal(await pagina.evaluate(() => Boolean(navigator.serviceWorker.controller)), true, 'a página está no escopo do service worker');
       assert.equal(await pagina.locator('#app').count(), 0, 'não é o index.html do app');
       await pagina.getByText('Aberta numa aba do navegador.', { exact: false }).waitFor();
+      assert.equal(await pagina.locator('link[rel="manifest"]').getAttribute('href'), 'manifest.webmanifest', 'manifesto próprio da prova');
+      const manifesto = await pagina.evaluate(async () => {
+        const resposta = await fetch('./manifest.webmanifest');
+        return { ok: resposta.ok, dados: await resposta.json() };
+      });
+      assert.equal(manifesto.ok, true, 'o manifesto responde');
+      assert.equal(manifesto.dados.display, 'standalone');
+      assert.equal(manifesto.dados.scope, './');
+      assert.equal(manifesto.dados.start_url, './');
+      assert.equal(manifesto.dados.id, './');
       const guardados = await pagina.evaluate(async () => {
         const urls = [];
         for (const nome of await caches.keys()) for (const pedido of await (await caches.open(nome)).keys()) urls.push(pedido.url);
@@ -381,7 +391,7 @@ async function principal() {
 
     await passo('nada sai da origem, tudo é GET, e não há exceção, erro de console nem violação de CSP', async () => {
       // O registro não está vazio: ele viu a página, o módulo do domínio e os GET que conferem a rede.
-      for (const trecho of ['/prova/prova.js', '/js/dominio/assinatura.js', '/prova/?espera=', '/prova/?rede=']) {
+      for (const trecho of ['/prova/prova.js', '/prova/manifest.webmanifest', '/js/dominio/assinatura.js', '/prova/?espera=', '/prova/?rede=']) {
         assert.ok(pedidos.some(({ url }) => url.includes(trecho)), `o pedido de ${trecho} foi visto`);
       }
       const deFora = pedidos.filter(({ url }) => !url.startsWith(origem));
