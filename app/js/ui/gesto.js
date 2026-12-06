@@ -16,7 +16,7 @@ const LIMIAR_MOVIMENTO = 10;
 const LIMIAR_SUPRESSAO = 16;
 const JANELA_TOUCH_APOS_POINTER = 500;
 const DURACAO_TRANSICAO_MS = 240;
-const FALLBACK_TRANSICAO_MS = 280;
+const FALLBACK_TRANSICAO_MS = 320;
 
 /**
  * Decide se um deslocamento (dx, dy) no tempo dt (ms) configura deslize
@@ -100,6 +100,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     painelAnt = criarPainel(criarVizinho(deslocamento - 1), true);
     painelProx = criarPainel(criarVizinho(deslocamento + 1), true);
     definirInerte(painelCentro, false);
+    trilho.classList.add('ativo');
     trilho.replaceChildren(painelAnt, painelCentro, painelProx);
     trilho.style.transition = 'none';
     trilho.style.transform = 'translate3d(-100%, 0, 0)';
@@ -131,6 +132,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     definirInerte(painelCentro, false);
     painelAnt = null;
     painelProx = null;
+    trilho.classList.remove('ativo');
     trilho.style.transition = '';
     trilho.style.transform = '';
     trilho.replaceChildren(painelCentro);
@@ -178,11 +180,18 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     let ativo = true;
     let travado = false;
     let xRef = x0;
+    let larguraCache = 0;
+    let rafId = null;
+    let pendenteDx = 0;
     deslocamentoCont = 0;
 
     function limpar() {
       if (!ativo) return;
       ativo = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       if (tipo === 'pointer') {
         window.removeEventListener('pointermove', aoMoverPointer);
         window.removeEventListener('pointerup', aoSoltarPointer);
@@ -192,6 +201,22 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
         window.removeEventListener('touchend', aoSoltarTouch);
         window.removeEventListener('touchcancel', aoCancelarTouch);
       }
+    }
+
+    function aplicarTransform(dx) {
+      trilho.style.transition = 'none';
+      trilho.style.transform = `translate3d(calc(-100% + ${dx}px), 0, 0)`;
+      aoEspelhar?.({ fase: 'mover', dx });
+    }
+
+    function agendarTransform(dx) {
+      pendenteDx = dx;
+      if (rafId !== null) return;
+      aplicarTransform(dx);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (ativo && pendenteDx !== dx) aplicarTransform(pendenteDx);
+      });
     }
 
     function processarMovimento(x, y) {
@@ -206,29 +231,27 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
           return;
         }
         travado = true;
+        larguraCache = carrossel.clientWidth || 320;
         montarVizinhos(deslocamentoBase);
         aoEspelhar?.({ fase: 'inicio' });
       }
 
-      const largura = carrossel.clientWidth || 320;
-      while (dx <= -largura) {
+      while (dx <= -larguraCache) {
         reciclar(1);
-        xRef -= largura;
-        dx += largura;
+        xRef -= larguraCache;
+        dx += larguraCache;
         aoPassoContinuo?.(deslocamentoCont);
         aoEspelhar?.({ fase: 'reciclar', passo: 1 });
       }
-      while (dx >= largura) {
+      while (dx >= larguraCache) {
         reciclar(-1);
-        xRef += largura;
-        dx -= largura;
+        xRef += larguraCache;
+        dx -= larguraCache;
         aoPassoContinuo?.(deslocamentoCont);
         aoEspelhar?.({ fase: 'reciclar', passo: -1 });
       }
 
-      trilho.style.transition = 'none';
-      trilho.style.transform = `translate3d(calc(-100% + ${dx}px), 0, 0)`;
-      aoEspelhar?.({ fase: 'mover', dx });
+      agendarTransform(dx);
     }
 
     function cancelar() {
@@ -249,7 +272,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
       const dy = y - y0;
       const dt = Date.now() - t0;
       const haviaTravado = travado;
-      const largura = carrossel.clientWidth || 320;
+      const largura = larguraCache || carrossel.clientWidth || 320;
       const foiHorizontal = haviaTravado && (Math.abs(dx) >= LIMIAR_SUPRESSAO || deslocamentoCont !== 0);
       limpar();
 
@@ -366,6 +389,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     definirInerte(painelCentro, false);
 
     if (passo > 0) {
+      trilho.classList.add('ativo');
       trilho.replaceChildren(painelCentro, novoPainel);
       trilho.style.transition = 'none';
       trilho.style.transform = 'translate3d(0%, 0, 0)';
@@ -373,6 +397,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
         promover(novoPainel, passo, { notificar });
       });
     } else {
+      trilho.classList.add('ativo');
       trilho.replaceChildren(novoPainel, painelCentro);
       trilho.style.transition = 'none';
       trilho.style.transform = 'translate3d(-100%, 0, 0)';

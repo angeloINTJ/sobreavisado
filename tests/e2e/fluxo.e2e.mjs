@@ -3809,27 +3809,45 @@ async function principal() {
       await deslizar(a, '.semana', 0, -100);
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
 
-      // 3) Em Mês, deslizar no calendário é fluido, sem fim e sem salto vertical (inclusive ao entrar em mês sem escala aceita); clique normal abre.
+      // 3) Em Mês, sem setas de mês, com altura e largura estáveis entre meses de 4, 5 e 6 semanas; deslizar é fluido e sem salto; clique normal abre.
       await a.goto(`${base}#/mes/2026-12`);
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
-      const yMes0 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
+      assert.equal(await a.locator('.cabeca-mes .botao-icone').count(), 0, 'setas de seleção de mês foram removidas');
+      assert.equal(await a.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter), 'stable', 'scrollbar-gutter reservado');
+      const medirCalendario = () => a.evaluate(() => {
+        const cal = document.querySelector('.calendario');
+        const r = cal.getBoundingClientRect();
+        const cols = [...cal.querySelectorAll('.calendario-semana:last-child .calendario-dia')].map((el) => Math.round(el.getBoundingClientRect().width));
+        return { y: Math.round(r.y), bottom: Math.round(r.bottom), height: Math.round(r.height), width: Math.round(r.width), cols };
+      });
+      const calDez = await medirCalendario();
 
       await deslizar(a, '.calendario', -160, 0);
       await a.getByRole('heading', { level: 1, name: 'Janeiro de 2027' }).waitFor();
       assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar para próximo mês não abre folha do dia');
-      const yMes1 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
-      assert.ok(Math.abs(yMes1 - yMes0) <= 1, `mês +1 sem salto vertical (${yMes0} -> ${yMes1})`);
+      const calJan = await medirCalendario();
+      assert.ok(Math.abs(calJan.y - calDez.y) <= 1 && Math.abs(calJan.height - calDez.height) <= 1, 'mês +1 mantém y e altura fixos');
 
-      // Fevereiro de 2027 não tem escala aceita: a faixa fica abaixo do calendário e não desloca a grade.
+      // Fevereiro de 2027 (4 semanas, sem escala aceita): altura, y, largura e colunas idênticas às de 5 semanas.
       await deslizar(a, '.calendario', -160, 0);
       await a.getByRole('heading', { level: 1, name: 'Fevereiro de 2027' }).waitFor();
-      const yMes2 = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
-      assert.ok(Math.abs(yMes2 - yMes0) <= 1, `mês +2 (sem escala) sem salto vertical (${yMes0} -> ${yMes2})`);
+      const calFev = await medirCalendario();
+      assert.ok(Math.abs(calFev.y - calDez.y) <= 1 && Math.abs(calFev.height - calDez.height) <= 1, '4 semanas tem mesma altura e y que 5 semanas');
+      assert.ok(Math.abs(calFev.width - calDez.width) <= 1, 'largura do calendário não varia entre meses');
+      assert.deepEqual(calFev.cols, calDez.cols, 'largura das 7 colunas não varia');
+
+      // Maio de 2027 (6 semanas): altura e largura idênticas às de 4 e 5 semanas.
+      await a.goto(`${base}#/mes/2027-05`);
+      await a.getByRole('heading', { level: 1, name: 'Maio de 2027' }).waitFor();
+      const calMai = await medirCalendario();
+      assert.ok(Math.abs(calMai.y - calDez.y) <= 1 && Math.abs(calMai.height - calDez.height) <= 1, '6 semanas tem mesma altura e y que 5 semanas');
+      assert.ok(Math.abs(calMai.width - calDez.width) <= 1, '6 semanas mantém mesma largura');
+      assert.deepEqual(calMai.cols, calDez.cols, '6 semanas mantém mesma largura das 7 colunas');
 
       await a.getByRole('link', { name: 'Voltar para o mês de hoje' }).click();
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();
-      const yMesVolta = await a.evaluate(() => Math.round(document.querySelector('.calendario').getBoundingClientRect().y));
-      assert.ok(Math.abs(yMesVolta - yMes0) <= 1, `volta para mês atual sem salto vertical (${yMes0} -> ${yMesVolta})`);
+      const calVolta = await medirCalendario();
+      assert.ok(Math.abs(calVolta.y - calDez.y) <= 1 && Math.abs(calVolta.height - calDez.height) <= 1, 'volta para mês atual sem salto');
 
       await deslizar(a, '.calendario', 0, -120);
       await a.getByRole('heading', { level: 1, name: 'Dezembro de 2026' }).waitFor();

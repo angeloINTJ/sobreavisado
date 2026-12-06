@@ -16,7 +16,7 @@
 
 /* ---------- base ---------- */
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 
 :root {
   /* Medidas de peças do app. Não são distâncias da grade: são alturas de
@@ -538,17 +538,17 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 .cabeca-acoes { display: flex; align-items: center; gap: var(--espaco-1); flex: none; }
 
 .calendario {
-  display: grid; gap: 0; overflow: hidden;
+  display: grid; grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); row-gap: 1px; overflow: hidden;
+  height: 472px;
   border: 1px solid var(--linha); border-radius: var(--raio-cartao); background: var(--linha);
 }
 .calendario-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; }
-.calendario-semana + .calendario-semana { margin-top: 1px; }
 .calendario-nomes span {
   padding: var(--espaco-2) 0; text-align: center; background: var(--superficie-2);
   font: 600 13px/16px var(--font-texto); color: var(--tinta-2);
 }
 .calendario-dia {
-  min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--espaco-1);
+  min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--espaco-1);
   padding: var(--espaco-1); border: 0; border-radius: 0; text-align: center;
   background: var(--superficie); color: var(--tinta); position: relative;
 }
@@ -586,7 +586,7 @@ button.calendario-dia:hover { background: var(--superficie-2); }
 /* Por que o dia tocado não serve para a troca: logo sob a instrução da faixa, em negrito (a ênfase do §7). Vazio, não ocupa nada. */
 .troca-motivo:not(:empty) { margin-top: var(--espaco-2); font-weight: 600; }
 /* Celular estreito: o nome não cabe; a foto e o número bastam, e o rótulo acessível diz o nome. */
-@media (max-width: 479px) { .calendario-nome { display: none; } .calendario-dia { min-height: 64px; } }
+@media (max-width: 479px) { .calendario-nome { display: none; } .calendario { height: 424px; } }
 
 .linha-resumo { display: flex; align-items: center; gap: var(--espaco-3); padding-block: var(--espaco-2); }
 .linha-resumo + .linha-resumo { border-top: 1px solid var(--linha); }
@@ -830,15 +830,17 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
   .grade-painel:has(> .painel-lateral:not(:empty)) { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--espaco-6); }
   .painel-lateral { position: sticky; top: calc(var(--espaco-7) + var(--espaco-5)); }
   .agora-complemento:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--espaco-6); }
-  .calendario-dia { min-height: 84px; padding: var(--espaco-2); }
+  .calendario { height: 544px; }
+  .calendario-dia { padding: var(--espaco-2); }
   .semana-dia { min-height: 112px; padding: var(--espaco-3) var(--espaco-2); }
 }
 
 /* ---------- toque e movimento ---------- */
 
 .deslizavel { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-.carrossel { overflow: hidden; }
-.carrossel-trilho { display: flex; align-items: flex-start; will-change: transform; }
+.carrossel { overflow: hidden; min-width: 0; width: 100%; }
+.carrossel-trilho { display: flex; align-items: flex-start; }
+.carrossel-trilho.ativo { will-change: transform; }
 .carrossel-painel { flex: 0 0 100%; width: 100%; min-width: 0; }
 .secao-cabeca-semana { flex-wrap: nowrap; }
 .secao-cabeca-semana .secao-titulo,

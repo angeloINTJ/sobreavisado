@@ -1,5 +1,27 @@
 # Mudanças
 
+## 0.4.4 — 2026-12-06
+
+Estabiliza a largura das colunas e a altura do calendário em qualquer mês, sincroniza o carrossel com a taxa de atualização da tela e remove as setas de seleção de mês.
+
+O que muda:
+
+- **Largura das colunas estável (`app/css/app.css`).** Adicionado `scrollbar-gutter: stable` em `html` e `min-width: 0; width: 100%` em `.carrossel`, impedindo que o aparecimento da barra de rolagem vertical altere a largura das colunas de dias.
+- **Altura fixa do calendário (`app/css/app.css`, `AGENTS.md`).** A grade `.calendario` passa a ter altura fixa por faixa de largura (`424 px` até `479 px`, `472 px` padrão e `544 px` a partir de `960 px`), com `grid-auto-rows: minmax(0, 1fr)` e `row-gap: 1px`, eliminando saltos do conteúdo abaixo entre meses de 4, 5 e 6 semanas.
+- **Compatibilidade com qualquer taxa de atualização (`app/js/ui/gesto.js`).** A largura do carrossel é cacheada ao iniciar o arraste horizontal, as escritas de `transform` são sincronizadas com o VSync via `requestAnimationFrame`, a camada de GPU (`.carrossel-trilho.ativo`) é promovida apenas durante o movimento e todas as durações continuam baseadas em tempo (`ms`, `FALLBACK_TRANSICAO_MS = 320`), funcionando igual em telas de 60, 90, 120, 144 ou 240 Hz.
+- **Remoção das setas de seleção de mês (`app/js/ui/telas/mes.js`).** Removidos os botões de seta do cabeçalho do mês, mantendo a troca por deslize horizontal e o atalho **Hoje**.
+
+O que foi medido em 2026-12-06 na versão 0.4.4 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 621 testes em 26 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 63 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.4` (`versionCode 90`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.3 — 2026-12-06
 
 Torna a troca de semana (`#/`) e de mês (`#/mes`) um carrossel horizontal fluido (1:1 com o dedo) e sem fim, eliminando qualquer salto vertical ao navegar para fora do dia ou do mês atual.

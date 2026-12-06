@@ -38,7 +38,7 @@ import { contagemDoMes, diaEncerrado, mes as gradeDoMes, pessoaDoDia } from '../
 import { DIAS_CURTOS, diaCurto, diaLongo, maiuscula, primeiroNome, tituloDoMes } from '../../dominio/textos.js';
 import { novoId } from '../../estado.js';
 import { ausentesDoDia } from '../ausencia.js';
-import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
+import { avisar, botao, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
@@ -249,7 +249,6 @@ export function telaMes(ctx, parametro) {
   const { estado, agora } = ctx;
   const { ano, mes } = mesPedido(parametro, agora);
   const titulo = tituloDoMes(ano, mes);
-  const [antes, depois] = [vizinho(ano, mes, -1), vizinho(ano, mes, 1)];
   const anoHoje = agora.getFullYear();
   const mesHoje = agora.getMonth() + 1;
   const ehEsteMes = ano === anoHoje && mes === mesHoje;
@@ -270,7 +269,6 @@ export function telaMes(ctx, parametro) {
       evento.preventDefault();
       const diff = (anoHoje - ano) * 12 + (mesHoje - mes);
       if (diff === 0) return;
-      const passo = diff > 0 ? 1 : -1;
       const painelAlvo = Math.abs(diff) > 1 ? calendario(ctx, anoHoje, mesHoje, false) : null;
       carrossel.irPara(diff, painelAlvo);
     },
@@ -278,25 +276,7 @@ export function telaMes(ctx, parametro) {
 
   const cabeca = cabecalho({
     titulo,
-    acoes: [
-      linkHoje,
-      botaoIcone({
-        icone: 'anterior', rotulo: `Ir para ${tituloDoMes(antes.ano, antes.mes)}`, href: rotaDoMes(antes.ano, antes.mes),
-        aoClicar: (evento) => {
-          if (!carrossel || !cliqueSimples(evento)) return;
-          evento.preventDefault();
-          carrossel.irPara(-1);
-        },
-      }),
-      botaoIcone({
-        icone: 'proximo', rotulo: `Ir para ${tituloDoMes(depois.ano, depois.mes)}`, href: rotaDoMes(depois.ano, depois.mes),
-        aoClicar: (evento) => {
-          if (!carrossel || !cliqueSimples(evento)) return;
-          evento.preventDefault();
-          carrossel.irPara(1);
-        },
-      }),
-    ],
+    acoes: [linkHoje],
   });
   cabeca.classList.add('cabeca-mes');
 
