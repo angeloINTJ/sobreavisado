@@ -162,6 +162,7 @@ function cartaoDeAgora(ctx) {
     h('div', { class: 'agora-destaque-texto' },
       h('p', { class: 'agora-rotulo' }, 'De sobreaviso agora'),
       h('h1', { id: 'agora-nome', class: 'agora-nome', tabindex: '-1' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
+      h('span', { class: 'apoio-texto' }, 'Ver detalhes'),
     )),
   );
 }
@@ -229,6 +230,13 @@ function cartaoDaEquipe(ctx, entrada) {
   const rotuloPessoa = pessoa ? pessoa.nome : 'Ninguém escalado';
 
   return h('section', { class: 'cartao agora agora-destaque' },
+    h('div', { class: 'agora-destaque-cabeca' },
+      h('div', { class: 'agora-destaque-equipe' },
+        h('span', { class: 'agora-equipe-etiqueta' }, 'Equipe'),
+        h('h2', { class: 'agora-equipe-nome' }, nome),
+      ),
+      somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
+    ),
     h('button', {
       type: 'button',
       class: 'agora-cartao-botao',
@@ -237,11 +245,8 @@ function cartaoDaEquipe(ctx, entrada) {
     },
     avatar(pessoa, 128),
     h('div', { class: 'agora-destaque-texto' },
-      h('div', { class: 'agora-destaque-topo' },
-        h('h2', { class: 'agora-equipe-nome' }, nome),
-        somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
-      ),
       h('p', { class: 'agora-nome-destaque' }, rotuloPessoa),
+      h('span', { class: 'apoio-texto' }, 'Ver detalhes'),
     )),
   );
 }

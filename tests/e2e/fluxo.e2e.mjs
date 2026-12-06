@@ -3527,7 +3527,13 @@ async function principal() {
       assert.equal(mobAntes.cartoes.length, 2);
       assert.ok(Math.abs(mobAntes.cartoes[0].y - mobAntes.cartoes[1].y) <= 1, 'celular: cartões das equipes ficam lado a lado');
       assert.ok(Math.abs(mobAntes.cartoes[0].height - mobAntes.cartoes[1].height) <= 1, 'celular: cartões têm a mesma altura');
-      await semColisao('.agora-destaque-topo, .acoes, .nav ul', 'Agora (celular)');
+      await semColisao('.agora-destaque-cabeca, .agora-destaque-equipe, .acoes, .nav ul', 'Agora (celular)');
+      const cabecaAcimaMob = await a.evaluate(() => [...document.querySelectorAll('.agora-equipes > .cartao.agora-destaque')].every((el) => {
+        const cab = el.querySelector('.agora-destaque-cabeca')?.getBoundingClientRect();
+        const foto = el.querySelector('.avatar-128')?.getBoundingClientRect();
+        return Boolean(cab && foto && el.querySelector('.agora-equipe-etiqueta')?.textContent === 'Equipe' && cab.bottom <= foto.top + 1);
+      }));
+      assert.equal(cabecaAcimaMob, true, 'celular: cabeçalho Equipe fica acima da foto');
       const brunoTruncado = await a.evaluate(() =>
         [...document.querySelectorAll('.semana-dia-pessoa')].some((el) => el.textContent === 'Bruno' && el.scrollWidth > el.clientWidth + 1));
       assert.equal(brunoTruncado, false, 'celular: "Bruno" cabe inteiro na faixa da semana');
@@ -3552,7 +3558,13 @@ async function principal() {
         await a.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
         const deskDepois = await medirCartoesAgora();
         assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe no topo');
-        await semColisao('.agora-destaque-topo, .acoes, .nav ul', 'Agora (desktop)');
+        await semColisao('.agora-destaque-cabeca, .agora-destaque-equipe, .acoes, .nav ul', 'Agora (desktop)');
+        const cabecaAcimaDesk = await a.evaluate(() => [...document.querySelectorAll('.agora-equipes > .cartao.agora-destaque')].every((el) => {
+          const cab = el.querySelector('.agora-destaque-cabeca')?.getBoundingClientRect();
+          const foto = el.querySelector('.avatar-128')?.getBoundingClientRect();
+          return Boolean(cab && foto && el.querySelector('.agora-equipe-etiqueta')?.textContent === 'Equipe' && cab.bottom <= foto.top + 1);
+        }));
+        assert.equal(cabecaAcimaDesk, true, 'desktop: cabeçalho Equipe fica acima da foto');
         const agoraPaineis = await a.evaluate(() => {
           const pri = document.querySelector('.grade-painel > .painel-principal')?.getBoundingClientRect();
           const lat = document.querySelector('.grade-painel > .painel-lateral')?.getBoundingClientRect();

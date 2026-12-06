@@ -728,19 +728,27 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 @media (min-width: 720px) { .topo-equipe { max-width: 260px; } }
 .agora-equipes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-3); align-items: stretch; }
 @media (max-width: 339px) { .agora-equipes { grid-template-columns: minmax(0, 1fr); } }
-.cartao.agora-destaque { padding: 0; gap: 0; overflow: hidden; height: 100%; }
-.cartao.agora-destaque:hover { border-color: var(--acento); }
+.cartao.agora-destaque { display: flex; flex-direction: column; padding: 0; gap: 0; overflow: hidden; height: 100%; }
+.cartao.agora-destaque:has(.agora-cartao-botao:hover) { border-color: var(--acento); }
+.agora-destaque-cabeca {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--espaco-1);
+  padding: var(--espaco-2) var(--espaco-3);
+  background: var(--superficie-2); border-bottom: 1px solid var(--linha); text-align: center;
+}
+.agora-destaque-equipe {
+  display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 0;
+}
+.agora-equipe-etiqueta { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
 .agora-cartao-botao {
-  width: 100%; height: 100%; border: 0; margin: 0; padding: var(--espaco-4) var(--espaco-3);
+  flex: 1 1 auto; width: 100%; border: 0; margin: 0; padding: var(--espaco-4) var(--espaco-3);
   background: transparent; color: var(--tinta); cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--espaco-3);
-  text-align: center; border-radius: var(--raio-cartao);
+  text-align: center; border-radius: 0;
 }
 .agora-cartao-botao:focus-visible { outline: 2px solid var(--acento); outline-offset: -2px; }
 .agora-destaque-texto { display: grid; gap: var(--espaco-1); min-width: 0; justify-items: center; }
-.agora-destaque-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--espaco-2); min-width: 0; }
 .agora-nome-destaque { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; overflow-wrap: anywhere; }
-.agora-destaque-unica .agora-cartao-botao { flex-direction: row; justify-content: flex-start; text-align: left; padding: var(--espaco-4); gap: var(--espaco-4); }
+.agora-destaque-unica .agora-cartao-botao { flex-direction: row; justify-content: flex-start; text-align: left; padding: var(--espaco-4); gap: var(--espaco-4); border-radius: var(--raio-cartao); }
 .agora-destaque-unica .agora-destaque-texto { justify-items: start; }
 @media (max-width: 719px) {
   .agora-equipes .avatar-128 { width: 96px; height: 96px; }
@@ -748,12 +756,16 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 }
 @media (min-width: 720px) {
   .agora-equipes { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--espaco-4); }
+  .agora-destaque-cabeca {
+    flex-direction: row; align-items: center; justify-content: space-between; text-align: left;
+    min-height: var(--alvo-toque); padding: var(--espaco-2) var(--espaco-5); gap: var(--espaco-2);
+  }
+  .agora-destaque-equipe { flex-direction: row; align-items: baseline; gap: var(--espaco-2); }
   .agora-cartao-botao {
     flex-direction: row; justify-content: flex-start; text-align: left;
     padding: var(--espaco-5); gap: var(--espaco-5);
   }
-  .agora-destaque-texto { justify-items: start; gap: var(--espaco-2); }
-  .agora-destaque-topo { justify-content: flex-start; }
+  .agora-destaque-texto { justify-items: start; gap: var(--espaco-1); }
   .agora-nome-destaque { font: 600 24px/30px var(--font-display); letter-spacing: -0.01em; }
 }
 .agora-semanas { display: grid; gap: var(--espaco-5); min-width: 0; }
