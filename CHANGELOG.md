@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.5.2 — 2026-12-06
+
+Aprimora o recurso **Exportar** em Ajustes (`#/ajustes/exportar`) com modelo corporativo completo em PDF A4 e embutimento de logo em JPEG.
+
+O que muda:
+
+- **Layout corporativo no gerador PDF (`app/js/dominio/pdf.js`).** Adiciona cabeçalho institucional em duas linhas, bloco de código/revisão/data do formulário, faixa de área em destaque, mês/ano, cabeçalho de tabela (`DATA`, `DIA DA SEMANA`, `RESPONSÁVEL`), linhas diárias em maiúsculas (com primeiro nome e destaque de sexta a domingo) e rodapé com observação e telefone de sobreaviso, além de suporte a embutimento binário de imagens JPEG (`/Im1` `DCTDecode`).
+- **Formulário e pré-visualização de logo (`app/js/ui/exportar.js`, `app/css/app.css`).** Adiciona os campos configuráveis do modelo corporativo (**Área**, **Título linha 1**, **Título linha 2**, **Código do formulário**, **Revisão**, **Data do formulário** e **Logo da empresa**) com conversão local de imagem para JPEG, pré-visualização e remoção do logo, mantendo as preferências por equipe no aparelho.
+
+O que foi medido em 2026-12-06 na versão 0.5.2 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 637 testes em 28 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 65 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.364 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.5.2` (`versionCode 96`), assinado v2/v3 | `npm run android` |
+
 ## 0.5.1 — 2026-12-06
 
 Adiciona a base do recurso **Exportar** em Ajustes (`#/ajustes/exportar`) para gerar a planilha mensal de sobreaviso em PDF A4.

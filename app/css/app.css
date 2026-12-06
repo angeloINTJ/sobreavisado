@@ -876,3 +876,20 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.exportar-logo-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-2);
+}
+
+.exportar-logo-previa {
+  max-width: 140px;
+  max-height: 56px;
+  object-fit: contain;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-controle);
+  background: var(--superficie);
+  padding: var(--espaco-1);
+}

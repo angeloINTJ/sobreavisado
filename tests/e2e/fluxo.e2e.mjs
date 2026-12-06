@@ -3997,9 +3997,12 @@ async function principal() {
       assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Exportar');
 
       await a.getByLabel('Modelo da empresa').check();
-      await a.getByLabel('Título da planilha').fill('Escala Mensal de Sobreaviso');
-      await a.getByLabel('Código da Qualidade').fill('FOR-MAN-012');
-      await a.getByLabel('Revisão').fill('03');
+      await a.getByLabel('Área').fill('MANUTENÇÃO');
+      await a.getByLabel('Título linha 1').fill('SISTEMA DE GESTÃO DA QUALIDADE');
+      await a.getByLabel('Título linha 2').fill('SOBREAVISO');
+      await a.getByLabel('Código do formulário').fill('0123');
+      await a.getByLabel('Revisão').fill('01');
+      await a.getByLabel('Data do formulário').fill('10/01/2026');
       await a.getByLabel('Telefone de sobreaviso').fill('(11) 99999-0000');
 
       const [download] = await Promise.all([
@@ -4012,7 +4015,8 @@ async function principal() {
       const conteudoPdf = readFileSync(caminhoPdf, 'latin1');
       assert.equal(conteudoPdf.startsWith('%PDF-1.4\n'), true, 'começa com cabeçalho PDF 1.4');
       assert.equal(conteudoPdf.endsWith('%%EOF\n'), true, 'termina com %%EOF');
-      assert.equal(conteudoPdf.includes('FOR-MAN-012'), true, 'inclui código da Qualidade');
+      assert.equal(conteudoPdf.includes('FORM/RE: 0123/01'), true, 'inclui código e revisão');
+      assert.equal(conteudoPdf.includes('MANUTENÇÃO'), true, 'inclui área');
       assert.equal(conteudoPdf.includes('\\(11\\) 99999-0000'), true, 'inclui telefone de sobreaviso');
     });
 
