@@ -1,5 +1,36 @@
 # Mudanças
 
+## 0.4.0 — 2026-12-06
+
+O app passa a suportar **múltiplas equipes independentes** no mesmo aparelho (no PWA e no widget Android), controle granular de **permissões por convite** com **Super administrador global**, **modo administrador**, **aprovação da hora de passagem** pelos colegas (documento no **formato 4**) e nova **tela Agora**. **Antes de editar na 0.4.0, os colegas precisam saber que o PWA 0.3.0 recusa o formato 4 e, ao encontrá-lo, para de sincronizar, sem gravar, até atualizar.**
+
+A parada começa na primeira gravação no formato 4, e não na publicação. Um aparelho na 0.4.0 que só abre e sincroniza sem gravar mantém o arquivo no formato anterior até a primeira edição, decisão ou efetivação de proposta. A partir dela, o PWA 0.3.0 mostra a mensagem pedindo atualização e preserva o que foi editado localmente até atualizar. O widget 0.1.1+ continua lendo o formato 4 (`leitura: 1`), e o APK **0.4.0** adiciona suporte a múltiplas equipes.
+
+O que muda para quem usa:
+
+- **Múltiplas equipes no mesmo aparelho (`equipes.js`).** Cada equipe tem sua própria planilha, arquivo no GitHub, sincronia e usuário local, com migração transparente da 0.3.0 e seletor de equipe na barra superior.
+- **Nova tela Agora.** Destaque para quem está de sobreaviso agora com foto grande, cabeçalho superior `Equipe <Nome>`, detalhes e WhatsApp em folha sobreposta ao clicar na pessoa, e semanas de todas as equipes abaixo.
+- **Menu hambúrguer e aparência.** Ajustes reorganizados em gaveta lateral por categorias (**Organização**, **Conexão e acesso** e **Sistema**), layout responsivo de largura controlada no computador e escolha de tema (claro/escuro) e cor de destaque em `app/css/aparencia.css`.
+- **Convites personalizados, permissões e Super administrador global.**
+  - Convite pode travar o destinatário (`pessoa`, `pessoaNome`), incluir equipes extras para consulta (`ver`), limitar permissões (`perms`) respeitando o teto do aparelho que convida, ou conceder **Super administrador** global (acesso total em todas as equipes, sem vínculo fixo com uma equipe ou pessoa).
+  - Novo item **Permissões** no menu listando todas as funções do app com marcação apenas do que está habilitado.
+  - Proteção contra rebaixamento acidental ao abrir um convite mais restrito no mesmo aparelho.
+- **Modo administrador e hora de passagem (`formato 4`).** Modo administrador permite editar dias e preencher planilhas de meses passados; alterar a hora da passagem fora do modo administrador cria proposta (`propostaHora`/`aceitesHora`) para aprovação de todos do revezamento.
+- **Widget Android 0.4.0 multi-equipe.** Recebe todas as equipes conectadas no aparelho, sincroniza cada uma de forma independente (`escala_<hash>.json`), oferece o modo **Todas as equipes** com atalhos individuais para o WhatsApp e botão **Trocar** por instância de widget.
+- **Prova da passkey (`app/prova/`).** Página isolada do cache do service worker para testar WebAuthn/passkey no aparelho (`tests/e2e/prova.e2e.mjs`).
+- **Licença e autoria.** Projeto licenciado sob a **Licença MIT** (`LICENSE`), com autoria de **Ângelo Moisés Alves**.
+
+O que foi medido em 2026-12-06 na versão 0.4.0 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 611 testes em 24 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 62 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.0` (`versionCode 86`), assinado v2/v3 | `npm run android` |
+
 ## 0.3.0 — 2026-12-04
 
 A escala do mês passa a ser montada por um construtor que sugere os dias pelo saldo de cada um, e o documento passa ao formato 3. **Antes de esta versão ser publicada, os colegas precisam saber que o PWA 0.2.0 recusa o formato 3 e, ao encontrá-lo, para de sincronizar, sem gravar, até atualizar.**

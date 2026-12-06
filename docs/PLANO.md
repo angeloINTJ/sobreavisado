@@ -32,9 +32,9 @@ PWA (app/)                      GitHub (repositório privado)        Android (an
   IndexedDB (cópia local)         histórico pelo git                  JobScheduler, sem Gradle
 ```
 
-- **PWA**: JavaScript em módulos, sem dependência e sem build, como o `cipar`. Funciona sem rede com a cópia local e sincroniza quando há rede. Roda no Chrome do Android e no Safari do iPhone.
-- **Repositório de dados**: um repositório privado só com o arquivo cifrado. Nada do app mora nele, e nada legível também.
-- **Widget**: um APK que só lê. Ele baixa o mesmo arquivo, decifra com a mesma chave e desenha quem está de sobreaviso na escala aceita, até quando e a semana. Tocar na foto abre o WhatsApp da pessoa; tocar no resto abre o PWA.
+- **PWA**: JavaScript em módulos, sem dependência e sem build, como o `cipar`. Funciona sem rede com a cópia local e sincroniza quando há rede. Roda no Chrome do Android e no Safari do iPhone. Suporta múltiplas equipes independentes no mesmo aparelho (`equipes.js`), menu hambúrguer por categorias, controle de permissões por convite e modo administrador.
+- **Repositório de dados**: um repositório privado (ou arquivos separados por equipe) só com o arquivo cifrado. Nada do app mora nele, e nada legível também.
+- **Widget**: um APK que só lê. Ele baixa os arquivos das equipes conectadas, decifra com as respectivas chaves e desenha quem está de sobreaviso na escala aceita (em modo `Todas as equipes` ou equipe individual com a semana). Tocar na foto abre o WhatsApp da pessoa; tocar no resto abre o PWA.
 
 ## 3. O documento da escala
 
@@ -42,7 +42,7 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
 
 ```js
 {
-  formato: 3,
+  formato: 4,
   leitura: 1,
   pessoas: {
     "<id>": { nome, telefone, foto, ordem, removida, t, por }
@@ -65,6 +65,10 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
   },
   feriados: {
     "AAAA-MM-DD": { nome, ativo, t, por }
+  },
+  propostaHora: { autor, horaPassagem: "HH:MM", estado, t, por } | null,
+  aceitesHora: {
+    "<id da pessoa>": { horaPassagem: "HH:MM", tProposta, t, por }
   }
 }
 ```
@@ -78,15 +82,15 @@ Um objeto JSON só, cifrado inteiro. Todo registro carrega um carimbo `t` (milis
 - **Aceite**: um registro por pessoa e mês, com os dias dela na versão que aceitou. A chave traz o mês e a pessoa: dois aceites feitos ao mesmo tempo em celulares diferentes não disputam a mesma chave na mesclagem.
 - **Ausência**: `tipo` é `ferias` ou `indisponivel`, sem texto livre; `removida` é a lápide da ausência cancelada. Início e fim entram os dois, até 62 dias, e o fim não pode estar encerrado ao gravar (o início pode já ter passado).
 - **Feriado**: um registro por dia, só do que os usuários mudam. Os feriados embutidos vêm de regras no código (`dominio/feriados.js`), e não de uma lista por ano: valem para qualquer ano, porque uns têm data fixa e outros andam com a Páscoa. `ativo: true` acrescenta um feriado (tipo "marcado") num dia que nenhuma regra cobre, ou religa o embutido do dia; `ativo: false` desliga o embutido ou remove o acrescentado, e o registro fica como lápide, para a mesclagem não trazer o feriado de volta de uma cópia velha. Num dia embutido o registro só liga e desliga: o nome e o tipo vêm da regra. Sem registro, o embutido está ligado. A tabela `REGRAS` de `feriados.js` é a lista dos embutidos (os nacionais, o 20/9 do Rio Grande do Sul e os de Montenegro), com as fontes e o que não foi conferido.
-- `leitura`: a menor versão de quem só lê (veja abaixo). Os formatos 2 e 3 gravam 1.
+- `leitura`: a menor versão de quem só lê (veja abaixo). Os formatos 2, 3 e 4 gravam 1.
 
-Tudo o que vem de fora passa por `normalizarDocumento`, registro a registro, sem relógio e sem olhar outras coleções: a mesma entrada dá o mesmo registro em qualquer aparelho. Uma pessoa com um campo ruim ganha o padrão nele; um pedido, proposta, aceite, ausência ou feriado malformado sai inteiro, porque um pedido remendado, se aceito, trocaria os dias errados (e o padrão de um `ativo` ruim ligaria ou desligaria o feriado de todos). O registro de feriado é válido com a chave num dia que existe, `ativo` booleano e `nome` em texto, aparado e cortado em 40 letras. As listas de dias saem em ordem e sem repetição. Um id que `Object.prototype` tem (`__proto__`, `constructor`) é recusado: ele é chave de mapa. Um documento do formato 1 ou 2 vira formato 3 sem conversão à parte: as coleções novas ficam vazias, os dias do formato 1 passam a ser a escala aceita, e a semana modelo (`modelo`) dos formatos 1 e 2 cai como todo campo que o formato não conhece. Um `formato` maior que 3 lança `ErroDeFormato`.
+Tudo o que vem de fora passa por `normalizarDocumento`, registro a registro, sem relógio e sem olhar outras coleções: a mesma entrada dá o mesmo registro em qualquer aparelho. Uma pessoa com um campo ruim ganha o padrão nele; um pedido, proposta, aceite, ausência ou feriado malformado sai inteiro, porque um pedido remendado, se aceito, trocaria os dias errados (e o padrão de um `ativo` ruim ligaria ou desligaria o feriado de todos). O registro de feriado é válido com a chave num dia que existe, `ativo` booleano e `nome` em texto, aparado e cortado em 40 letras. As listas de dias saem em ordem e sem repetição. Um id que `Object.prototype` tem (`__proto__`, `constructor`) é recusado: ele é chave de mapa. Um documento do formato 1, 2 ou 3 vira formato 4 sem conversão à parte: as coleções novas ficam vazias, os dias do formato 1 passam a ser a escala aceita, e a semana modelo (`modelo`) dos formatos 1 e 2 cai como todo campo que o formato não conhece. Um `formato` maior que 4 lança `ErroDeFormato`.
 
 ### A leitura exigida
 
 `formato` diz o que é preciso para **gravar** o documento: o PWA não grava um formato mais novo que o dele (a sincronia para e pede para atualizar). Quem só lê, como o widget, olha outra coisa: o campo `leitura`, a menor versão de leitor capaz de ler `pessoas`, `dias` e `ajustes`. Sem `leitura` vale o `formato` (a regra de antes), e sem os dois vale 1. Só conta um inteiro de 1 para cima (`leituraExigida` em `escala.js`, repetida em `Escala.java`).
 
-O widget é a leitura 1. Um formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` e não pede APK novo: é o caso dos formatos 2 e 3, em que pessoas, dias e ajustes significam o mesmo que no 1. A `leitura` só sobe quando pessoas, dias ou ajustes mudam de sentido.
+O widget é a leitura 1. Um formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` e não pede APK novo: é o caso dos formatos 2, 3 e 4, em que pessoas, dias e ajustes significam o mesmo que no 1. A `leitura` só sobe quando pessoas, dias ou ajustes mudam de sentido.
 
 **A troca de formato.** Quando o formato sobe, o arquivo só muda de formato na primeira gravação de um aparelho já atualizado: quem apenas abre o app e sincroniza não regrava (a rodada compara a mescla com o arquivo já normalizado, e os dois são do formato novo). Daí em diante, os aparelhos da versão anterior recusam o arquivo e param de sincronizar, sem gravar (`ErroDeFormato`, §5), até atualizar; o que eles editaram nesse meio tempo fica na cópia local e sobe depois da atualização.
 
@@ -158,12 +162,12 @@ A mensagem de commit é sempre a mesma e não diz nada da escala: o que o git re
 Um link do PWA com tudo o que outro aparelho precisa no fragmento (a parte depois de `#`, que o navegador nunca envia ao servidor):
 
 ```text
-https://<dono>.github.io/sobreavisado/#convite=<base64url de {v, dono, repo, caminho, token, chave, app}>
+https://<dono>.github.io/sobreavisado/#convite=<base64url de {v, dono, repo, caminho, token, chave, app, equipe?, pessoa?, pessoaNome?, somenteLeitura?, perms?, superAdmin?, ver?}>
 ```
 
-O `token` é um token de acesso refinado do GitHub com permissão só de conteúdo, só naquele repositório. **O convite é uma senha**: quem tem o link lê e edita a escala. Para revogar: gerar chave e token novos ("Trocar a chave") e mandar um convite novo; os aparelhos com o convite velho passam a dizer que a chave mudou.
+O `token` é um token de acesso refinado do GitHub com permissão só de conteúdo, só naquele repositório. O código do convite aceita até 8.192 caracteres, podendo incluir até 10 equipes extras em `ver`, identidade pessoal travada (`pessoa`), conjunto de permissões (`perms`, limitado ao teto do aparelho que convida) ou perfil `superAdmin` global. **O convite é uma senha**: quem tem o link lê e edita a escala. Para revogar: gerar chave e token novos ("Trocar a chave") e mandar um convite novo; os aparelhos com o convite velho passam a dizer que a chave mudou.
 
-O widget recebe o mesmo convite por um toque no PWA ("Configurar o widget"), que abre o app Android por um link `intent://`.
+O widget recebe o convite de todas as equipes conectadas no aparelho (`equipe` + `ver`, omitindo dados pessoais e permissões do PWA) por um toque no PWA ("Configurar o widget"), que abre o app Android por um link `intent://`.
 
 O link de um pedido ou de uma proposta (`<app>#/pedido/<id>`, `<app>#/proposta/<mes>`), que vai nas mensagens do WhatsApp, não leva nada do convite: quem o abre já precisa estar na escala. Num aparelho fora dela, a tela pede para abrir o convite antes.
 
@@ -233,7 +237,8 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 - Tamanho pequeno: a foto de quem está de sobreaviso, o nome, "até sex 08:00" e o próximo.
 - Tamanho largo: o mesmo e a semana, com a foto de cada dia e o dia de hoje marcado.
-- Lê só a escala aceita (`dias`): uma proposta, um pedido, uma ausência ou um feriado não aparecem nele. O app do widget não mudou desde o 0.1.1, que lê os formatos 2 e 3 porque eles exigem só a leitura 1 (§3); o 0.1.0 recusa os dois, mostra "Atualize o app do widget." e fica na escala de antes.
+- Múltiplas equipes (0.4.0+): no modo **Todas as equipes**, exibe foto/iniciais, nome da equipe e plantonista atual de cada equipe conectada; o botão **Trocar** no cabeçalho alterna entre todas e cada equipe individual (incluindo a semana no tamanho largo).
+- Lê só a escala aceita (`dias`): uma proposta, um pedido, uma ausência ou um feriado não aparecem nele. O widget 0.1.1+ lê os formatos 2, 3 e 4 porque eles exigem só a leitura 1 (§3); o 0.1.0 recusa, mostra "Atualize o app do widget." e fica na escala de antes.
 - Só existe no Android. No iPhone, o app é o PWA no Safari, sem widget.
 - Atualiza o desenho na hora da passagem e à meia-noite (alarme inexato, que o Android aceita sem permissão especial) e baixa a escala de tempos em tempos e no toque em "Atualizar".
 - Segue o tema claro ou escuro do sistema, com as cores dos tokens do Ângulo.
@@ -250,7 +255,7 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 ## 10. Como se prova
 
-Contagens medidas em 2026-12-04, no commit `079e0c9` (o código da 0.3.0; a versão e os documentos vêm por cima). `npm run portoes` roda 546 testes em 20 arquivos, todos passando, e o portão do Ângulo, sem achado.
+Contagens medidas em 2026-12-06, na versão **0.4.0**. `npm run portoes` roda 611 testes em 24 arquivos, todos passando, e o portão do Ângulo, sem achado.
 
 | O quê | Como |
 | --- | --- |
@@ -262,8 +267,8 @@ Contagens medidas em 2026-12-04, no commit `079e0c9` (o código da 0.3.0; a vers
 | Cliente do GitHub, rodada e decisões | um GitHub falso em memória, com `sha`, 409 e falhas provocadas: dois aparelhos que editam ao mesmo tempo convergem; um aceite gravado entre a leitura e o PUT efetiva a proposta; decidir sem rede não muda nada; dois aparelhos que aceitam juntos terminam iguais, com uma efetivação só; a trava recusa a edição que muda `dias`; o GitHub mudo estoura o limite de tempo; o arquivo gravado é do formato 3 e exige só a leitura 1 |
 | A troca de formato | o formato 2 vira o 3 na normalização, sem conversão (`tests/escala.test.mjs`), e o formato mais novo para a sincronia sem gravar (`tests/sincronia.test.mjs`). Que a 0.3.0 só lendo não regrava o arquivo, e que a 0.2.0 para diante do formato 3 e sobe depois o que editou parada, foi conferido uma vez, em 2026-12-04, com o código das duas versões (`CHANGELOG.md`, 0.3.0): nenhum teste do repositório prende isso |
 | Padrão Ângulo | `tools/check_angulo.mjs`, com teste por mutação |
-| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos (um terceiro, num passo): 56 passos, da escala vazia ao construtor, à proposta aceita, aos pedidos, às ausências, aos feriados e às decisões sem rede; capturas nos dois temas. O relógio é fixo: `E2E_AGORA` vale no Playwright (`clock`) e nas contas do Node, e os dias são escolhidos por data. Conferido em 2026-12-04 com cinco relógios (o padrão, dia 1 às 05:00, dia 15, último dia do mês às 23:30 e 29 de fevereiro). No WebKit do Playwright, 55 dos 56 passos (AGENTS.md, §6) |
-| Widget | vetores do JavaScript conferidos no JVM (2.289 verificações, 0 falhas); o app do widget não mudou na 0.3.0, e o APK publicado é o do 0.1.1; a tela no celular de verdade, que ainda falta |
+| App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos (e contextos adicionais de permissões/Super admin): 62 passos (`tests/e2e/fluxo.e2e.mjs`), da escala vazia ao construtor, proposta aceita, pedidos, ausências, feriados, múltiplas equipes, modo admin, permissões e responsividade; além de 12 passos da prova isolada da passkey (`tests/e2e/prova.e2e.mjs`) |
+| Widget | vetores do JavaScript conferidos no JVM (2.324 verificações, 0 falhas); APK `0.4.0` (`versionCode 86`) compilado e assinado com suporte a múltiplas equipes; a tela no celular de verdade ainda depende de conferência manual |
 
 ## 11. Etapas
 
@@ -272,4 +277,5 @@ Contagens medidas em 2026-12-04, no commit `079e0c9` (o código da 0.3.0; a vers
 3. App Android do widget. Feito; o 0.1.1, que lê o formato 2, foi publicado em 2026-12-03.
 4. Publicação: repositório do app com Pages e repositório de dados. Feito em 2026-12-03.
 5. A escala por aceite (0.2.0): formato 2 no domínio, rodada com efetivação e decisões por compare-and-swap, telas de propostas, pedidos e ausências. Feito e publicado.
-6. O construtor justo (0.3.0): formato 3 com a coleção `feriados`, os feriados por regra, o saldo e a sugestão da escala (`justica.js`), o construtor na tela e a proposta no mesmo calendário. Feito no código em 2026-12-04. Publica-se com o OK do dono, depois de avisar os colegas de que a 0.2.0 para de sincronizar até atualizar (`CHANGELOG.md`, 0.3.0).
+6. O construtor justo (0.3.0): formato 3 com a coleção `feriados`, os feriados por regra, o saldo e a sugestão da escala (`justica.js`), o construtor na tela e a proposta no mesmo calendário. Feito e publicado em 2026-12-04.
+7. Múltiplas equipes, permissões, formato 4 e widget multi-equipe (0.4.0): gestão de múltiplas equipes (`equipes.js`), nova tela Agora, menu hambúrguer, permissões granulares e Super administrador global, modo administrador e hora de passagem (`formato 4`), prova isolada da passkey, widget Android 0.4.0 multi-equipe e licença MIT (`Ângelo Moisés Alves`). Feito e publicado em 2026-12-06.

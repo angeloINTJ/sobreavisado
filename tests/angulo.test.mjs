@@ -122,3 +122,19 @@ test('ângulo: aparencia.css passa no portão e rejeita hex fora dos tokens de d
   assert.equal(achados.length, 1);
   assert.match(achados[0], /cor/);
 });
+
+test('publicação: versão, autoria e licenças estão alinhadas', () => {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  const menu = readFileSync('app/js/ui/menu.js', 'utf8');
+  const matchVersao = menu.match(/export const VERSAO = '([^']+)';/);
+  assert.ok(matchVersao, 'menu.js exporta VERSAO');
+  assert.equal(matchVersao[1], pkg.version, 'VERSAO em menu.js acompanha package.json');
+  assert.equal(pkg.author, 'Ângelo Moisés Alves');
+  assert.equal(pkg.license, 'MIT');
+
+  const licenca = readFileSync('LICENSE', 'utf8');
+  assert.match(licenca, /MIT License/);
+  assert.match(licenca, /Ângelo Moisés Alves/);
+  assert.ok(readFileSync('LICENSES/bricolage-grotesque-OFL-1.1.txt', 'utf8').includes('SIL OPEN FONT LICENSE'));
+  assert.ok(readFileSync('LICENSES/lucide-ISC.txt', 'utf8').includes('ISC License'));
+});

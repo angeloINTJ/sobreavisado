@@ -12,7 +12,7 @@ npm run vetores              # quando a mudança toca o documento, o plantão, o
 npm run android:teste        # idem, e quando toca android/
 ```
 
-O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: rode com `NODE_PATH` apontando para um `node_modules` que o tenha. Ele fixa o relógio da página e o das contas do Node no mesmo instante, quinta 2026-12-03 às 12:00. Para outra data, use `E2E_AGORA="AAAA-MM-DDTHH:MM"`; em 2026-12-04, os 56 passos passaram em cinco relógios: o padrão e `E2E_AGORA` em 2027-01-01T05:00 (dia 1 de madrugada), 2026-12-15T12:00 (dia 15), 2026-12-31T23:30 (último dia do mês) e 2028-02-29T12:00 (29 de fevereiro). Ele grava capturas dos dois temas em `tests/e2e/saida/` (fora do git), e uma captura de cada aparelho quando um passo falha: olhe-as antes de dar uma tela por pronta. O CI confere que `tests/vetores/` está em dia com o JavaScript e roda o Java contra eles.
+O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: rode com `NODE_PATH` apontando para um `node_modules` que o tenha. Ele fixa o relógio da página e o das contas do Node no mesmo instante, quinta 2026-12-03 às 12:00. Para outra data, use `E2E_AGORA="AAAA-MM-DDTHH:MM"`. Ele grava capturas dos dois temas em `tests/e2e/saida/` (fora do git), e uma captura de cada aparelho quando um passo falha: olhe-as antes de dar uma tela por pronta. `node tests/e2e/prova.e2e.mjs` exercita a página isolada da passkey (`app/prova/`). O CI confere que `tests/vetores/` está em dia com o JavaScript e roda o Java contra eles.
 
 ## 2. Regras da casa
 
@@ -21,7 +21,7 @@ O `e2e` pede o Playwright com o Chromium, que não é dependência do projeto: r
 - **Toda edição devolve um documento novo e carimba só o que mudou.** Um registro carimbado sem ter mudado venceria, na mesclagem, a edição de verdade de outro aparelho (`docs/PLANO.md` §4).
 - **O que muda a escala aceita é decisão.** A função do domínio que muda `dias` a pedido da tela, ou que decide um pedido ou uma proposta, devolve `{documento, motivo}`: com `motivo` null, a decisão vale; com um motivo (a frase da tela, ou um código que ela traduz), nada foi gravado e o documento é o mesmo que entrou. A tela a chama por `estado.decidir`, nunca por `estado.editar`. Hoje são `aceitarPedido`, `recusarPedido`, `cancelarPedido`, `aceitarProposta`, `descartarProposta`, `ficarComDia` e `tirarDoRevezamento`. `efetivarPropostas` também muda `dias`, mas só por `estado.js`, dentro da rodada e da decisão; `atribuirDias` é peça das decisões. Nenhuma tela chama uma nem outra. Os feriados não mudam `dias`: marcar, ligar e desligar um é edição (`gravarFeriado`), de qualquer pessoa da escala, e só muda o que a sugestão propõe.
 - **O dia é texto.** Datas da escala são chaves `"AAAA-MM-DD"` e as contas passam por `dominio/datas.js`; um `Date` só aparece para "agora" e para o instante da passagem.
-- **Tudo o que vem de fora passa por `normalizarDocumento`.** Ele descarta o que está fora do formato (o campo ruim de uma pessoa ganha o padrão; o pedido, a proposta, o aceite, a ausência ou o feriado malformados saem inteiros) e o campo que não conhece, e recusa um `formato` mais novo que o do app (`ErroDeFormato`; hoje, maior que 3): um app antigo não pode regravar para todos uma escala que não entende.
+- **Tudo o que vem de fora passa por `normalizarDocumento`.** Ele descarta o que está fora do formato (o campo ruim de uma pessoa ganha o padrão; o pedido, a proposta, o aceite, a ausência ou o feriado malformados saem inteiros) e o campo que não conhece, e recusa um `formato` mais novo que o do app (`ErroDeFormato`; hoje, maior que 4): um app antigo não pode regravar para todos uma escala que não entende.
 - **Coleção nova no documento.** Entra em `documentoVazio`, em `COLECOES_NOVAS` e em `maiorCarimbo` (`app/js/dominio/escala.js`) e em `mesclar` (`mesclagem.js`), e o `FORMATO` sobe; o e2e, que confere as chaves do documento guardado (`CHAVES_DO_FORMATO_3`), e o sorteio de `tests/mesclagem.test.mjs` acompanham. A `leitura` só sobe se pessoas, dias ou ajustes mudarem de sentido (§5). O app da versão de antes passa a recusar o arquivo e a parar de sincronizar, sem gravar: o `CHANGELOG.md` abre a versão com o aviso, e atualizar todos os aparelhos antes da primeira edição evita a parada (`docs/PLANO.md` §3).
 - **A sincronia para sem gravar quando não consegue ler.** Chave errada, envelope ilegível ou formato mais novo: nenhuma gravação. `tests/sincronia.test.mjs` prende isso, e cada regra foi conferida por mutação.
 - **Nada da escala às claras fora do aparelho**, fora o que a própria pessoa manda pelo WhatsApp. O que vai para o GitHub sai de `dados/cripto.js`. A mensagem de commit é fixa (`MENSAGEM_DE_COMMIT`) e não diz nada da escala. As mensagens do WhatsApp são montadas em `dominio/mensagens.js` e levam só o endereço do app com `#/pedido/<id>` ou `#/proposta/<mes>`, nunca o convite. O token e a chave nunca vão para log.
@@ -42,7 +42,7 @@ Tudo o que tem tela segue o `ANGULO.md`, cópia idêntica à do `simut` e do `ci
 | `app/assets/icones.svg` | sprite do Lucide, gerado por `tools/gen_sprite.mjs` | acrescentar o ícone em `ICONES` e regerar |
 | `app/icones/*.png` | ícones do app, gerados por `tools/gen_icones.mjs` lendo as cores do `angulo.css` | rodar de novo |
 | `android/res/values*/colors.xml` | as cores do widget, só hex que existem no `angulo.css` | copiar os hex novos |
-| `app/css/app.css` | todo o estilo do app: só `var(--…)` | nada |
+| `app/css/app.css` e `app/css/aparencia.css` | todo o estilo do app, tema e cor de destaque: só `var(--…)` | nada |
 
 ### Desvios registrados
 
@@ -82,7 +82,8 @@ O código fica em `android/`, compilado sem Gradle (`android/compilar.sh`). As r
 - A lógica de "quem está agora", a leitura do envelope e do convite e a regra da leitura exigida (`leituraExigida`) existem em Java e em JavaScript. O JavaScript é a referência: `tools/gen_vetores.mjs` grava entradas e respostas em `tests/vetores/`, e `android/testar.sh` confere o Java contra elas no JVM. Mudou a regra no JavaScript, gere os vetores; o teste do Java falha até ele acompanhar.
 - A chave de assinatura do APK nunca entra no repositório (veja `android/LEIA-ME.md`). Sem ela não há atualização do app instalado: guarde uma cópia.
 - O widget só lê. Ele nunca grava no GitHub e nunca apaga a última escala boa por causa de uma falha.
-- O widget lê do documento só `formato`, `leitura`, `pessoas`, `dias` e `ajustes`, e ignora o resto, em todos os formatos de 1 a 3 (o comentário de `Escala.java` diz o mesmo).
+- O widget lê do documento só `formato`, `leitura`, `pessoas`, `dias` e `ajustes`, e ignora o resto, em todos os formatos de 1 a 4 (o comentário de `Escala.java` diz o mesmo).
+- Na 0.4.0, o widget passou a suportar múltiplas equipes (`equipes`, `ver`, armazenamento isolado `escala_<hash>.json` com fallback legado, modo `Todas as equipes` e botão `Trocar` por instância).
 - Formato novo que só acrescenta coisas que o widget não lê grava `leitura: 1` (docs/PLANO.md §3). Subir a `leitura` obriga cada celular a instalar o APK novo antes: só suba quando pessoas, dias ou ajustes mudarem de sentido.
 
 ## 6. O que vem depois

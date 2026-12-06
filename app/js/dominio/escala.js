@@ -60,6 +60,14 @@
  * normalização monta tudo a partir do documento vazio, as coleções que ele
  * não tinha ficam vazias e, no formato 1, os dias dele passam a ser a escala
  * aceita.
+ *
+ * O FORMATO 4
+ * -----------
+ * Soma `propostaHora` (proposta de mudança na hora da passagem) e
+ * `aceitesHora` (aceite por pessoa dessa proposta). Pessoas, dias e ajustes
+ * continuam com o mesmo sentido, e o documento continua gravando `leitura: 1`:
+ * o widget (0.1.1+) o lê sem precisar mudar a leitura exigida. O PWA 0.3.0
+ * recusa o formato 4 e para de sincronizar, sem gravar, até ser atualizado.
  */
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
@@ -68,7 +76,7 @@ export const FORMATO = 4;
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): nos formatos 2 e 3 esses três não mudaram desde o formato 1.
+ * ajustes): nos formatos 2, 3 e 4 esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 

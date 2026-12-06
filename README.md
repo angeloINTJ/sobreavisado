@@ -8,14 +8,14 @@ A escala do celular do sobreaviso: quem está com ele agora, até quando, quem v
 
 | Tela | O que mostra e o que se faz nela |
 | --- | --- |
-| Agora | A foto e o nome de quem está com o celular, até quando ("até amanhã às 08:00") e quem recebe depois. Tocar na foto abre a conversa com a pessoa no WhatsApp. Uma faixa diz quem falta aceitar a escala do mês, e "Esperando você" traz os pedidos que você pode aceitar. Embaixo, a semana com a foto de cada dia e os seus próximos dias. |
+| Agora | Destaque com a foto grande e o nome de quem está com o celular em cada equipe, encabeçado por `Equipe <Nome>` (seletor de equipe na barra superior). Tocar na pessoa abre os detalhes em caixa sobreposta, com "até quando", quem vem depois e o botão do WhatsApp. Uma faixa diz quem falta aceitar a escala do mês, e "Esperando você" traz os pedidos que você pode aceitar. Mais abaixo ficam as semanas das equipes. |
 | Mês | O calendário da escala aceita, com a foto de cada dia, um ponto no dia em que alguém está ausente e o número sublinhado no feriado; a legenda embaixo diz o que cada marca é. Tocar num dia abre a folha dele, que também diz o feriado e quem está ausente: no seu dia, "Passar este dia" e "Trocar com outro dia"; no de outra pessoa, "Mandar mensagem"; no dia sem ninguém, "Ficar com este dia". Daqui saem "Montar a escala do mês", "Passar dias para outra pessoa" e "Pedidos de troca". Embaixo, quantos dias cada um tem no mês e quantos estão sem ninguém. |
 | Montar a escala do mês | O construtor: uma tela só, com o mês (um dos 12 a partir do mês de plantão) já sugerido pelo app, ou com a proposta pendente do mês, ou com a escala aceita dele, se houver. Tocar num dia abre a folha dele: escolher uma pessoa, ou "Ninguém", troca o dia e o deixa fixo, com o alfinete, e "Soltar este dia" tira o alfinete. "Sugerir de novo" refaz só os dias soltos, em volta dos fixos, e "Soltar os dias fixos" solta todos. "Como fica o saldo" mostra, por pessoa, os dias e os feriados do mês e o saldo antes e depois, e avisa quando a diferença entre o maior e o menor passa de 3 dias. Uma faixa diz quando o mês anterior ainda espera aceite. "Propor a escala de janeiro" grava a proposta, e "Cancelar" descarta o rascunho, que fica na memória da página até uma das duas. Se alguém marcou ausência, saiu do revezamento ou teve a escala aceita mudada depois que o mês foi montado, o Propor recusa, sem gravar, e diz que dia refazer. |
 | Proposta do mês | O mês proposto, no mesmo calendário e na mesma folha do dia do construtor, com o que muda, o painel "Como fica o saldo" (só para ler), quem aceitou e quem falta, "Pedir aceite" pelo WhatsApp a cada um e "Aceitar a escala". Tocar num dia muda a proposta. Quando a escala aceita mudou depois dela, ou alguém ficou ausente ou saiu do revezamento num dos dias, "Refazer a proposta" põe os dias de quem não pode ficar com eles com quem está mais atrás no saldo. "Montar a escala de novo" abre o construtor com os dias da proposta. |
 | Pedido | Um pedido de troca ou de passar dias: "Mandar pedido no WhatsApp" para quem pediu; "Aceitar" e "Recusar" para quem recebe; "Cancelar o pedido" enquanto ele espera resposta. |
 | Pessoas | Nome, WhatsApp e foto de cada um, na ordem da lista: quando duas pessoas estão iguais no saldo, a de cima fica com o dia na sugestão da escala. "Escolher dos contatos" (no Chrome do Android) traz nome, número e foto da agenda do celular. Daqui se chega a Ausências. |
 | Ausências | As férias e os dias indisponíveis de todos, as próximas primeiro. "Marcar ausência" marca as suas. |
-| Ajustes | A hora da passagem do celular e o começo da semana (valem para todos; o começo da semana só muda o desenho), os feriados do ano, quem usa este aparelho, o tema, a sincronia, o widget e a versão. |
+| Ajustes (menu hambúrguer) | Organizado por categorias: **Organização** (Equipes, Escala com hora da passagem aprovada pelos colegas e começo da semana, Feriados), **Conexão e acesso** (Sincronia e GitHub, Convidar colegas com permissões granulares, equipes extras, convite pessoal e Super administrador global, Entrar com convite) e **Sistema** (Este aparelho com identidade, tema, cor de destaque e modo administrador; Permissões listando as funções habilitadas; Widget e versão). |
 | Feriados, em Ajustes | A lista dos feriados do ano de agora ou do seguinte: os nacionais, o do Rio Grande do Sul e os de Montenegro já vêm nela. "Desligar" tira um feriado da conta da sugestão e "Ligar" o devolve; "Marcar feriado" acrescenta outro (por exemplo, um ponto facultativo), e "Remover" tira o que foi marcado. Vale para todos, sem aceite. |
 
 A foto do perfil do WhatsApp não pode ser lida por outro app: o WhatsApp não oferece esse acesso, e as versões recentes para Android nem deixam salvar ou compartilhar essa foto. Por isso a foto vem da agenda do celular, da câmera ou da galeria.
@@ -39,9 +39,9 @@ Com a escala ligada ao GitHub, aceitar, recusar ou cancelar um pedido, aceitar o
 
 ## Como a escala chega a todos
 
-A escala fica num repositório **privado** do GitHub, num arquivo cifrado (AES-256-GCM). Cada aparelho guarda uma cópia, edita sem rede e sincroniza sozinho: ao abrir, ao voltar para o app, quando a rede volta, logo depois de cada edição e a cada cinco minutos. Duas pessoas que mudam coisas diferentes ao mesmo tempo não perdem nada. Quem aceita um pedido ou uma proposta lê a escala do GitHub na hora de gravar: dois aceites ao mesmo tempo não se desfazem, e o pedido que a outra pessoa já cancelou não é aceito. Um app mais antigo que o formato do arquivo (a 0.2.0, diante do formato 3) para de sincronizar, sem gravar, e pede para atualizar: em Ajustes, "Procurar atualização" e "Atualizar agora" trocam a versão do app sem tocar na escala.
+A escala fica num repositório **privado** do GitHub, num arquivo cifrado (AES-256-GCM) por equipe. Cada aparelho pode gerenciar várias equipes independentes, guarda uma cópia local, edita sem rede e sincroniza sozinho: ao abrir, ao voltar para o app, quando a rede volta, logo depois de cada edição e a cada cinco minutos. Duas pessoas que mudam coisas diferentes ao mesmo tempo não perdem nada. Quem aceita um pedido ou uma proposta lê a escala do GitHub na hora de gravar: dois aceites ao mesmo tempo não se desfazem, e o pedido que a outra pessoa já cancelou não é aceito. Um app mais antigo que o formato do arquivo (a 0.3.0, diante do formato 4) para de sincronizar, sem gravar, e pede para atualizar: em Ajustes, "Procurar atualização" e "Atualizar agora" trocam a versão do app sem tocar na escala.
 
-Quem começa a escala liga o app ao GitHub uma vez (Ajustes, "Ligar ao GitHub") e manda o **convite** pelo WhatsApp. O convite é um link do app que leva a chave da escala e um token do GitHub com acesso só ao repositório de dados.
+Quem começa a escala liga o app ao GitHub uma vez (Ajustes, "Ligar ao GitHub") e manda o **convite** pelo WhatsApp. O convite é um link do app que leva a chave da escala e um token do GitHub com acesso só ao repositório de dados, podendo incluir identidade travada para o colega, permissões granulares, equipes extras em modo de visualização ou perfil de Super administrador global. Uma proteção avisa antes de aplicar um convite que reduziria permissões já existentes no aparelho.
 
 **O convite é uma senha.** Quem tem o link lê e edita a escala. Se ele for parar onde não devia, "Trocar a chave" (em Ajustes) cifra a escala de novo, e só quem receber o convite novo volta a abri-la. Para revogar também o acesso ao repositório, apague o token no GitHub e gere outro.
 
@@ -54,11 +54,11 @@ O passo a passo de quem começa:
 
 ## O widget
 
-O Chrome no Android não deixa um app web pôr widget na tela inicial (isso só existe no Edge do Windows). O widget é então um app Android à parte, com dois tamanhos: o pequeno mostra a foto de quem está com o celular, até quando e o próximo; o largo mostra também a semana. Ele baixa a mesma escala cifrada, se redesenha na hora da passagem e à meia-noite, e tocar na foto abre o WhatsApp da pessoa.
+O Chrome no Android não deixa um app web pôr widget na tela inicial (isso só existe no Edge do Windows). O widget é então um app Android à parte, com dois tamanhos: o pequeno mostra a foto de quem está com o celular, até quando e o próximo; o largo mostra também a semana. A partir da 0.4.0, o widget também suporta **múltiplas equipes**: recebe todas as equipes conectadas no aparelho, exibe a visão **Todas as equipes** (com atalho individual para o WhatsApp) e permite alternar entre elas pelo botão **Trocar** no cabeçalho. Ele baixa as escalas cifradas de forma independente, se redesenha na hora da passagem e à meia-noite, e tocar na foto abre o WhatsApp da pessoa.
 
-Para instalar: no Chrome do celular, Ajustes, "Baixar o app do widget"; depois "Configurar o widget", que entrega o convite ao app; e, no app, "Adicionar o widget à tela inicial". Detalhes em [`android/LEIA-ME.md`](android/LEIA-ME.md).
+Para instalar: no Chrome do celular, Menu > **Widget e versão**, "Baixar o app do widget"; depois "Configurar o widget", que entrega todas as equipes conectadas ao app; e, no app, "Adicionar o widget à tela inicial". Detalhes em [`android/LEIA-ME.md`](android/LEIA-ME.md).
 
-O widget mostra só a escala aceita: uma proposta, um pedido, uma ausência ou um feriado não aparecem nele. O app do widget 0.1.1 ou mais novo lê a escala nos formatos 2 e 3, e se instala por cima pelo mesmo "Baixar o app do widget"; o 0.1.0 mostra "Atualize o app do widget." e fica na escala de antes.
+O widget mostra só a escala aceita: uma proposta, um pedido, uma ausência ou um feriado não aparecem nele. O app do widget 0.1.1 ou mais novo lê a escala nos formatos 2, 3 e 4 (leitura 1), e o 0.4.0 adiciona múltiplas equipes instalando por cima pelo mesmo "Baixar o app do widget"; o 0.1.0 mostra "Atualize o app do widget." e fica na escala de antes.
 
 ## Usar e desenvolver
 
@@ -80,20 +80,29 @@ Para instalar no celular, a pasta `app/` precisa estar num endereço HTTPS: o wo
 app/
   index.html, tema.js, sw.js, manifest.webmanifest
   assets/      tokens do Ângulo (cópia), face de display, sprite de ícones
-  css/app.css  todo o estilo, só com tokens
+  css/         app.css (estrutura e componentes) e aparencia.css (tema claro/escuro e acento)
+  js/          equipes.js (múltiplas equipes), estado.js
   js/dominio/  regras puras: datas, documento, plantão, edição, mesclagem, feriados, justiça
-               (o construtor), rascunho, pedidos, propostas, ausências, mensagens, convite, textos
+               (o construtor), rascunho, pedidos, propostas, hora, ausências, mensagens, convite,
+               assinatura, textos
   js/dados/    IndexedDB, cifra (WebCrypto), cliente do GitHub e sincronia
-  js/ui/       DOM, componentes e telas
+  js/ui/       DOM, componentes, menu hambúrguer, permissões, tema/acento e telas
+  prova/       página isolada de prova de passkey (fora do cache do app)
   widget/      o APK do widget, publicado junto
 android/       o app do widget (Java, sem Gradle)
 docs/PLANO.md  como o app funciona e por quê
 tests/         testes de unidade (node --test), vetores para o Java e tests/e2e/
 tools/         servidor, portão do Ângulo, carimbo do service worker, geradores
+LICENSE        licença MIT do projeto
+LICENSES/      licenças de terceiros
 ```
 
 A interface segue o [Ângulo](ANGULO.md). O que vale para quem mexe no código está no [AGENTS.md](AGENTS.md).
 
-## Licenças de terceiros
+## Autor e licença
 
-Bricolage Grotesque, SIL Open Font License 1.1 (`LICENSES/bricolage-grotesque-OFL-1.1.txt`); ícones Lucide, ISC (`LICENSES/lucide-ISC.txt`). O projeto em si ainda não tem licença definida.
+Criado por **Ângelo Moisés Alves**. Distribuído sob a **Licença MIT** ([`LICENSE`](LICENSE)).
+
+### Licenças de terceiros
+
+Bricolage Grotesque, SIL Open Font License 1.1 (`LICENSES/bricolage-grotesque-OFL-1.1.txt`); ícones Lucide, ISC (`LICENSES/lucide-ISC.txt`).
