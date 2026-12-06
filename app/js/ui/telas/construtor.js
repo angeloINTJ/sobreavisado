@@ -98,6 +98,7 @@ import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa } from '
 import { h, preencher } from '../dom.js';
 import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { painelDoSaldo } from '../justica.js';
+import { acessoIndisponivel, podeVer } from '../permissoes.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
   abrirFolhaDoDia, calendarioDaProposta, fazerValerNoAparelho, frasesDasMarcas, frasesDasSubstituicoes, idDoDia, mesesDoConstrutor,
@@ -161,6 +162,7 @@ function faixaDosAvisos(frases) {
  * @returns {{titulo: string, conteudo: Node[], formulario: true}}
  */
 export function telaConstrutor(ctx, parametro) {
+  if (!podeVer(ctx, 'montar')) return acessoIndisponivel(TITULO, { href: '#/mes', rotulo: 'Mês' });
   const { estado, agora } = ctx;
   const documento = estado.documento;
   const meses = mesesDoConstrutor(ctx);

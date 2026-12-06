@@ -27,6 +27,7 @@ import { agruparDias, intervaloDeDias, listarDias, maiuscula, primeiroNome } fro
 import { novoId } from '../../estado.js';
 import { avisar, botao, cabecalho, campo, estadoVazio, faixa, mostrarErros } from '../componentes.js';
 import { h, preencher } from '../dom.js';
+import { acessoIndisponivel, podeEditarEquipe, podeVer } from '../permissoes.js';
 import { rotaDoPedido } from '../pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 
@@ -57,13 +58,14 @@ const quantosDias = (quantos) => (quantos === 1 ? '1 dia' : `${quantos} dias`);
  * @returns {{titulo: string, conteudo: Node[], formulario: true}}
  */
 export function telaPassar(ctx) {
+  if (!podeEditarEquipe(ctx)) return acessoIndisponivel(TITULO, { href: '#/mes', rotulo: 'Mês' });
   const { estado, agora } = ctx;
   const cabeca = cabecalho({ titulo: TITULO, voltar: { href: '#/mes', rotulo: 'Mês' } });
   const documento = estado.documento;
   const pessoas = pessoasAtivas(documento);
   if (pessoas.length < 1) {
     return { titulo: TITULO, formulario: true, conteudo: [cabeca, estadoVazio('Cadastre as pessoas do revezamento primeiro.',
-      botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))] };
+      podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))] };
   }
   const eu = pessoaDoAparelho(estado);
   if (!eu) {

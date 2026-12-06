@@ -9,12 +9,9 @@ import {
 import { listarNomes, primeiroNome } from '../dominio/textos.js';
 import { avisar, botao, faixa } from './componentes.js';
 import { h } from './dom.js';
-import { modoAdmin } from './preferencias.js';
+import { adminAtivo, podeEditarEquipe } from './permissoes.js';
 
-/** Verdadeiro se o aparelho pode editar a equipe ativa (admin sempre pode). */
-export function podeEditarEquipe(ctx) {
-  return Boolean(modoAdmin() || !ctx.equipes?.ehSomenteLeitura());
-}
+export { podeEditarEquipe };
 
 /** Faixa de aviso quando a equipe ativa está em modo somente leitura. */
 export function faixaSomenteLeitura(ctx) {
@@ -59,7 +56,7 @@ export function faixaDaHora(ctx) {
         },
       }));
     }
-    if (modoAdmin()) {
+    if (adminAtivo(ctx)) {
       acoes.push(botao({
         rotulo: 'Aplicar agora (admin)',
         peso: 'secundario',

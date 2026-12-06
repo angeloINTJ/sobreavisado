@@ -239,4 +239,39 @@ test('convite com equipes em ver entra em todas como somente leitura mantendo a 
   await recarregado.carregar();
   assert.equal(recarregado.ehSomenteLeitura(recarregado.ativa.id), false);
   assert.equal(recarregado.ehSomenteLeitura(predial.id), true);
+  assert.equal(recarregado.permissoes(recarregado.ativa.id), null);
+});
+
+test('convite com perms persiste permissoes na equipe principal e restringe equipes em ver', async () => {
+  const github = criarGitHubFalso();
+
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+
+  await equipes.entrarComConvite({
+    ...origemA.conexao,
+    equipe: 'Eletrônica',
+    perms: ['widget', 'escala'],
+    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+  });
+
+  const predial = equipes.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.deepEqual(equipes.permissoes(), ['escala', 'widget']);
+  assert.deepEqual(equipes.permissoes(predial.id), []);
+
+  const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
+  await recarregado.carregar();
+  assert.deepEqual(recarregado.permissoes(), ['escala', 'widget']);
+  assert.deepEqual(recarregado.permissoes(predial.id), []);
 });

@@ -46,7 +46,7 @@ import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feri
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
-import { modoAdmin } from '../preferencias.js';
+import { adminAtivo, podeVer } from '../permissoes.js';
 import { faixaDoMes, mesDePlantao, rotaDoConstrutor } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -61,7 +61,7 @@ let edicaoAdmin = null;
 window.addEventListener('hashchange', () => { edicaoAdmin = null; });
 
 function adminAtivoNoMes(ctx, chaveMes) {
-  if (!modoAdmin() || !edicaoAdmin) return false;
+  if (!adminAtivo(ctx) || !edicaoAdmin) return false;
   const equipeId = ctx.equipes?.ativa.id ?? 'principal';
   return edicaoAdmin.chaveMes === chaveMes && edicaoAdmin.equipeId === equipeId;
 }
@@ -262,12 +262,12 @@ export function telaMes(ctx, parametro) {
     return {
       titulo,
       conteudo: [cabeca, estadoVazio('Cadastre as pessoas do revezamento antes de montar a escala.',
-        botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
+        podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
     };
   }
 
   const chave = `${ano}-${String(mes).padStart(2, '0')}`;
-  const admin = modoAdmin();
+  const admin = adminAtivo(ctx);
   const emEdicaoAdmin = adminAtivoNoMes(ctx, chave);
   if (admin && !emEdicaoAdmin && edicaoAdmin) edicaoAdmin = null;
   if (!admin && edicaoAdmin) edicaoAdmin = null;
@@ -352,7 +352,7 @@ export function telaMes(ctx, parametro) {
       grade,
       legenda(grade),
       !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
-        botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
+        podeVer(ctx, 'montar') && botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
         admin && botao({
           rotulo: 'Editar planilha deste mês', icone: 'editar',

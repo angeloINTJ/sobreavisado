@@ -27,6 +27,22 @@ export const VERSAO_DO_CONVITE = 1;
 /** O pacote do app Android do widget (android/AndroidManifest.xml). */
 export const PACOTE_ANDROID = 'br.com.angelo.sobreavisado';
 
+/** Permissões que um convite pode liberar no aparelho do convidado. */
+export const PERMISSOES_DO_CONVITE = [
+  'equipes',
+  'escala',
+  'feriados',
+  'pessoas',
+  'montar',
+  'sincronia',
+  'convidar',
+  'widget',
+  'admin',
+];
+
+/** Permissões padrão para um convite de usuário comum. */
+export const PERMISSOES_PADRAO = ['widget'];
+
 const DONO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^[A-Za-z0-9._-]{1,100}$/;
 /** Um pedaço do caminho entre barras. O caminho inteiro é conferido pedaço a pedaço (caminhoValido). */
@@ -117,6 +133,10 @@ function camposConferidos(dados) {
   }
   if (conexao.equipe) base.equipe = conexao.equipe;
   if (dados?.somenteLeitura === true) base.somenteLeitura = true;
+  if (Array.isArray(dados?.perms)) {
+    const escolhidas = new Set(dados.perms.filter((item) => typeof item === 'string'));
+    base.perms = PERMISSOES_DO_CONVITE.filter((item) => escolhidas.has(item));
+  }
   if (Array.isArray(dados?.ver)) {
     const vistos = new Set([`${base.dono}/${base.repo}/${base.caminho}`]);
     const ver = [];

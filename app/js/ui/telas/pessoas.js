@@ -41,6 +41,7 @@ import { avisar, botao, botaoIcone, cabecalho, campo, confirmar, estadoVazio, fa
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h, icone, preencher } from '../dom.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { acessoIndisponivel, podeVer } from '../permissoes.js';
 import { avatar, escolherContato, fotoDe, linkDaConversa, podeEscolherContato } from '../pessoa.js';
 import { nomeDoMes } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
@@ -85,7 +86,7 @@ function acessoAAusencias(ctx) {
  */
 export function telaPessoas(ctx) {
   const { estado } = ctx;
-  const podeEditar = podeEditarEquipe(ctx);
+  const podeEditarPessoas = podeVer(ctx, 'pessoas');
   const pessoas = pessoasAtivas(estado.documento);
   const cabeca = cabecalho({ titulo: 'Pessoas' });
   if (!pessoas.length) {
@@ -95,7 +96,7 @@ export function telaPessoas(ctx) {
         cabeca,
         faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
-          podeEditar && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+          podeEditarPessoas && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       ],
     };
   }
@@ -123,13 +124,13 @@ export function telaPessoas(ctx) {
               h('span', { class: 'item-apoio' }, pessoa.telefone ? formatarTelefone(pessoa.telefone) : 'Sem WhatsApp cadastrado'))),
           h('span', { class: 'linha-pessoa-acoes' },
             conversa && botaoIcone({ icone: 'mensagem', rotulo: `Mandar mensagem para ${pessoa.nome} no WhatsApp`, href: conversa, alvo: '_blank' }),
-            podeEditar && botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
-            podeEditar && botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
+            podeEditarPessoas && botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
+            podeEditarPessoas && botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
           ),
         );
       })),
       acessoAAusencias(ctx),
-      podeEditar && h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+      podeEditarPessoas && h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       linhaDeSincronia(ctx),
     ],
   };
@@ -153,18 +154,10 @@ export function telaPessoa(ctx, id) {
     };
   }
   const titulo = existente ? existente.nome : 'Nova pessoa';
-  if (!podeEditarEquipe(ctx)) {
+  if (!podeVer(ctx, 'pessoas')) {
     const voltar = { href: '#/pessoas', rotulo: 'Pessoas' };
     if (!existente) {
-      return {
-        titulo,
-        conteudo: [
-          cabecalho({ titulo, voltar }),
-          faixaSomenteLeitura(ctx),
-          estadoVazio('Esta equipe está em modo só visualização neste aparelho.',
-            botao({ rotulo: 'Ver as pessoas', href: '#/pessoas' })),
-        ],
-      };
+      return acessoIndisponivel(titulo, voltar);
     }
     const conversa = linkDaConversa(existente);
     return {

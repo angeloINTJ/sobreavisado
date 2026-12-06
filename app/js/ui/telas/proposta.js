@@ -100,6 +100,7 @@ import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
 import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { painelDaProposta } from '../justica.js';
+import { acessoIndisponivel, podeEditarEquipe, podeVer } from '../permissoes.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
   ID_DOS_MEUS_DIAS, abrirFolhaDoDia, calendarioDaProposta, diasDe, fazerValerNoAparelho, focarNaProposta, frasesDasSubstituicoes,
@@ -465,7 +466,8 @@ function propostaPendente(ctx, mes, situacao) {
   const titulo = `Proposta de ${tituloDaChave(mes).toLocaleLowerCase('pt-BR')}`;
   const eu = pessoaDoAparelho(estado);
   const euFalta = Boolean(eu) && situacao.faltam.includes(eu.id);
-  const editavel = Boolean(eu) && !situacao.desatualizada;
+  const podeMontarProposta = podeVer(ctx, 'montar');
+  const editavel = Boolean(eu) && podeMontarProposta && !situacao.desatualizada;
 
   const calendario = calendarioDaProposta(ctx, {
     mes, dias: proposta.dias, rotulo: titulo, aoTocar: editavel ? (dia) => abrirDiaDaProposta(ctx, mes, dia) : null,
@@ -523,7 +525,7 @@ function propostaPendente(ctx, mes, situacao) {
       'Para os colegas aceitarem do celular deles, ligue a escala ao GitHub. ', h('a', { href: '#/conectar' }, 'Ligar ao GitHub')));
 
   const emDescarte = emCurso?.rota === rota && emCurso.acao === 'descartar';
-  const descartarBotao = eu && botao({
+  const descartarBotao = eu && podeMontarProposta && botao({
     rotulo: emDescarte ? 'Descartando…' : 'Descartar a proposta', peso: 'destrutivo', icone: 'excluir', desabilitado: emDescarte,
     aoClicar: () => descartar(ctx, mes),
   });
@@ -598,9 +600,9 @@ export function telaProposta(ctx, mes) {
       titulo,
       conteudo: [cabecalho({ titulo, voltar }), estado.ligada
         ? estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
-          botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))
+          podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))
         : estadoVazio('Este aparelho ainda não está na escala. Abra o convite e depois a proposta de novo.',
-          botao({ rotulo: 'Entrar com um convite', peso: 'primario', icone: 'entrar', href: '#/entrar' }))],
+          podeVer(ctx, 'equipes') && botao({ rotulo: 'Entrar com um convite', peso: 'primario', icone: 'entrar', href: '#/entrar' }))],
     };
   }
 
@@ -608,7 +610,7 @@ export function telaProposta(ctx, mes) {
   if (situacao.estado === 'pendente') return propostaPendente(ctx, mes, situacao);
 
   // O construtor só monta os meses dele (o de plantão e os 11 seguintes): fora deles, o link abriria outro mês.
-  const podeMontar = mesesDoConstrutor(ctx).includes(mes);
+  const podeMontar = podeVer(ctx, 'montar') && mesesDoConstrutor(ctx).includes(mes);
   const montar = (peso) => podeMontar && botao({ rotulo: 'Montar a escala do mês', peso, icone: 'modelo', href: rotaDoConstrutor(mes) });
   const verOMes = botao({ rotulo: `Ver a escala de ${doMes}`, peso: 'primario', icone: 'mes', href: voltar.href });
   let vazio;

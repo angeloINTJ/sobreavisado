@@ -63,6 +63,7 @@ import { situacaoDaProposta, validarDiaDaProposta } from '../dominio/propostas.j
 import { DIAS_CURTOS, diaLongo, fraseDeQuemFalta, listarDias, maiuscula, primeiroNome, tituloDoMes } from '../dominio/textos.js';
 import { ausentesDoDia, hojeDePlantao } from './ausencia.js';
 import { abrirFolha, avisar, botao, faixa } from './componentes.js';
+import { podeVer } from './permissoes.js';
 import { h, icone } from './dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from './feriado.js';
 import { avatar } from './pessoa.js';
@@ -452,7 +453,7 @@ export function faixaDoMes(ctx, mes, { semEscala, montar }) {
     else if (situacao.faltam.length) frases.push(fraseDeQuemFalta(situacao.faltam.map((id) => quem(documento, id)), doMes));
     else frases.push(`Todos aceitaram a escala de ${doMes}. ${estado.ligada ? 'Ela passa a valer na próxima sincronia.' : 'Abra a proposta para ela passar a valer.'}`);
     acao = h('a', { href: rotaDaProposta(mes) }, `Ver a proposta de ${doMes}`);
-  } else if (montar && frases.length) {
+  } else if (montar && podeVer(ctx, 'montar') && frases.length) {
     acao = h('a', { href: rotaDoConstrutor(mes) }, `Montar a escala de ${doMes}`);
   }
   if (!frases.length) return null;

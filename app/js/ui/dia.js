@@ -41,7 +41,7 @@ import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from './hora.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
-import { modoAdmin } from './preferencias.js';
+import { adminAtivo } from './permissoes.js';
 import { nomeDoMes, rotaDaProposta } from './proposta.js';
 
 /** O carimbo das conferências que não gravam (a prévia de ficarComDia). */
@@ -210,7 +210,7 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const documento = estado.documento;
   const dono = pessoaDoDia(documento, chave);
   const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
-  const admin = modoAdmin();
+  const admin = adminAtivo(ctx);
   const eu = pessoaDoAparelho(estado);
   const ausentes = ausentesDoDia(documento, chave);
   const feriado = feriadoDoDia(documento, chave);

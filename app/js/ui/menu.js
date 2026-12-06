@@ -3,7 +3,7 @@
  * organizada por categorias no estilo do simut-pro.
  */
 import { h, icone } from './dom.js';
-import { podeEditarEquipe } from './hora.js';
+import { podeVer } from './permissoes.js';
 import { escolherTema } from './preferencias.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
@@ -11,12 +11,12 @@ export const VERSAO = '0.3.0';
 
 /** As categorias da tela de Ajustes, na ordem de apresentação. */
 export const CATEGORIAS_DE_AJUSTES = [
-  { id: 'equipes', grupo: 'Organização', titulo: 'Equipes', icone: 'pessoas' },
-  { id: 'escala', grupo: 'Organização', titulo: 'Escala', icone: 'mes' },
-  { id: 'feriados', grupo: 'Organização', titulo: 'Feriados', icone: 'ausencia', requerEdicao: true },
-  { id: 'sincronia', grupo: 'Conexão e acesso', titulo: 'Sincronia e GitHub', icone: 'nuvem' },
-  { id: 'aparelho', grupo: 'Sistema', titulo: 'Este aparelho', icone: 'agora' },
-  { id: 'app', grupo: 'Sistema', titulo: 'Widget e versão', icone: 'widget' },
+  { id: 'equipes', grupo: 'Organização', titulo: 'Equipes', icone: 'pessoas', permissao: 'equipes' },
+  { id: 'escala', grupo: 'Organização', titulo: 'Escala', icone: 'mes', permissao: 'escala' },
+  { id: 'feriados', grupo: 'Organização', titulo: 'Feriados', icone: 'ausencia', permissao: 'feriados' },
+  { id: 'sincronia', grupo: 'Conexão e acesso', titulo: 'Sincronia e GitHub', icone: 'nuvem', permissao: 'sincronia' },
+  { id: 'aparelho', grupo: 'Sistema', titulo: 'Este aparelho', icone: 'agora', permissao: null },
+  { id: 'app', grupo: 'Sistema', titulo: 'Widget e versão', icone: 'widget', permissao: 'widget' },
 ];
 
 /**
@@ -27,7 +27,6 @@ export const CATEGORIAS_DE_AJUSTES = [
  */
 export function gavetaDeAjustes(ctx, { aberta, fechar, aoTrocarTema }) {
   const { estado, equipes } = ctx;
-  const podeEditar = podeEditarEquipe(ctx);
   const ativa = equipes?.todas.length > 1 ? equipes.ativa.nome : null;
   const rotaAtual = location.hash || '#/';
 
@@ -42,27 +41,27 @@ export function gavetaDeAjustes(ctx, { aberta, fechar, aoTrocarTema }) {
     {
       titulo: 'Organização',
       itens: CATEGORIAS_DE_AJUSTES
-        .filter((cat) => cat.grupo === 'Organização' && (!cat.requerEdicao || podeEditar))
+        .filter((cat) => cat.grupo === 'Organização' && podeVer(ctx, cat.permissao))
         .map((cat) => link({ href: `#/ajustes/${cat.id}`, rotulo: cat.titulo, nomeDoIcone: cat.icone })),
     },
     {
       titulo: 'Conexão e acesso',
       itens: [
-        link({ href: '#/ajustes/sincronia', rotulo: 'Sincronia e GitHub', nomeDoIcone: 'nuvem' }),
-        estado.ligada && podeEditar && link({ href: '#/convite', rotulo: 'Convidar colegas', nomeDoIcone: 'compartilhar' }),
-        link({ href: '#/entrar', rotulo: 'Entrar com convite', nomeDoIcone: 'entrar' }),
+        podeVer(ctx, 'sincronia') && link({ href: '#/ajustes/sincronia', rotulo: 'Sincronia e GitHub', nomeDoIcone: 'nuvem' }),
+        estado.ligada && podeVer(ctx, 'convidar') && link({ href: '#/convite', rotulo: 'Convidar colegas', nomeDoIcone: 'compartilhar' }),
+        podeVer(ctx, 'equipes') && link({ href: '#/entrar', rotulo: 'Entrar com convite', nomeDoIcone: 'entrar' }),
       ].filter(Boolean),
     },
     {
       titulo: 'Sistema',
       itens: [
         ...CATEGORIAS_DE_AJUSTES
-          .filter((cat) => cat.grupo === 'Sistema')
+          .filter((cat) => cat.grupo === 'Sistema' && podeVer(ctx, cat.permissao))
           .map((cat) => link({ href: `#/ajustes/${cat.id}`, rotulo: cat.titulo, nomeDoIcone: cat.icone })),
         link({ href: '#/ajustes', rotulo: 'Todos os ajustes', nomeDoIcone: 'ajustes' }),
       ],
     },
-  ];
+  ].filter((grupo) => grupo.itens.length > 0);
 
   const escuro = document.documentElement.dataset.theme === 'escuro';
   const alternarTema = h('button', {

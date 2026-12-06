@@ -12,7 +12,8 @@ import { test } from 'node:test';
 
 import { deBase64, deBase64Url, paraBase64, paraBase64Url } from '../app/js/dominio/base64.js';
 import {
-  PACOTE_ANDROID, criarConvite, lerConvite, linkDoConvite, linkParaWidget, validarConexao,
+  PACOTE_ANDROID, PERMISSOES_DO_CONVITE, PERMISSOES_PADRAO, criarConvite, lerConvite, linkDoConvite, linkParaWidget,
+  validarConexao,
 } from '../app/js/dominio/convite.js';
 
 const CHAVE = 'q83vEjRWeJq83vEjRWeJq83vEjRWeJq83vEjRWeJq80';
@@ -143,4 +144,20 @@ test('convite: somenteLeitura e ver levam equipes extras válidas e widget conti
     ver: [extra1],
   });
   assert.equal(linkParaWidget(completo), linkParaWidget(DADOS));
+});
+
+test('convite: perms filtra desconhecidas, preserva lista vazia e não vai no widget', () => {
+  assert.deepEqual(PERMISSOES_PADRAO, ['widget']);
+  assert.ok(PERMISSOES_DO_CONVITE.includes('admin'));
+
+  const restrito = { ...DADOS, perms: ['desconhecida', 'widget', 'escala', 'widget'] };
+  const lido = lerConvite(linkDoConvite(restrito));
+  assert.deepEqual(lido.perms, ['escala', 'widget']);
+  assert.equal(linkParaWidget(restrito), linkParaWidget(DADOS));
+
+  const vazio = lerConvite(linkDoConvite({ ...DADOS, perms: [] }));
+  assert.deepEqual(vazio.perms, []);
+
+  const legado = lerConvite(linkDoConvite(DADOS));
+  assert.equal(Object.hasOwn(legado, 'perms'), false);
 });

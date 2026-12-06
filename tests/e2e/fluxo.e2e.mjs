@@ -3249,54 +3249,93 @@ async function principal() {
       await a.getByRole('button', { name: 'Fechar' }).click();
     });
 
-    await passo('convite pessoal com equipe extra para visualizar: entra direto, trava nome, deixa extra só leitura e libera só no admin', async () => {
+    await passo('convite pessoal com segregação de permissões e equipe extra: padrão bloqueia ajustes/rotas, e convite com admin libera tudo', async () => {
       await a.goto(`${base}#/convite`);
       await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
       await a.getByText('Ao abrir este link, o app já entra validado como Bruno Reis (sem deixar trocar de pessoa em Ajustes).').waitFor();
       await a.getByLabel('Predial').check();
-      const hrefWhats = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
-      const textoWhats = new URL(hrefWhats).searchParams.get('text');
-      const achado = textoWhats.match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
-      assert.ok(achado, 'o link pessoal vai na mensagem do WhatsApp');
 
-      const contextoD = await navegador.newContext({
-        viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-        userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
-      });
-      await contextoD.addInitScript(() => {
-        localStorage.setItem('sobreavisado:api', 'falsa');
-      });
-      const d = await contextoD.newPage();
+      // 1) Convite padrão (apenas Widget marcado): tudo fora do convite fica invisível e bloqueado.
+      const hrefPadrao = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
+      const achadoPadrao = new URL(hrefPadrao).searchParams.get('text').match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
+      assert.ok(achadoPadrao, 'o link padrão vai na mensagem do WhatsApp');
+
+      // 2) Convite com Modo administrador marcado para testar desbloqueio autorizado.
+      await a.getByLabel('Modo administrador').check();
+      const hrefAdmin = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
+      const achadoAdmin = new URL(hrefAdmin).searchParams.get('text').match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
+      assert.ok(achadoAdmin, 'o link com admin vai na mensagem do WhatsApp');
+
+      const abrirContextoD = async () => {
+        const contexto = await navegador.newContext({
+          viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+          userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+        });
+        await contexto.addInitScript(() => {
+          localStorage.setItem('sobreavisado:api', 'falsa');
+        });
+        return { contexto, pagina: await contexto.newPage() };
+      };
+
+      const { contexto: ctxRestrito, pagina: dRestrito } = await abrirContextoD();
       try {
-        await d.goto(achado[0]);
-        await d.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
-        assert.equal(new URL(d.url()).hash, '#/', 'convite entra automaticamente');
-        await d.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
-        await d.getByText('Só visualização').waitFor();
+        await dRestrito.goto(achadoPadrao[0]);
+        await dRestrito.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        assert.equal(new URL(dRestrito.url()).hash, '#/', 'convite entra automaticamente');
+        await dRestrito.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
+        await dRestrito.getByText('Só visualização').waitFor();
 
-        // Troca para Predial e confere que está em modo só visualização.
-        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-        await d.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
-        await d.goto(`${base}#/pessoas`);
-        await d.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
-        assert.equal(await d.getByRole('link', { name: 'Cadastrar pessoa' }).count(), 0);
+        // Troca para Predial e confere modo só visualização e ausência de botões de cadastro/montagem.
+        await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+        await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        await dRestrito.goto(`${base}#/pessoas`);
+        await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        assert.equal(await dRestrito.getByRole('link', { name: 'Cadastrar pessoa' }).count(), 0);
+        await dRestrito.goto(`${base}#/mes`);
+        assert.equal(await dRestrito.getByRole('link', { name: 'Montar a escala do mês' }).count(), 0);
 
-        // Volta para Eletrônica e confere o travamento de pessoa e o desbloqueio pelo modo administrador.
-        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
-        await d.goto(`${base}#/ajustes`);
-        await d.getByText('Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.').waitFor();
-        assert.equal(await d.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
+        // Volta para Eletrônica: Ajustes e menu hambúrguer escondem categorias e Modo administrador.
+        await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
+        await dRestrito.goto(`${base}#/ajustes`);
+        await dRestrito.getByText('Validado pelo convite pessoal.').waitFor();
+        assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
+        assert.equal(await dRestrito.getByLabel('Modo administrador').count(), 0, 'modo administrador não aparece sem permissão');
+        assert.equal(await dRestrito.getByRole('heading', { level: 2, name: 'Sincronia · Eletrônica' }).count(), 0);
+        assert.equal(await dRestrito.getByRole('heading', { level: 2, name: 'Feriados' }).count(), 0);
 
-        await d.getByLabel('Modo administrador').check();
-        await d.getByLabel('Quem usa este aparelho').waitFor();
-        assert.equal(await d.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
+        await dRestrito.getByRole('button', { name: 'Menu de ajustes', exact: true }).click();
+        const gavetaD = dRestrito.locator('#gaveta-ajustes');
+        await gavetaD.getByRole('link', { name: 'Este aparelho', exact: true }).waitFor();
+        for (const proibido of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Convidar colegas', 'Entrar com convite']) {
+          assert.equal(await gavetaD.getByRole('link', { name: proibido, exact: true }).count(), 0, `${proibido} invisível no menu`);
+        }
 
-        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-        await d.goto(`${base}#/pessoas`);
-        assert.equal(await d.getByText('Esta equipe está em modo só visualização neste aparelho.').count(), 0);
-        await d.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
+        // Rotas diretas não autorizadas ficam bloqueadas mesmo tentando forçar localStorage admin.
+        await dRestrito.evaluate(() => localStorage.setItem('sobreavisado:admin', '1'));
+        for (const rotaProibida of ['#/ajustes/sincronia', '#/ajustes/escala', '#/ajustes/feriados', '#/ajustes/equipes', '#/convite', '#/conectar', '#/entrar', '#/pessoas/nova', '#/montar']) {
+          await dRestrito.goto(`${base}${rotaProibida}`);
+          await dRestrito.getByText('Este ajuste não está disponível neste convite.').waitFor();
+        }
       } finally {
-        await contextoD.close();
+        await ctxRestrito.close();
+      }
+
+      // Agora com convite que inclui a permissão de Modo administrador.
+      const { contexto: ctxAdmin, pagina: dAdmin } = await abrirContextoD();
+      try {
+        await dAdmin.goto(achadoAdmin[0]);
+        await dAdmin.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await dAdmin.goto(`${base}#/ajustes`);
+        await dAdmin.getByLabel('Modo administrador').check();
+        await dAdmin.getByLabel('Quem usa este aparelho').waitFor();
+        assert.equal(await dAdmin.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
+
+        await dAdmin.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+        await dAdmin.goto(`${base}#/pessoas`);
+        assert.equal(await dAdmin.getByText('Esta equipe está em modo só visualização neste aparelho.').count(), 0);
+        await dAdmin.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
+      } finally {
+        await ctxAdmin.close();
       }
     });
 

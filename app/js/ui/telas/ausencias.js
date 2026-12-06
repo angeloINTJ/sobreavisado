@@ -47,6 +47,7 @@ import { ausenciasDoRevezamento, avisoDeConflito, hojeDePlantao, pessoaDe } from
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, icone, preencher } from '../dom.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { podeVer } from '../permissoes.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -100,7 +101,7 @@ export function telaAusencias(ctx) {
         cabeca,
         faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso antes de marcar ausências.',
-          podeEditar && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+          podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       ],
     };
   }
@@ -352,7 +353,7 @@ export function telaAusencia(ctx, id) {
       return {
         titulo,
         conteudo: [cabecalho({ titulo, voltar: VOLTAR }), estadoVazio('Cadastre as pessoas do revezamento antes de marcar ausências.',
-          botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
+          podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
       };
     }
     if (!eu) {

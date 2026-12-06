@@ -23,6 +23,7 @@ import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../eq
 import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, podeVer } from '../permissoes.js';
 
 /** O endereço do app, que vai no convite: a página sem o fragmento. */
 export function enderecoDoApp() {
@@ -49,6 +50,7 @@ function emCurso(botaoDeEnvio, rotulo) {
  * @param {object} ctx
  */
 export function telaConectar(ctx) {
+  if (!podeVer(ctx, 'equipes')) return acessoIndisponivel('Ligar ao GitHub');
   const { estado, equipes } = ctx;
   const titulo = equipes && equipes.todas.length > 1 ? `Ligar ao GitHub · ${equipes.ativa.nome}` : 'Ligar ao GitHub';
   const referencia = equipes?.conexaoDeReferencia();
@@ -104,6 +106,7 @@ export function telaConectar(ctx) {
  * @param {object} ctx
  */
 export function telaConvite(ctx) {
+  if (!podeVer(ctx, 'convidar')) return acessoIndisponivel('Convidar colegas', { href: '#/ajustes', rotulo: 'Ajustes' });
   const { estado, equipes } = ctx;
   const nomeEquipe = equipes && equipes.todas.length > 1 ? equipes.ativa.nome : null;
   const titulo = nomeEquipe ? `Convidar colegas · ${nomeEquipe}` : 'Convidar colegas';
@@ -124,6 +127,10 @@ export function telaConvite(ctx) {
     entrada,
     caixa: h('input', { type: 'checkbox', name: 'ver', value: entrada.id }),
   }));
+  const caixasPerms = DESCRICAO_DAS_PERMISSOES.map((perm) => ({
+    perm,
+    caixa: h('input', { type: 'checkbox', name: 'perms', value: perm.id, checked: perm.padrao }),
+  }));
   const lugarAcoes = h('div', { class: 'acoes' });
 
   const pessoaEscolhida = () => {
@@ -142,10 +149,14 @@ export function telaConvite(ctx) {
         chave: entrada.estado.conexao.chave,
         equipe: entrada.nome,
       }));
+    const perms = caixasPerms
+      .filter(({ caixa }) => caixa.checked)
+      .map(({ perm }) => perm.id);
     return {
       ...estado.conexao,
       ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
       ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
+      perms,
       ...(ver.length > 0 ? { ver } : {}),
     };
   };
@@ -200,6 +211,11 @@ export function telaConvite(ctx) {
 
   if (seletorPessoa) seletorPessoa.addEventListener('change', desenharAcoes);
   for (const { caixa } of caixasVer) caixa.addEventListener('change', desenharAcoes);
+  for (const { caixa } of caixasPerms) caixa.addEventListener('change', desenharAcoes);
+  const aplicarPerfil = (todas) => {
+    for (const { perm, caixa } of caixasPerms) caixa.checked = todas ? true : perm.padrao;
+    desenharAcoes();
+  };
   desenharAcoes();
 
   return {
@@ -208,7 +224,7 @@ export function telaConvite(ctx) {
     conteudo: [
       cabeca,
       !podeEditarEquipe(ctx) && faixaSomenteLeitura(ctx),
-      faixa('O convite é uma senha: quem tiver o link lê e edita a escala. Mande só para quem está no revezamento.', 'alerta'),
+      faixa('O convite é uma senha: quem tiver o link lê e edita o que for liberado aqui. Mande só para quem está no revezamento.', 'alerta'),
       h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular já entra na escala direto e pode instalar o app na tela inicial.'),
       seletorPessoa && h('div', { class: 'campo' },
         h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
@@ -219,6 +235,15 @@ export function telaConvite(ctx) {
         h('div', { class: 'pilha-curta' }, caixasVer.map(({ entrada, caixa }) =>
           h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)))),
         h('p', { class: 'campo-ajuda' }, 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.')),
+      h('fieldset', { class: 'campo' },
+        h('legend', {}, 'Permissões deste convite'),
+        h('div', { class: 'acoes' },
+          botao({ rotulo: 'Padrão (usuário comum)', peso: 'discreto', aoClicar: () => aplicarPerfil(false) }),
+          botao({ rotulo: 'Acesso completo', peso: 'discreto', aoClicar: () => aplicarPerfil(true) }),
+        ),
+        h('div', { class: 'pilha-curta' }, caixasPerms.map(({ perm, caixa }) =>
+          h('label', { class: 'caixa', title: perm.ajuda }, caixa, h('span', {}, perm.rotulo)))),
+        h('p', { class: 'campo-ajuda' }, 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
       lugarAcoes,
       /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),
@@ -233,6 +258,7 @@ export function telaConvite(ctx) {
  * @param {object} ctx
  */
 export function telaEntrar(ctx) {
+  if (!podeVer(ctx, 'equipes') && !ctx.conviteRecebido) return acessoIndisponivel('Entrar na escala');
   const { estado, equipes } = ctx;
   const titulo = 'Entrar na escala';
   const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });

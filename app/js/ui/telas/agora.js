@@ -37,7 +37,7 @@ import { h } from '../dom.js';
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
-import { modoAdmin } from '../preferencias.js';
+import { adminAtivo, podeVer } from '../permissoes.js';
 import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -81,7 +81,7 @@ function cartaoDeAgora(ctx) {
   const podeEditar = podeEditarEquipe(ctx);
   if (conversa) {
     acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa && podeEditar) {
+  } else if (pessoa && podeVer(ctx, 'pessoas')) {
     acao = botao({ rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', href: `#/pessoas/${pessoa.id}`, largo: true });
   } else if (!pessoa && podeEditar) {
     acao = botao({ rotulo: 'Abrir o dia de hoje', peso: 'primario', icone: 'mes', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
@@ -154,7 +154,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
   const { equipes, agora } = ctx;
   const { id, nome, estado, somenteLeitura: equipeLeitura } = entrada;
   const ativa = id === ativaId;
-  const somenteLeitura = Boolean(equipeLeitura && !modoAdmin());
+  const somenteLeitura = Boolean(equipeLeitura && !adminAtivo(ctx, id));
   const documento = estado.documento;
   const { horaPassagem } = ajustesDe(documento);
 
@@ -172,7 +172,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
     return h('section', { class: 'cartao agora' },
       cabeca,
       h('p', { class: 'apoio-texto' }, 'Ninguém no revezamento ainda.'),
-      !somenteLeitura && botao({
+      !somenteLeitura && podeVer(ctx, 'pessoas', id) && botao({
         rotulo: 'Cadastrar pessoa', peso: ativa ? 'primario' : 'secundario', icone: 'mais', largo: true,
         aoClicar: async () => {
           await equipes.selecionar(id);
@@ -209,7 +209,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
   let acao;
   if (conversa) {
     acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: ativa ? 'primario' : 'secundario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa && !somenteLeitura) {
+  } else if (pessoa && !somenteLeitura && podeVer(ctx, 'pessoas', id)) {
     acao = botao({
       rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', largo: true,
       aoClicar: async () => {
@@ -289,8 +289,8 @@ export function telaAgora(ctx) {
         faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre as pessoas que dividem o celular do sobreaviso.',
           h('div', { class: 'acoes' },
-            podeEditarEquipe(ctx) && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
-            !estado.ligada && botao({ rotulo: 'Entrar com um convite', icone: 'entrar', href: '#/entrar' }),
+            podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
+            !estado.ligada && podeVer(ctx, 'equipes') && botao({ rotulo: 'Entrar com um convite', icone: 'entrar', href: '#/entrar' }),
           )),
         linhaDeSincronia(ctx),
       ],

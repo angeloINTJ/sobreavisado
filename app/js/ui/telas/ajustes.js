@@ -39,6 +39,7 @@ import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
+import { acessoIndisponivel, adminAtivo, podeUsarAdmin, podeVer } from '../permissoes.js';
 import { TEMAS, definirModoAdmin, escolherTema, modoAdmin, temaEscolhido } from '../preferencias.js';
 
 export { VERSAO };
@@ -132,7 +133,7 @@ function grupoDasEquipes(ctx) {
           ehAtiva
             ? h('span', { class: 'selo selo-positivo' }, 'Ativa')
             : botao({ rotulo: 'Abrir', aoClicar: () => equipes.selecionar(item.id) }),
-          item.somenteLeitura && !modoAdmin() && h('span', { class: 'selo' }, 'Só visualização'),
+          item.somenteLeitura && !adminAtivo(ctx, item.id) && h('span', { class: 'selo' }, 'Só visualização'),
           botao({ rotulo: 'Renomear', peso: 'discreto', aoClicar: () => abrirRenomear(item) }),
           todas.length > 1 && botao({
             rotulo: 'Remover', peso: 'destrutivo',
@@ -190,7 +191,7 @@ function grupoDaEscala(ctx) {
 
   const salvar = botao({ rotulo: ROTULO_DE_SALVAR, tipo: 'submit' });
   salvar.id = ID_DE_SALVAR_A_ESCALA;
-  const ajudaHora = modoAdmin()
+  const ajudaHora = adminAtivo(ctx)
     ? 'Modo administrador: a nova hora passa a valer na hora.'
     : 'Mudar a hora precisa da aprovação de todos no revezamento.';
   const formulario = h('form', { class: 'formulario', novalidate: true },
@@ -216,7 +217,7 @@ function grupoDaEscala(ctx) {
     const docAtual = estado.documento;
     const horaMudou = novos.horaPassagem !== ajustesDe(docAtual).horaPassagem;
     const semanaMudou = novos.primeiroDia !== ajustesDe(docAtual).primeiroDia;
-    const adminOuUnica = modoAdmin() || ordemDoRodizio(docAtual).length <= 1;
+    const adminOuUnica = adminAtivo(ctx) || ordemDoRodizio(docAtual).length <= 1;
     const eu = estado.aparelho.eu;
     if (horaMudou && !adminOuUnica && (!eu || !ordemDoRodizio(docAtual).includes(eu))) {
       mostrarErros(formulario, { horaPassagem: 'Escolha quem usa este aparelho em "Este aparelho" para propor a mudança de hora.' });
@@ -286,24 +287,27 @@ function grupoDoAparelho(ctx) {
     },
   });
 
+  const podeAdmin = podeUsarAdmin(ctx);
   const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
   const travado = Boolean(estado.aparelho.euTravado
     && estado.aparelho.eu
     && Object.hasOwn(estado.documento.pessoas, estado.aparelho.eu)
     && !estado.documento.pessoas[estado.aparelho.eu].removida
-    && !modoAdmin());
+    && !adminAtivo(ctx));
   const blocoQuemUsa = travado
     ? h('div', { class: 'campo' },
       h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
       h('p', { class: 'corpo-texto' }, h('strong', {}, nomeDe(estado.documento, estado.aparelho.eu))),
-      h('p', { class: 'campo-ajuda' }, 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'))
+      h('p', { class: 'campo-ajuda' }, podeAdmin
+        ? 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'
+        : 'Validado pelo convite pessoal.'))
     : campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' });
 
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
       blocoQuemUsa,
       h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
-      h('div', { class: 'campo' },
+      podeAdmin && h('div', { class: 'campo' },
         h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),
         h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia, preencher meses passados, mudar a hora direto e editar equipes só de visualização.')),
     ),
@@ -409,7 +413,7 @@ function grupoDaSincronia(ctx) {
     sincronia.erro && faixa(sincronia.erro.mensagem, sincronia.erro.tipo === 'rede' ? 'neutro' : 'alerta'),
     h('div', { class: 'acoes' },
       sincronizar,
-      podeEditar && botao({ rotulo: 'Convidar colegas', icone: 'compartilhar', href: '#/convite' }),
+      podeVer(ctx, 'convidar') && botao({ rotulo: 'Convidar colegas', icone: 'compartilhar', href: '#/convite' }),
       podeEditar && trocarToken,
       podeEditar && trocar,
       sair,
@@ -477,11 +481,10 @@ function cartaoSecao(elemento) {
  * @returns {{titulo: string, conteudo: Node[], formulario: true}}
  */
 export function telaAjustes(ctx, categoria = null) {
-  const podeEditar = podeEditarEquipe(ctx);
   const grupos = {
     equipes: () => [cartaoSecao(grupoDasEquipes(ctx))],
     escala: () => [cartaoSecao(grupoDaEscala(ctx))],
-    feriados: () => (podeEditar ? [cartaoSecao(grupoDosFeriados(ctx))] : [faixaSomenteLeitura(ctx)]),
+    feriados: () => [cartaoSecao(grupoDosFeriados(ctx))],
     sincronia: () => [cartaoSecao(grupoDaSincronia(ctx))],
     aparelho: () => [cartaoSecao(grupoDoAparelho(ctx))],
     app: () => [cartaoSecao(grupoDoWidget(ctx)), cartaoSecao(grupoDaVersao())],
@@ -499,6 +502,9 @@ export function telaAjustes(ctx, categoria = null) {
         ],
       };
     }
+    if (!podeVer(ctx, info.permissao)) {
+      return acessoIndisponivel(info.titulo, { href: '#/ajustes', rotulo: 'Ajustes' });
+    }
     return {
       titulo: `${info.titulo} · Ajustes`,
       formulario: true,
@@ -513,20 +519,20 @@ export function telaAjustes(ctx, categoria = null) {
     };
   }
 
-  const atalhos = CATEGORIAS_DE_AJUSTES.filter((item) => !item.requerEdicao || podeEditar);
+  const atalhos = CATEGORIAS_DE_AJUSTES.filter((item) => podeVer(ctx, item.permissao));
   return {
     titulo: 'Ajustes',
     formulario: true,
     conteudo: [
       cabecalho({ titulo: 'Ajustes', apoio: 'Escolha uma categoria pelo menu ou navegue abaixo.' }),
-      h('nav', { class: 'chips', 'aria-label': 'Categorias de ajustes' },
+      atalhos.length > 1 && h('nav', { class: 'chips', 'aria-label': 'Categorias de ajustes' },
         atalhos.map((item) => h('a', { class: 'chip', href: `#/ajustes/${item.id}` }, item.titulo))),
-      ...grupos.equipes(),
-      ...grupos.escala(),
-      ...(podeEditar ? grupos.feriados() : []),
+      ...(podeVer(ctx, 'equipes') ? grupos.equipes() : []),
+      ...(podeVer(ctx, 'escala') ? grupos.escala() : []),
+      ...(podeVer(ctx, 'feriados') ? grupos.feriados() : []),
       ...grupos.aparelho(),
-      ...grupos.sincronia(),
-      ...grupos.app(),
+      ...(podeVer(ctx, 'sincronia') ? grupos.sincronia() : []),
+      ...(podeVer(ctx, 'widget') ? grupos.app() : []),
     ],
   };
 }

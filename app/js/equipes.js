@@ -7,8 +7,17 @@
  * / leitura 1 do widget Android.
  */
 import { API_DO_GITHUB } from './dados/github.js';
+import { PERMISSOES_DO_CONVITE } from './dominio/convite.js';
 import { pessoasAtivas } from './dominio/escala.js';
 import { Estado, novoId } from './estado.js';
+
+const CONJUNTO_PERMISSOES = new Set(PERMISSOES_DO_CONVITE);
+
+function normalizarPermissoes(bruto) {
+  if (!Array.isArray(bruto)) return null;
+  const validas = new Set(bruto.filter((item) => typeof item === 'string' && CONJUNTO_PERMISSOES.has(item)));
+  return PERMISSOES_DO_CONVITE.filter((item) => validas.has(item));
+}
 
 export const MAXIMO_DO_NOME = 40;
 const CHAVE_DAS_EQUIPES = 'equipes';
@@ -77,9 +86,10 @@ export class Equipes extends EventTarget {
           nome: limparNomeDaEquipe(item.nome) || 'Principal',
           prefixo: typeof item.prefixo === 'string' ? item.prefixo : '',
           somenteLeitura: item.somenteLeitura === true,
+          permissoes: normalizarPermissoes(item.permissoes),
         }));
       if (this.lista.length === 0) {
-        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false }];
+        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false, permissoes: null }];
       }
       this.ativaId = this.lista.some((item) => item.id === salvo.ativa) ? salvo.ativa : this.lista[0].id;
     } else {
@@ -89,7 +99,7 @@ export class Equipes extends EventTarget {
       ]);
       this.aparelhoId = aparelho?.id || novoId();
       const nomeInicial = conexao?.caminho ? nomeSugeridoDoCaminho(conexao.caminho) : 'Principal';
-      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false }];
+      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false, permissoes: null }];
       this.ativaId = 'principal';
       await this.guardar();
     }
@@ -114,11 +124,12 @@ export class Equipes extends EventTarget {
     await this.armazem.gravar(CHAVE_DAS_EQUIPES, {
       aparelhoId: this.aparelhoId,
       ativa: this.ativaId,
-      lista: this.lista.map(({ id, nome, prefixo, somenteLeitura }) => ({
+      lista: this.lista.map(({ id, nome, prefixo, somenteLeitura, permissoes }) => ({
         id,
         nome,
         prefixo,
         ...(somenteLeitura ? { somenteLeitura: true } : {}),
+        ...(Array.isArray(permissoes) ? { permissoes } : {}),
       })),
     });
   }
@@ -154,6 +165,11 @@ export class Equipes extends EventTarget {
     return this.lista.find((entrada) => entrada.id === id)?.somenteLeitura === true;
   }
 
+  /** Lista de permissões da equipe informada (ou ativa), ou null quando irrestrita. */
+  permissoes(id = this.ativaId) {
+    return this.lista.find((entrada) => entrada.id === id)?.permissoes ?? null;
+  }
+
   /** Busca uma equipe pelo id, ou null. */
   porId(id) {
     const item = this.lista.find((entrada) => entrada.id === id);
@@ -187,7 +203,7 @@ export class Equipes extends EventTarget {
     const limpo = limparNomeDaEquipe(nome);
     if (!limpo) throw new Error('Informe o nome da equipe.');
     const id = novoId();
-    const item = { id, nome: limpo, prefixo: `equipe:${id}:`, somenteLeitura: false };
+    const item = { id, nome: limpo, prefixo: `equipe:${id}:`, somenteLeitura: false, permissoes: null };
     const estado = await this.iniciarEstado(item);
     this.lista.push(item);
     this.ativaId = id;
@@ -223,9 +239,10 @@ export class Equipes extends EventTarget {
     this.avisar(this.ativaId, 'equipe');
   }
 
-  async #entrarUma(convite, { nome, somenteLeitura = false, selecionar = true } = {}) {
+  async #entrarUma(convite, { nome, somenteLeitura = false, permissoes = null, selecionar = true } = {}) {
     const nomeInformado = limparNomeDaEquipe(nome);
     const nomeDoConvite = nomeInformado || limparNomeDaEquipe(convite.equipe);
+    const permissoesNorm = normalizarPermissoes(permissoes);
     const existente = this.todas.find(({ estado }) => estado.conexao
       && ['dono', 'repo', 'caminho'].every((campo) => estado.conexao[campo] === convite[campo]));
     if (existente) {
@@ -233,6 +250,7 @@ export class Equipes extends EventTarget {
       const item = this.lista.find((entrada) => entrada.id === existente.id);
       if (nomeInformado) item.nome = nomeInformado;
       item.somenteLeitura = somenteLeitura;
+      item.permissoes = permissoesNorm;
       if (selecionar) this.ativaId = existente.id;
       await this.guardar();
       this.avisar(existente.id, 'equipe');
@@ -247,6 +265,7 @@ export class Equipes extends EventTarget {
         await unica.estado.entrarComConvite(convite);
         const item = this.lista[0];
         item.somenteLeitura = somenteLeitura;
+        item.permissoes = permissoesNorm;
         if (nomeDoConvite) item.nome = nomeDoConvite;
         else if (item.nome === 'Principal') item.nome = nomeSugeridoDoCaminho(convite.caminho);
         await this.guardar();
@@ -262,6 +281,7 @@ export class Equipes extends EventTarget {
       nome: nomeDoConvite || nomeSugeridoDoCaminho(convite.caminho),
       prefixo,
       somenteLeitura,
+      permissoes: permissoesNorm,
     };
     const estado = new Estado({ ...this.opcoes, prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
@@ -287,14 +307,21 @@ export class Equipes extends EventTarget {
    * como somente leitura), mantendo a equipe principal do convite ativa.
    */
   async entrarComConvite(convite, { nome } = {}) {
+    const permsPrincipal = Array.isArray(convite.perms) ? [...convite.perms] : null;
     const principal = await this.#entrarUma(convite, {
       nome,
       somenteLeitura: convite.somenteLeitura === true,
+      permissoes: permsPrincipal,
       selecionar: true,
     });
     if (Array.isArray(convite.ver)) {
+      const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
       for (const extra of convite.ver) {
-        await this.#entrarUma(extra, { somenteLeitura: true, selecionar: false });
+        await this.#entrarUma(extra, {
+          somenteLeitura: true,
+          permissoes: permsExtra,
+          selecionar: false,
+        });
       }
     }
     return principal;
