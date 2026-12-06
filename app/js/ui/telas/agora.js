@@ -31,7 +31,7 @@ import {
   DIAS_CURTOS, diaLongo, emQuantoTempo, intervaloDeDias, maiuscula, primeiroNome, quandoMuda,
 } from '../../dominio/textos.js';
 import { avisoDeConflito } from '../ausencia.js';
-import { abrirFolha, botao, botaoIcone, estadoVazio, secao } from '../componentes.js';
+import { abrirFolha, botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { criarCarrosselHorizontal } from '../gesto.js';
@@ -211,7 +211,7 @@ export function faixaDaSemana(ctx, centro, equipeId = null) {
   );
 }
 
-/** A seção da semana com título, intervalo fixo, setas e carrossel fluido. */
+/** A seção da semana com título, intervalo fixo, atalho Hoje e carrossel fluido. */
 function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null, grupo = [] }) {
   const hoje = chaveDe(ctx.agora);
   const criarFaixa = (desloc) => faixaDaSemana({ ...ctx, estado }, somarDias(hoje, desloc * 7), equipeId);
@@ -280,13 +280,10 @@ function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null, grupo 
     });
   }
 
-  const sufixo = nomeEquipe ? ` · ${nomeEquipe}` : '';
   const cabeca = h('div', { class: 'secao-cabeca secao-cabeca-semana' },
     tituloEl,
     h('div', { class: 'cabeca-acoes' },
       botaoHoje,
-      botaoIcone({ icone: 'anterior', rotulo: `Semana anterior${sufixo}`, aoClicar: () => navegarGrupo(-1) }),
-      botaoIcone({ icone: 'proximo', rotulo: `Próxima semana${sufixo}`, aoClicar: () => navegarGrupo(1) }),
     ),
   );
 

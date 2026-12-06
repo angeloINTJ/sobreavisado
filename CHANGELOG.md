@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.4.5 — 2026-12-06
+
+Aplica ao calendário semanal da tela inicial (`#/`) os mesmos ajustes de estabilidade visual do calendário mensal: remove as setas de seleção de semana e fixa a altura e largura das colunas da faixa semanal.
+
+O que muda:
+
+- **Remoção das setas de seleção de semana (`app/js/ui/telas/agora.js`).** Removidos os botões de seta anterior/próximo do cabeçalho da semana, mantendo a troca por deslize horizontal no carrossel e o atalho **Hoje** (`Voltar para esta semana`).
+- **Altura fixa e colunas estáveis na faixa da semana (`app/css/app.css`, `AGENTS.md`).** A faixa `.semana` passa a ter `width: 100%; min-width: 0; height: 116px;` (`124px` a partir de `960 px`), com `.semana > li { min-width: 0; height: 100%; }` e `.semana-dia` com `min-width: 0; min-height: 0; height: 100%; overflow: hidden;`, mantendo a largura das 7 colunas e a posição vertical idênticas ao deslizar entre semanas.
+
+O que foi medido em 2026-12-06 na versão 0.4.5 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 621 testes em 26 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 63 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.5` (`versionCode 91`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.4 — 2026-12-06
 
 Estabiliza a largura das colunas e a altura do calendário em qualquer mês, sincroniza o carrossel com a taxa de atualização da tela e remove as setas de seleção de mês.

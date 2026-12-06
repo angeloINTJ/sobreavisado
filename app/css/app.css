@@ -508,9 +508,11 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 .rotulo-texto { font: 600 13px/16px var(--font-texto); color: var(--tinta-2); }
 
 /* A semana: sete colunas iguais, cada uma um botão que abre o dia. */
-.semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--espaco-1); }
+.semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--espaco-1); width: 100%; min-width: 0; height: 116px; }
+.semana > li { min-width: 0; height: 100%; }
 .semana-dia {
-  width: 100%; min-height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--espaco-1);
+  width: 100%; min-width: 0; min-height: 0; height: 100%; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--espaco-1);
   padding: var(--espaco-2) 2px; cursor: pointer;
   background: var(--superficie); color: var(--tinta);
   border: 1px solid var(--linha); border-radius: var(--raio-controle);
@@ -832,7 +834,8 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
   .agora-complemento:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--espaco-6); }
   .calendario { height: 544px; }
   .calendario-dia { padding: var(--espaco-2); }
-  .semana-dia { min-height: 112px; padding: var(--espaco-3) var(--espaco-2); }
+  .semana { height: 124px; }
+  .semana-dia { padding: var(--espaco-3) var(--espaco-2); }
 }
 
 /* ---------- toque e movimento ---------- */

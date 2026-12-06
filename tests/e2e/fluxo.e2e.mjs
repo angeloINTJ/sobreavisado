@@ -3753,15 +3753,20 @@ async function principal() {
         await a.clock.setFixedTime(AGORA);
       }
 
-      // 2) No AGORA (qui 3), deslizar na faixa da semana é fluido (1:1 com 3 painéis durante o arraste), sem fim e sem salto vertical.
+      // 2) No AGORA (qui 3), sem setas de semana, deslizar na faixa da semana é fluido (1:1 com 3 painéis durante o arraste), sem fim e com altura/largura/colunas fixas.
       await a.goto(`${base}#/mes`);
       await a.goto(`${base}#/`);
       await a.locator('.semana').first().waitFor();
-      const ySemana0 = await a.evaluate(() => {
+      assert.equal(await a.locator('.secao-cabeca-semana .botao-icone').count(), 0, 'setas de seleção de semana foram removidas');
+      const medirSemana = () => a.evaluate(() => {
         const el = document.querySelector('.semana');
-        el?.scrollIntoView({ block: 'center', behavior: 'instant' });
-        return Math.round(el.getBoundingClientRect().y);
+        const r = el.getBoundingClientRect();
+        const cols = [...el.querySelectorAll('.semana-dia')].map((d) => Math.round(d.getBoundingClientRect().width));
+        return { y: Math.round(r.y), bottom: Math.round(r.bottom), height: Math.round(r.height), width: Math.round(r.width), cols };
       });
+      await a.evaluate(() => document.querySelector('.semana')?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const sem0 = await medirSemana();
+      const ySemana0 = sem0.y;
 
       // Durante o arraste (antes de soltar), o carrossel monta 3 painéis e aplica translate3d ao vivo.
       const caixaSem = await a.locator('.semana').first().boundingBox();
@@ -3779,8 +3784,9 @@ async function principal() {
       await a.getByRole('heading', { level: 2, name: /^Próxima semana/ }).first().waitFor();
       await a.waitForFunction(() => document.querySelector('.carrossel')?.querySelectorAll('.carrossel-painel').length === 1);
       assert.equal(await a.locator('dialog.folha').count(), 0, 'deslizar semana não abre folha do dia');
-      const ySemana1 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
-      assert.ok(Math.abs(ySemana1 - ySemana0) <= 1, `semana +1 sem salto vertical (${ySemana0} -> ${ySemana1})`);
+      const sem1 = await medirSemana();
+      assert.ok(Math.abs(sem1.y - ySemana0) <= 1 && Math.abs(sem1.height - sem0.height) <= 1 && Math.abs(sem1.width - sem0.width) <= 1, 'semana +1 mantém y, altura e largura fixos');
+      assert.deepEqual(sem1.cols, sem0.cols, 'semana +1 mantém largura das 7 colunas');
 
       const diasProxima = await a.locator('.semana').first().locator('.semana-dia-numero').allInnerTexts();
       assert.deepEqual(diasProxima, ['7', '8', '9', '10', '11', '12', '13']);
@@ -3788,8 +3794,9 @@ async function principal() {
       // Continua sem fim para +2 semanas.
       await deslizar(a, '.semana', -140, 0);
       await a.getByRole('heading', { level: 2, name: /^Em 2 semanas/ }).first().waitFor();
-      const ySemana2 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
-      assert.ok(Math.abs(ySemana2 - ySemana0) <= 1, `semana +2 sem salto vertical (${ySemana0} -> ${ySemana2})`);
+      const sem2 = await medirSemana();
+      assert.ok(Math.abs(sem2.y - ySemana0) <= 1 && Math.abs(sem2.height - sem0.height) <= 1 && Math.abs(sem2.width - sem0.width) <= 1, 'semana +2 mantém y, altura e largura fixos');
+      assert.deepEqual(sem2.cols, sem0.cols, 'semana +2 mantém largura das 7 colunas');
 
       // Volta direto para esta semana pelo botão Hoje.
       await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
@@ -3799,8 +3806,9 @@ async function principal() {
 
       await deslizar(a, '.semana', 140, 0);
       await a.getByRole('heading', { level: 2, name: /^Semana passada/ }).first().waitFor();
-      const ySemanaMenos1 = await a.evaluate(() => Math.round(document.querySelector('.semana').getBoundingClientRect().y));
-      assert.ok(Math.abs(ySemanaMenos1 - ySemana0) <= 1, `semana -1 sem salto vertical (${ySemana0} -> ${ySemanaMenos1})`);
+      const semMenos1 = await medirSemana();
+      assert.ok(Math.abs(semMenos1.y - ySemana0) <= 1 && Math.abs(semMenos1.height - sem0.height) <= 1 && Math.abs(semMenos1.width - sem0.width) <= 1, 'semana -1 mantém y, altura e largura fixos');
+      assert.deepEqual(semMenos1.cols, sem0.cols, 'semana -1 mantém largura das 7 colunas');
 
       await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
