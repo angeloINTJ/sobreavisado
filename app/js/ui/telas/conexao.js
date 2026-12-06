@@ -22,7 +22,7 @@ import { primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
-import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { podeEditarEquipe } from '../hora.js';
 import {
   DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, permissoesQuePodeConceder, podeCriarSuperAdmin, podeVer,
 } from '../permissoes.js';
@@ -236,7 +236,7 @@ export function telaConvite(ctx) {
       ? (outrasLigadas.every((e) => idsSuperAdmin.has(e.id))
         ? 'Todas as equipes conectadas entram com acesso total (leitura, edição e administrador).'
         : 'Apenas as equipes em que você tem acesso total entram no convite de Super administrador.')
-      : 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.';
+      : 'As equipes marcadas ficam disponíveis apenas para consulta no aparelho do convidado.';
 
     const copiar = async () => {
       try {
@@ -291,7 +291,6 @@ export function telaConvite(ctx) {
     formulario: true,
     conteudo: [
       cabeca,
-      !podeEditarEquipe(ctx) && faixaSomenteLeitura(ctx),
       faixa('O convite é uma senha: quem tiver o link lê e edita o que for liberado aqui. Mande só para quem está no revezamento.', 'alerta'),
       h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular já entra na escala direto e pode instalar o app na tela inicial.'),
       seletorPessoa && h('div', { class: 'campo' },

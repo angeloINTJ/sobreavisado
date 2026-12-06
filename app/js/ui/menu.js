@@ -15,6 +15,7 @@ export const CATEGORIAS_DE_AJUSTES = [
   { id: 'feriados', grupo: 'Organização', titulo: 'Feriados', icone: 'ausencia', permissao: 'feriados' },
   { id: 'sincronia', grupo: 'Conexão e acesso', titulo: 'Sincronia e GitHub', icone: 'nuvem', permissao: 'sincronia' },
   { id: 'aparelho', grupo: 'Sistema', titulo: 'Este aparelho', icone: 'agora', permissao: null },
+  { id: 'permissoes', grupo: 'Sistema', titulo: 'Permissões', icone: 'chave', permissao: null },
   { id: 'app', grupo: 'Sistema', titulo: 'Widget e versão', icone: 'widget', permissao: 'widget' },
 ];
 

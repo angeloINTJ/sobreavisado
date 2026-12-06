@@ -61,6 +61,57 @@ export function equipesParaSuperAdmin(ctx) {
     .filter((entrada) => entrada.id !== ativaId && entrada.estado.ligada && temAcessoTotalNaEquipe(ctx, entrada.id));
 }
 
+/**
+ * Lista todas as funcionalidades do app na equipe, marcando apenas as que estão
+ * habilitadas neste aparelho.
+ */
+export function listarPermissoesDaEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
+  return [
+    {
+      id: 'ver_agora',
+      rotulo: 'Ver quem está de sobreaviso e a semana',
+      ajuda: 'Consultar a pessoa atual, detalhes do plantão e as semanas das equipes.',
+      habilitada: true,
+    },
+    {
+      id: 'ver_escala',
+      rotulo: 'Consultar mês, pessoas e ausências',
+      ajuda: 'Abrir o calendário mensal, a lista de pessoas e as ausências.',
+      habilitada: true,
+    },
+    {
+      id: 'escolher_usuario',
+      rotulo: 'Escolher quem usa este aparelho',
+      ajuda: 'Selecionar ou trocar a própria identidade na equipe.',
+      habilitada: podeEscolherUsuario(ctx, equipeId),
+    },
+    {
+      id: 'trocas',
+      rotulo: 'Trocar e passar dias de sobreaviso',
+      ajuda: 'Criar, aceitar ou recusar pedidos de troca e passagem de dias.',
+      habilitada: podeEditarEquipe(ctx, equipeId),
+    },
+    {
+      id: 'ausencias',
+      rotulo: 'Marcar ausências e férias',
+      ajuda: 'Registrar e editar períodos de férias ou indisponibilidade.',
+      habilitada: podeEditarEquipe(ctx, equipeId),
+    },
+    {
+      id: 'aceitar_propostas',
+      rotulo: 'Aceitar propostas de escala e horário',
+      ajuda: 'Aprovar propostas mensais da escala e mudanças na hora da passagem.',
+      habilitada: podeEditarEquipe(ctx, equipeId),
+    },
+    ...DESCRICAO_DAS_PERMISSOES.map((perm) => ({
+      id: perm.id,
+      rotulo: perm.rotulo,
+      ajuda: perm.ajuda,
+      habilitada: podeVer(ctx, perm.id, equipeId),
+    })),
+  ];
+}
+
 /** Verdadeiro quando o modo administrador está ligado E permitido pelo convite. */
 export function adminAtivo(ctx, equipeId = ctx.equipes?.ativa.id) {
   return Boolean(modoAdmin() && podeUsarAdmin(ctx, equipeId));

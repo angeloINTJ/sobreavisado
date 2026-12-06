@@ -780,6 +780,28 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 .equipe-linha .acoes { flex: 0 0 auto; min-height: var(--alvo-toque); }
 .equipe-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
 
+/* ---------- lista de permissões ---------- */
+
+.lista-permissoes { display: grid; }
+.permissao-linha {
+  display: flex; align-items: flex-start; gap: var(--espaco-3);
+  padding-block: var(--espaco-3);
+}
+.permissao-linha + .permissao-linha { border-top: 1px solid var(--linha); }
+.permissao-linha:first-child { padding-top: 0; }
+.permissao-linha:last-child { padding-bottom: 0; }
+.permissao-marca {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none;
+  width: 20px; height: 20px; margin: 2px 0 0; cursor: default;
+  background: var(--superficie-2); border: 1px solid var(--linha); border-radius: var(--raio-controle);
+}
+.permissao-marca::after { content: ""; position: absolute; inset: var(--espaco-1); border-radius: 0; }
+.permissao-marca:checked { background: var(--acento); border-color: var(--acento); }
+.permissao-marca:checked::after { background: var(--acento-tinta); }
+.permissao-texto { display: grid; gap: var(--espaco-1); min-width: 0; }
+.permissao-rotulo { font: 400 16px/24px var(--font-texto); color: var(--tinta-2); }
+.permissao-linha[data-habilitada="true"] .permissao-rotulo { font-weight: 600; color: var(--tinta); }
+
 /* ---------- layout responsivo em telas largas (padrão simut-pro) ---------- */
 
 .grade-painel { display: grid; gap: var(--espaco-5); align-items: start; min-width: 0; }

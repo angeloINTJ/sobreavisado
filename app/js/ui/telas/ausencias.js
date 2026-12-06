@@ -46,8 +46,8 @@ import { novoId } from '../../estado.js';
 import { ausenciasDoRevezamento, avisoDeConflito, hojeDePlantao, pessoaDe } from '../ausencia.js';
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, icone, preencher } from '../dom.js';
-import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
-import { podeVer } from '../permissoes.js';
+import { podeEditarEquipe } from '../hora.js';
+import { acessoIndisponivel, podeVer } from '../permissoes.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -99,7 +99,6 @@ export function telaAusencias(ctx) {
       titulo,
       conteudo: [
         cabeca,
-        faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso antes de marcar ausências.',
           podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       ],
@@ -113,7 +112,6 @@ export function telaAusencias(ctx) {
       titulo,
       conteudo: [
         cabeca,
-        faixaSomenteLeitura(ctx),
         estadoVazio('Nenhuma ausência marcada. Quem for tirar férias ou ficar indisponível marca aqui, e todos veem os dias no calendário.', marcar),
         linhaDeSincronia(ctx),
       ],
@@ -124,7 +122,6 @@ export function telaAusencias(ctx) {
     titulo,
     conteudo: [
       cabeca,
-      faixaSomenteLeitura(ctx),
       avisoDeConflito(ctx),
       secao('Próximas', proximas.length
         ? h('ul', { class: 'lista' }, proximas.map((ausencia) => linha(documento, ausencia)))
@@ -339,15 +336,7 @@ export function telaAusencia(ctx, id) {
   if (nova) {
     const titulo = 'Nova ausência';
     if (!podeEditar) {
-      return {
-        titulo,
-        conteudo: [
-          cabecalho({ titulo, voltar: VOLTAR }),
-          faixaSomenteLeitura(ctx),
-          estadoVazio('Esta equipe está em modo só visualização neste aparelho.',
-            botao({ rotulo: 'Ver as ausências', href: '#/ausencias' })),
-        ],
-      };
+      return acessoIndisponivel(titulo, VOLTAR);
     }
     if (pessoasAtivas(documento).length === 0) {
       return {

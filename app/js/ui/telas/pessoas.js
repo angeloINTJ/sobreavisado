@@ -40,7 +40,7 @@ import { ausenciasDoRevezamento } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros } from '../componentes.js';
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h, icone, preencher } from '../dom.js';
-import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { podeEditarEquipe } from '../hora.js';
 import { acessoIndisponivel, podeVer } from '../permissoes.js';
 import { avatar, escolherContato, fotoDe, linkDaConversa, podeEscolherContato } from '../pessoa.js';
 import { nomeDoMes } from '../proposta.js';
@@ -94,7 +94,6 @@ export function telaPessoas(ctx) {
       titulo: 'Pessoas',
       conteudo: [
         cabeca,
-        faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
           podeEditarPessoas && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       ],
@@ -113,7 +112,6 @@ export function telaPessoas(ctx) {
     ampla: true,
     conteudo: [
       cabeca,
-      faixaSomenteLeitura(ctx),
       h('div', { class: 'grade-painel' },
         h('div', { class: 'painel-principal' },
           h('p', { class: 'apoio-texto' }, 'A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.'),
@@ -171,7 +169,6 @@ export function telaPessoa(ctx, id) {
       titulo,
       conteudo: [
         cabecalho({ titulo, voltar }),
-        faixaSomenteLeitura(ctx),
         h('div', { class: 'foto-pessoa' }, avatar(existente, 96)),
         h('dl', { class: 'ficha' },
           h('div', {}, h('dt', {}, 'Nome'), h('dd', {}, existente.nome)),

@@ -43,7 +43,7 @@ import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
-import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { adminAtivo, podeVer } from '../permissoes.js';
@@ -341,7 +341,6 @@ export function telaMes(ctx, parametro) {
     ampla: true,
     conteudo: [
       cabeca,
-      faixaSomenteLeitura(ctx),
       faixaDaHora(ctx),
       // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
       faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),

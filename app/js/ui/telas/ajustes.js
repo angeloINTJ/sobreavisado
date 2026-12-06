@@ -37,9 +37,11 @@ import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } f
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
-import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
-import { acessoIndisponivel, adminAtivo, podeEscolherUsuario, podeUsarAdmin, podeVer } from '../permissoes.js';
+import {
+  acessoIndisponivel, adminAtivo, listarPermissoesDaEquipe, podeEscolherUsuario, podeUsarAdmin, podeVer,
+} from '../permissoes.js';
 import {
   CORES_DE_DESTAQUE, TEMAS, corDeDestaque, definirModoAdmin, escolherCorDeDestaque, escolherTema, modoAdmin,
   temaEscolhido,
@@ -136,7 +138,6 @@ function grupoDasEquipes(ctx) {
           ehAtiva
             ? h('span', { class: 'selo selo-positivo' }, 'Ativa')
             : botao({ rotulo: 'Abrir', aoClicar: () => equipes.selecionar(item.id) }),
-          item.somenteLeitura && !adminAtivo(ctx, item.id) && h('span', { class: 'selo' }, 'Só visualização'),
           botao({ rotulo: 'Renomear', peso: 'discreto', aoClicar: () => abrirRenomear(item) }),
           todas.length > 1 && botao({
             rotulo: 'Remover', peso: 'destrutivo',
@@ -172,7 +173,6 @@ function grupoDaEscala(ctx) {
   const atual = ajustesDe(estado.documento);
   if (!podeEditarEquipe(ctx)) {
     return secao(titulo,
-      faixaSomenteLeitura(ctx),
       faixaDaHora(ctx),
       h('dl', { class: 'ficha' },
         h('div', {}, h('dt', {}, 'Hora da passagem do celular'), h('dd', {}, atual.horaPassagem)),
@@ -311,10 +311,7 @@ function grupoDoAparelho(ctx) {
   const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
   let blocoQuemUsa;
   if (!podeEditar) {
-    blocoQuemUsa = h('div', { class: 'campo' },
-      h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
-      h('p', { class: 'corpo-texto' }, h('strong', {}, 'Modo só visualização')),
-      h('p', { class: 'campo-ajuda' }, 'Você está visualizando esta equipe e não pode assumir o nome de outra pessoa.'));
+    blocoQuemUsa = null;
   } else if (!podeEscolher) {
     blocoQuemUsa = h('div', { class: 'campo' },
       h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
@@ -496,6 +493,32 @@ function grupoDaVersao() {
   );
 }
 
+/** Lista completa de permissões do app, com apenas as habilitadas marcadas. */
+function grupoDasPermissoes(ctx) {
+  const { equipes } = ctx;
+  const titulo = equipes && equipes.todas.length > 1 ? `Permissões · ${equipes.ativa.nome}` : 'Permissões';
+  const itens = listarPermissoesDaEquipe(ctx);
+  const ativas = itens.filter((item) => item.habilitada).length;
+
+  return secao(titulo,
+    h('p', { class: 'apoio-texto' }, `${ativas} de ${itens.length} funções habilitadas neste aparelho.`),
+    h('ul', { class: 'lista-permissoes' }, itens.map((item) =>
+      h('li', { class: 'permissao-linha', dataset: { habilitada: item.habilitada ? 'true' : null } },
+        h('input', {
+          type: 'checkbox',
+          class: 'permissao-marca',
+          checked: item.habilitada,
+          disabled: true,
+          'aria-label': item.rotulo,
+        }),
+        h('div', { class: 'permissao-texto' },
+          h('span', { class: 'permissao-rotulo' }, item.rotulo),
+          h('span', { class: 'apoio-texto' }, item.ajuda),
+        ),
+      ))),
+  );
+}
+
 /** Aplica o estilo de cartão do simut-pro a uma seção de Ajustes mantendo `section.secao`. */
 function cartaoSecao(elemento) {
   elemento?.classList.add('secao-cartao');
@@ -515,6 +538,7 @@ export function telaAjustes(ctx, categoria = 'aparelho') {
     feriados: () => [cartaoSecao(grupoDosFeriados(ctx))],
     sincronia: () => [cartaoSecao(grupoDaSincronia(ctx))],
     aparelho: () => [cartaoSecao(grupoDoAparelho(ctx))],
+    permissoes: () => [cartaoSecao(grupoDasPermissoes(ctx))],
     app: () => [cartaoSecao(grupoDoWidget(ctx)), cartaoSecao(grupoDaVersao())],
   };
 

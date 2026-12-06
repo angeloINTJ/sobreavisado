@@ -13,12 +13,6 @@ import { adminAtivo, podeEditarEquipe } from './permissoes.js';
 
 export { podeEditarEquipe };
 
-/** Faixa de aviso quando a equipe ativa está em modo somente leitura. */
-export function faixaSomenteLeitura(ctx) {
-  if (podeEditarEquipe(ctx)) return null;
-  return faixa('Esta equipe está em modo só visualização neste aparelho.', 'neutro');
-}
-
 /**
  * Faixa da proposta pendente de alteração da hora de passagem, com botões para
  * aprovar, cancelar ou aplicar direto no modo administrador.

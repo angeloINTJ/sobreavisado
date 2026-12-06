@@ -34,7 +34,7 @@ import { avisoDeConflito } from '../ausencia.js';
 import { abrirFolha, botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
-import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
 import { adminAtivo, podeVer } from '../permissoes.js';
@@ -127,7 +127,6 @@ function abrirDetalhesDoPlantao(ctx, { id, nome, estado, somenteLeitura }) {
           avatar(pessoa, 96),
           h('div', { class: 'agora-texto' },
             h('p', { class: 'agora-nome-equipe' }, pessoa ? pessoa.nome : 'Ninguém escalado'),
-            somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
             prazo,
           ),
         ),
@@ -235,7 +234,6 @@ function cartaoDaEquipe(ctx, entrada) {
         h('span', { class: 'agora-equipe-etiqueta' }, 'Equipe'),
         h('h2', { class: 'agora-equipe-nome' }, nome),
       ),
-      somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
     ),
     h('button', {
       type: 'button',
@@ -269,7 +267,6 @@ export function telaAgora(ctx) {
     const conteudo = [
       h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'De sobreaviso agora')),
       h('div', { class: 'agora-equipes' }, cartoes),
-      faixaSomenteLeitura(ctx),
       faixaDaHora(ctx),
       faixasDasPropostas(ctx),
     ];
@@ -298,7 +295,6 @@ export function telaAgora(ctx) {
       titulo: 'Sobreavisado',
       conteudo: [
         h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'Escala do sobreaviso')),
-        faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre as pessoas que dividem o celular do sobreaviso.',
           h('div', { class: 'acoes' },
             podeVer(ctx, 'pessoas') && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
@@ -317,7 +313,6 @@ export function telaAgora(ctx) {
       h('div', { class: 'grade-painel' },
         h('div', { class: 'painel-principal' },
           cartaoDeAgora(ctx),
-          faixaSomenteLeitura(ctx),
           faixaDaHora(ctx),
           faixasDasPropostas(ctx),
           avisoDeConflito(ctx),

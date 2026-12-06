@@ -38,7 +38,7 @@ import { abrirFolha, avisar, botao, campo, faixa, secao } from './componentes.js
 import { fraseDaFalha, tomDaRecusa } from './decisao.js';
 import { h, preencher } from './dom.js';
 import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
-import { faixaSomenteLeitura, podeEditarEquipe } from './hora.js';
+import { podeEditarEquipe } from './hora.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
 import { adminAtivo } from './permissoes.js';
@@ -216,7 +216,6 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const feriado = feriadoDoDia(documento, chave);
   const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
   return [
-    faixaSomenteLeitura(ctx),
     h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
     encerrado && h('p', { class: 'apoio-texto' }, admin
       ? 'Este dia já passou. Com o modo administrador ativo, você pode editar o histórico.'

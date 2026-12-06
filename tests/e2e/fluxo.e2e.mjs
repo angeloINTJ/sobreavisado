@@ -3293,24 +3293,37 @@ async function principal() {
         await dRestrito.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
         assert.equal(new URL(dRestrito.url()).hash, '#/', 'convite entra automaticamente');
         await dRestrito.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
-        await dRestrito.getByText('Só visualização').waitFor();
+        assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'não mostra avisos de modo só visualização');
 
-        // Troca para Predial e confere modo só visualização e bloqueio de seleção/personificação de usuário.
+        // Troca para Predial e confere ausência de avisos de só visualização, bloqueio de seleção/personificação e tela Permissões.
         await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-        await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'sem faixa de só visualização em Agora');
         await dRestrito.goto(`${base}#/ajustes/aparelho`);
-        await dRestrito.getByText('Modo só visualização').waitFor();
-        assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'não permite escolher usuário em equipe só visualização');
+        assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'sem texto de modo só visualização em Ajustes');
+        assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'não permite escolher usuário em equipe sem edição');
+        await dRestrito.goto(`${base}#/ajustes/permissoes`);
+        await dRestrito.getByRole('heading', { level: 1, name: 'Permissões', exact: true }).waitFor();
+        assert.equal(await dRestrito.getByLabel('Ver quem está de sobreaviso e a semana').isChecked(), true);
+        assert.equal(await dRestrito.getByLabel('Ver quem está de sobreaviso e a semana').isDisabled(), true);
+        assert.equal(await dRestrito.getByLabel('Trocar e passar dias de sobreaviso').isChecked(), false);
+        assert.equal(await dRestrito.getByLabel('Escolher quem usa este aparelho').isChecked(), false);
+        assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), false);
         await dRestrito.goto(`${base}#/pedidos`);
-        assert.equal(await dRestrito.getByLabel(/Quem/).count(), 0, 'não permite pedir em equipe só visualização');
+        assert.equal(await dRestrito.getByLabel(/Quem/).count(), 0, 'não permite pedir sem permissão de edição');
         await dRestrito.goto(`${base}#/pessoas`);
-        await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0);
         assert.equal(await dRestrito.getByRole('link', { name: 'Cadastrar pessoa' }).count(), 0);
         await dRestrito.goto(`${base}#/mes`);
         assert.equal(await dRestrito.getByRole('link', { name: 'Montar a escala do mês' }).count(), 0);
 
-        // Volta para Eletrônica: #/ajustes redireciona para #/ajustes/aparelho, seletor de tema e cor de destaque funcionam, e menu hambúrguer esconde categorias.
+        // Volta para Eletrônica: Permissões marca o que está ativo; #/ajustes redireciona para #/ajustes/aparelho; menu hambúrguer esconde categorias.
         await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
+        await dRestrito.goto(`${base}#/ajustes/permissoes`);
+        assert.equal(await dRestrito.getByLabel('Trocar e passar dias de sobreaviso').isChecked(), true);
+        assert.equal(await dRestrito.getByLabel('Widget na tela inicial').isChecked(), true);
+        assert.equal(await dRestrito.getByLabel('Escolher quem usa este aparelho').isChecked(), false);
+        assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), false);
+
         await dRestrito.goto(`${base}#/ajustes`);
         await dRestrito.getByText('Validado pelo convite pessoal.').waitFor();
         assert.equal(new URL(dRestrito.url()).hash, '#/ajustes/aparelho', '#/ajustes normaliza para #/ajustes/aparelho');
@@ -3328,6 +3341,7 @@ async function principal() {
         await dRestrito.getByRole('button', { name: 'Menu de ajustes', exact: true }).click();
         const gavetaD = dRestrito.locator('#gaveta-ajustes');
         await gavetaD.getByRole('link', { name: 'Este aparelho', exact: true }).waitFor();
+        await gavetaD.getByRole('link', { name: 'Permissões', exact: true }).waitFor();
         for (const proibido of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Convidar colegas', 'Entrar com convite', 'Todos os ajustes']) {
           assert.equal(await gavetaD.getByRole('link', { name: proibido, exact: true }).count(), 0, `${proibido} invisível no menu`);
         }
@@ -3362,8 +3376,11 @@ async function principal() {
         assert.equal(await dSuper.getByLabel('Modo administrador').isChecked(), true, 'Super admin entra com Modo administrador ativo');
         await dSuper.getByLabel('Modo administrador').uncheck();
         await dSuper.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-        assert.equal(await dSuper.getByText('Modo só visualização').count(), 0, 'Predial não fica em modo só visualização');
         await dSuper.getByLabel('Quem usa este aparelho').waitFor();
+        await dSuper.goto(`${base}#/ajustes/permissoes`);
+        const todasMarcadas = await dSuper.evaluate(() =>
+          [...document.querySelectorAll('.permissao-marca')].every((el) => el.checked && el.disabled));
+        assert.equal(todasMarcadas, true, 'Super admin tem todas as permissões habilitadas na lista');
         await dSuper.goto(`${base}#/pessoas`);
         await dSuper.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
         await dSuper.goto(`${base}#/mes`);
@@ -3393,7 +3410,6 @@ async function principal() {
 
         await dAdmin.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
         await dAdmin.goto(`${base}#/pessoas`);
-        assert.equal(await dAdmin.getByText('Esta equipe está em modo só visualização neste aparelho.').count(), 0);
         await dAdmin.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
       } finally {
         await ctxAdmin.close();
@@ -3458,7 +3474,7 @@ async function principal() {
       await botaoMenu.click();
       const gaveta = a.locator('#gaveta-ajustes');
       await gaveta.locator('a', { hasText: 'Escala' }).waitFor();
-      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Widget e versão']) {
+      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Permissões', 'Widget e versão']) {
         await gaveta.getByRole('link', { name: titulo, exact: true }).waitFor();
       }
       assert.equal(await gaveta.getByRole('link', { name: 'Todos os ajustes', exact: true }).count(), 0, 'menu não tem mais Todos os ajustes');
