@@ -36,6 +36,15 @@ const MAXIMO_DO_CAMINHO = 255;
 const MAXIMO_DO_CODIGO = 4096;
 const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/;
 const CHAVE = /^[A-Za-z0-9_-]{43}$/;
+const ID_PESSOA = /^[A-Za-z0-9_-]{1,64}$/;
+
+function pessoaValida(valor) {
+  return typeof valor === 'string' && ID_PESSOA.test(valor) && !(valor in Object.prototype);
+}
+
+function textoCurto(valor, maximo) {
+  return typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ').slice(0, maximo) : '';
+}
 
 const INCOMPLETO = 'O convite está incompleto. Peça o link de novo a quem o enviou.';
 const NAO_EH_CONVITE = 'Este texto não é um convite do Sobreavisado. Cole o link inteiro que chegou pelo WhatsApp.';
@@ -83,7 +92,16 @@ function camposConferidos(dados) {
   const completo = Object.keys(validarConexao({ dono, repo, caminho, token })).length === 0
     && typeof chave === 'string' && CHAVE.test(chave) && deBase64Url(chave).length === 32
     && appValido(app);
-  return completo ? { dono, repo, caminho, token, chave, app } : null;
+  if (!completo) return null;
+  const base = { dono, repo, caminho, token, chave, app };
+  if (pessoaValida(dados?.pessoa)) {
+    base.pessoa = dados.pessoa;
+    const pessoaNome = textoCurto(dados?.pessoaNome, 60);
+    if (pessoaNome) base.pessoaNome = pessoaNome;
+  }
+  const equipe = textoCurto(dados?.equipe, 40);
+  if (equipe) base.equipe = equipe;
+  return base;
 }
 
 /**
@@ -115,7 +133,8 @@ export function linkDoConvite(dados) {
  * @returns {string}
  */
 export function linkParaWidget(dados) {
-  return `intent://convite/${criarConvite(dados)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`;
+  const base = { dono: dados.dono, repo: dados.repo, caminho: dados.caminho, token: dados.token, chave: dados.chave, app: dados.app };
+  return `intent://convite/${criarConvite(base)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`;
 }
 
 /**

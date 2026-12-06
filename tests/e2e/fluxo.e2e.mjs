@@ -3211,6 +3211,43 @@ async function principal() {
       await a.getByRole('button', { name: 'Fechar' }).click();
     });
 
+    await passo('convite pessoal: escolher quem recebe, entrar já validado com o nome travado e destravar só no modo administrador', async () => {
+      await a.goto(`${base}#/convite`);
+      await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
+      await a.getByText('Ao abrir este link, o app já entra validado como Bruno Reis (sem deixar trocar de pessoa em Ajustes).').waitFor();
+      const hrefWhats = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
+      const textoWhats = new URL(hrefWhats).searchParams.get('text');
+      const achado = textoWhats.match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
+      assert.ok(achado, 'o link pessoal vai na mensagem do WhatsApp');
+
+      const contextoD = await navegador.newContext({
+        viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+        userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+      });
+      await contextoD.addInitScript(() => {
+        localStorage.setItem('sobreavisado:api', 'falsa');
+      });
+      const d = await contextoD.newPage();
+      try {
+        await d.goto(achado[0]);
+        await d.getByText('Convite pessoal para Bruno Reis. O app já entra validado com o seu nome.').waitFor();
+        assert.equal(await d.getByLabel('Nome da equipe').inputValue(), 'Eletrônica');
+        await d.getByRole('button', { name: 'Entrar na escala' }).click();
+        await d.getByText('Pronto: você entrou como Bruno Reis.').waitFor();
+        await d.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
+
+        await d.goto(`${base}#/ajustes`);
+        await d.getByText('Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.').waitFor();
+        assert.equal(await d.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
+
+        await d.getByLabel('Modo administrador').check();
+        await d.getByLabel('Quem usa este aparelho').waitFor();
+        assert.equal(await d.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
+      } finally {
+        await contextoD.close();
+      }
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não

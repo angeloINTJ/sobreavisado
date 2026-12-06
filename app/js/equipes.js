@@ -220,6 +220,7 @@ export class Equipes extends EventTarget {
    */
   async entrarComConvite(convite, { nome } = {}) {
     const nomeInformado = limparNomeDaEquipe(nome);
+    const nomeDoConvite = nomeInformado || limparNomeDaEquipe(convite.equipe);
     const existente = this.todas.find(({ estado }) => estado.conexao
       && ['dono', 'repo', 'caminho'].every((campo) => estado.conexao[campo] === convite[campo]));
     if (existente) {
@@ -239,7 +240,7 @@ export class Equipes extends EventTarget {
       if (vazia) {
         await unica.estado.entrarComConvite(convite);
         const item = this.lista[0];
-        if (nomeInformado) item.nome = nomeInformado;
+        if (nomeDoConvite) item.nome = nomeDoConvite;
         else if (item.nome === 'Principal') item.nome = nomeSugeridoDoCaminho(convite.caminho);
         await this.guardar();
         this.avisar(unica.id, 'equipe');
@@ -249,7 +250,7 @@ export class Equipes extends EventTarget {
 
     const id = novoId();
     const prefixo = `equipe:${id}:`;
-    const item = { id, nome: nomeInformado || nomeSugeridoDoCaminho(convite.caminho), prefixo };
+    const item = { id, nome: nomeDoConvite || nomeSugeridoDoCaminho(convite.caminho), prefixo };
     const estado = new Estado({ ...this.opcoes, prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
     try {

@@ -144,7 +144,7 @@ export class Estado extends EventTarget {
     this.documento = documentoVazio();
     this.conexao = null;
     this.sincronia = { ...SINCRONIA_INICIAL };
-    this.aparelho = { id: '', eu: null };
+    this.aparelho = { id: '', eu: null, euTravado: false };
     /** A espera da rodada no ar (comum ou de uma decisão), que nunca falha; null sem rodada. */
     this.rodada = null;
     /** Uma rodada comum foi pedida com outra no ar: ela roda logo depois. */
@@ -170,11 +170,14 @@ export class Estado extends EventTarget {
     if (this.prefixo === '') {
       const aparelho = await this.armazem.ler('aparelho');
       const id = aparelho?.id || this.aparelhoId || novoId();
-      this.aparelho = { id, eu: aparelho?.eu ?? null };
+      const eu = aparelho?.eu ?? null;
+      this.aparelho = { id, eu, euTravado: Boolean(eu && aparelho?.euTravado) };
       if (!aparelho?.id) await this.armazem.gravar('aparelho', this.aparelho);
     } else {
-      const eu = await this.armazem.ler(this.chave('eu'));
-      this.aparelho = { id: this.aparelhoId || novoId(), eu: eu ?? null };
+      const salvo = await this.armazem.ler(this.chave('eu'));
+      const eu = typeof salvo === 'string' ? salvo : (salvo?.eu ?? null);
+      const travado = typeof salvo === 'object' && salvo !== null ? Boolean(eu && salvo.travado) : false;
+      this.aparelho = { id: this.aparelhoId || novoId(), eu, euTravado: travado };
     }
   }
 
@@ -348,10 +351,10 @@ export class Estado extends EventTarget {
   }
 
   /** Marca quem usa este aparelho (só neste aparelho; não vai para a escala). */
-  async definirEu(pessoa) {
-    this.aparelho = { ...this.aparelho, eu: pessoa };
+  async definirEu(pessoa, { travar = false } = {}) {
+    this.aparelho = { ...this.aparelho, eu: pessoa, euTravado: Boolean(pessoa && travar) };
     if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
-    else await this.armazem.gravar(this.chave('eu'), pessoa);
+    else await this.armazem.gravar(this.chave('eu'), { eu: this.aparelho.eu, travado: this.aparelho.euTravado });
     this.avisar('aparelho');
   }
 
@@ -488,8 +491,21 @@ export class Estado extends EventTarget {
   async entrarComConvite(convite) {
     const mesmaEscala = this.conexao && ['dono', 'repo', 'caminho'].every((campo) => this.conexao[campo] === convite[campo]);
     const documento = mesmaEscala ? this.documento : documentoVazio();
-    const resultado = await sincronizar({ documento, cliente: this.cliente(convite), chave: deBase64Url(convite.chave) });
-    await this.adotar({ ...convite }, resultado);
+    const conexaoLimpa = {
+      dono: convite.dono, repo: convite.repo, caminho: convite.caminho,
+      token: convite.token, chave: convite.chave, app: convite.app,
+    };
+    const resultado = await sincronizar({ documento, cliente: this.cliente(conexaoLimpa), chave: deBase64Url(conexaoLimpa.chave) });
+    await this.adotar(conexaoLimpa, resultado);
+    const pessoa = convite.pessoa;
+    const ativa = typeof pessoa === 'string'
+      && Object.hasOwn(resultado.documento.pessoas, pessoa)
+      && !resultado.documento.pessoas[pessoa].removida;
+    if (ativa) {
+      await this.definirEu(pessoa, { travar: true });
+    } else if (!mesmaEscala && this.aparelho.euTravado) {
+      await this.definirEu(null, { travar: false });
+    }
   }
 
   /** Guarda a conexão e o resultado da primeira rodada com ela, na fila das mudanças locais. */

@@ -102,3 +102,17 @@ test('convite: caminho longo demais ou com milhares de pastas é recusado sem tr
   assert.throws(() => lerConvite('A'.repeat(4097)), /convite/, 'código acima de 4096 caracteres');
   assert.throws(() => criarConvite({ ...DADOS, caminho: 'a//b' }), undefined, 'pasta vazia no meio');
 });
+
+test('convite: convite pessoal leva pessoa, pessoaNome e equipe, e widget ignora campos extras', () => {
+  const pessoal = { ...DADOS, pessoa: 'bruno', pessoaNome: 'Bruno Reis', equipe: 'Eletrônica' };
+  const link = linkDoConvite(pessoal);
+  assert.deepEqual(lerConvite(link), pessoal);
+
+  const widget = linkParaWidget(pessoal);
+  assert.equal(widget, linkParaWidget(DADOS), 'widget recebe só os 6 campos base v1');
+
+  for (const ruim of ['', 'com espaço', 'constructor', '__proto__']) {
+    const lido = lerConvite(linkDoConvite({ ...DADOS, pessoa: ruim, pessoaNome: 'Ignorado', equipe: 'Predial' }));
+    assert.deepEqual(lido, { ...DADOS, equipe: 'Predial' });
+  }
+});

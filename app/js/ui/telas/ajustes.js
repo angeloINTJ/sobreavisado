@@ -28,7 +28,7 @@
  */
 import { MAXIMO_DO_NOME, limparNomeDaEquipe } from '../../equipes.js';
 import { salvarAjustes } from '../../dominio/edicao.js';
-import { ajustesDe, pessoasAtivas } from '../../dominio/escala.js';
+import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { ehHora } from '../../dominio/datas.js';
 import { linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import { quandoSincronizou } from '../../dominio/textos.js';
@@ -244,9 +244,21 @@ function grupoDoAparelho(ctx) {
   });
 
   const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
+  const travado = Boolean(estado.aparelho.euTravado
+    && estado.aparelho.eu
+    && Object.hasOwn(estado.documento.pessoas, estado.aparelho.eu)
+    && !estado.documento.pessoas[estado.aparelho.eu].removida
+    && !modoAdmin());
+  const blocoQuemUsa = travado
+    ? h('div', { class: 'campo' },
+      h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
+      h('p', { class: 'corpo-texto' }, h('strong', {}, nomeDe(estado.documento, estado.aparelho.eu))),
+      h('p', { class: 'campo-ajuda' }, 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'))
+    : campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' });
+
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
-      campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' }),
+      blocoQuemUsa,
       h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
       h('div', { class: 'campo' },
         h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),

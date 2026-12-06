@@ -15,8 +15,10 @@
  * folga; e a faixa que entra nela não leva `role`, porque uma região viva
  * dentro de outra é lida duas vezes.
  */
+import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
-import { pessoasAtivas } from '../../dominio/escala.js';
+import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
@@ -111,29 +113,76 @@ export function telaConvite(ctx) {
       conteudo: [cabeca, faixa(['Para convidar, ligue antes a escala ao GitHub. ', h('a', { href: '#/conectar' }, 'Ligar ao GitHub')])],
     };
   }
-  const link = linkDoConvite(estado.conexao);
-  const texto = nomeEquipe
-    ? `Convite para a escala de ${nomeEquipe} do sobreaviso. Abra no Chrome do celular:`
-    : 'Convite para a escala do celular do sobreaviso. Abra no Chrome do celular:';
+  const ativas = pessoasAtivas(estado.documento);
+  const seletorPessoa = ativas.length > 0 && h('select', { id: 'convite-pessoa', name: 'pessoa' },
+    h('option', { value: '' }, 'Qualquer pessoa (escolhe no aparelho)'),
+    ativas.map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
+  const ajudaPessoa = h('p', { class: 'campo-ajuda' });
+  const lugarAcoes = h('div', { class: 'acoes' });
 
-  const copiar = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      avisar('Convite copiado. Cole na conversa do WhatsApp.');
-    } catch {
-      avisar('Não foi possível copiar. Use "Compartilhar convite".');
-    }
+  const pessoaEscolhida = () => {
+    const id = seletorPessoa ? seletorPessoa.value : '';
+    return id ? ativas.find((pessoa) => pessoa.id === id) ?? null : null;
   };
-  const compartilhar = typeof navigator.share === 'function' && botao({
-    rotulo: 'Compartilhar convite', peso: 'primario', icone: 'compartilhar',
-    aoClicar: async () => {
+  const dadosAtuais = () => {
+    const escolhida = pessoaEscolhida();
+    return {
+      ...estado.conexao,
+      ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
+      ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
+    };
+  };
+  const textoAtual = (escolhida) => {
+    const daEquipe = nomeEquipe ? ` de ${nomeEquipe}` : '';
+    if (escolhida) {
+      return `${primeiroNome(escolhida.nome)}, seu convite para a escala${daEquipe} do sobreaviso. Abra no Chrome do celular:`;
+    }
+    return nomeEquipe
+      ? `Convite para a escala de ${nomeEquipe} do sobreaviso. Abra no Chrome do celular:`
+      : 'Convite para a escala do celular do sobreaviso. Abra no Chrome do celular:';
+  };
+
+  const desenharAcoes = () => {
+    const escolhida = pessoaEscolhida();
+    const link = linkDoConvite(dadosAtuais());
+    const texto = textoAtual(escolhida);
+    ajudaPessoa.textContent = escolhida
+      ? `Ao abrir este link, o app já entra validado como ${escolhida.nome} (sem deixar trocar de pessoa em Ajustes).`
+      : 'Quem abrir escolhe o próprio nome no aparelho.';
+
+    const copiar = async () => {
       try {
-        await navigator.share({ title: 'Escala do sobreaviso', text: texto, url: link });
-      } catch (erro) {
-        if (erro?.name !== 'AbortError') avisar('Não foi possível compartilhar. Use "Copiar convite".');
+        await navigator.clipboard.writeText(link);
+        avisar('Convite copiado. Cole na conversa do WhatsApp.');
+      } catch {
+        avisar('Não foi possível copiar. Use "Compartilhar convite".');
       }
-    },
-  });
+    };
+    const whatsapp = escolhida?.telefone && botao({
+      rotulo: `Mandar pelo WhatsApp de ${primeiroNome(escolhida.nome)}`,
+      peso: 'primario', icone: 'mensagem',
+      href: linkDoWhatsApp(escolhida.telefone, `${texto}\n${link}`),
+      alvo: '_blank',
+    });
+    const compartilhar = typeof navigator.share === 'function' && botao({
+      rotulo: 'Compartilhar convite', peso: whatsapp ? 'secundario' : 'primario', icone: 'compartilhar',
+      aoClicar: async () => {
+        try {
+          await navigator.share({ title: 'Escala do sobreaviso', text: texto, url: link });
+        } catch (erro) {
+          if (erro?.name !== 'AbortError') avisar('Não foi possível compartilhar. Use "Copiar convite".');
+        }
+      },
+    });
+    preencher(lugarAcoes,
+      whatsapp,
+      compartilhar,
+      botao({ rotulo: 'Copiar convite', peso: (whatsapp || compartilhar) ? 'secundario' : 'primario', icone: 'copiar', aoClicar: copiar }),
+    );
+  };
+
+  if (seletorPessoa) seletorPessoa.addEventListener('change', desenharAcoes);
+  desenharAcoes();
 
   return {
     titulo,
@@ -142,10 +191,11 @@ export function telaConvite(ctx) {
       cabeca,
       faixa('O convite é uma senha: quem tiver o link lê e edita a escala. Mande só para quem está no revezamento.', 'alerta'),
       h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular entra na escala e pode instalar o app na tela inicial.'),
-      h('div', { class: 'acoes' },
-        compartilhar,
-        botao({ rotulo: 'Copiar convite', peso: compartilhar ? 'secundario' : 'primario', icone: 'copiar', aoClicar: copiar }),
-      ),
+      seletorPessoa && h('div', { class: 'campo' },
+        h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
+        seletorPessoa,
+        ajudaPessoa),
+      lugarAcoes,
       /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),
         h('div', { class: 'acoes' }, botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(estado.conexao) }))),
@@ -167,7 +217,7 @@ export function telaEntrar(ctx) {
   const nome = h('input', {
     type: 'text',
     name: 'nome',
-    value: recebido?.convite ? nomeSugeridoDoCaminho(recebido.convite.caminho) : '',
+    value: recebido?.convite ? (recebido.convite.equipe || nomeSugeridoDoCaminho(recebido.convite.caminho)) : '',
     maxlength: String(MAXIMO_DO_NOME),
     autocomplete: 'off',
   });
@@ -179,7 +229,12 @@ export function telaEntrar(ctx) {
       if (equipes) await equipes.entrarComConvite(convite, { nome: nome.value });
       else await estado.entrarComConvite(convite);
       ctx.conviteRecebido = null;
-      avisar('Pronto: este aparelho está na escala.');
+      const atual = equipes ? equipes.estado : estado;
+      if (convite.pessoa && atual.aparelho.eu === convite.pessoa) {
+        avisar(`Pronto: você entrou como ${nomeDe(atual.documento, atual.aparelho.eu)}.`);
+      } else {
+        avisar('Pronto: este aparelho está na escala.');
+      }
       ctx.navegar('#/');
     } catch (erro) {
       preencher(resultado, faixa(erro.message, 'perigo'));
@@ -193,13 +248,16 @@ export function telaEntrar(ctx) {
     formulario.append(faixa(recebido.erro, 'perigo'));
   }
   if (recebido?.convite) {
-    const { dono, repo, caminho } = recebido.convite;
+    const { dono, repo, caminho, pessoa, pessoaNome } = recebido.convite;
     const jaExiste = equipes?.todas.some(({ estado: est }) => est.conexao
       && est.conexao.dono === dono && est.conexao.repo === repo && est.conexao.caminho === caminho);
     const temDados = equipes && (equipes.todas.length > 1 || equipes.algumaLigada
       || pessoasAtivas(equipes.estado.documento).length > 0 || Object.keys(equipes.estado.documento.dias).length > 0);
     formulario.append(
       h('p', { class: 'corpo-texto' }, `Este convite liga o app à escala do sobreaviso guardada em ${dono}/${repo}, no GitHub.`),
+      pessoa && faixa(pessoaNome
+        ? `Convite pessoal para ${pessoaNome}. O app já entra validado com o seu nome.`
+        : 'Convite pessoal. O app já entra validado com o seu nome.', 'positivo'),
       !jaExiste && temDados && faixa('Este convite adiciona uma nova equipe neste aparelho, mantendo as outras.', 'neutro'),
     );
   } else {

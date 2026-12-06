@@ -165,3 +165,40 @@ test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isola
   // Garante que documentoVazio continua sendo a base sem erro.
   assert.equal(documentoVazio().formato, 3);
 });
+
+test('convite pessoal valida e trava eu nas duas equipes e sobrevive ao recarregamento', async () => {
+  const github = criarGitHubFalso();
+
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+
+  await equipes.entrarComConvite({ ...origemA.conexao, pessoa: 'e1', pessoaNome: 'Ana Lima', equipe: 'Eletrônica' });
+  assert.equal(equipes.ativa.nome, 'Eletrônica');
+  assert.equal(equipes.estado.aparelho.eu, 'e1');
+  assert.equal(equipes.estado.aparelho.euTravado, true);
+  assert.equal(equipes.estado.conexao.pessoa, undefined);
+
+  await equipes.entrarComConvite({ ...origemB.conexao, pessoa: 'p1', pessoaNome: 'Diego Alves', equipe: 'Predial' });
+  assert.equal(equipes.ativa.nome, 'Predial');
+  assert.equal(equipes.estado.aparelho.eu, 'p1');
+  assert.equal(equipes.estado.aparelho.euTravado, true);
+  assert.equal(equipes.estado.conexao.pessoa, undefined);
+
+  const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
+  await recarregado.carregar();
+  assert.equal(recarregado.porId('principal').estado.aparelho.eu, 'e1');
+  assert.equal(recarregado.porId('principal').estado.aparelho.euTravado, true);
+  assert.equal(recarregado.ativa.estado.aparelho.eu, 'p1');
+  assert.equal(recarregado.ativa.estado.aparelho.euTravado, true);
+});
