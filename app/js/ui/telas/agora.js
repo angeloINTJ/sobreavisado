@@ -200,6 +200,7 @@ function meusDias(ctx) {
   const eu = estado.aparelho.eu;
   const documento = estado.documento;
   if (!eu || !documento.pessoas[eu] || documento.pessoas[eu].removida) {
+    if (ctx.equipes?.ehSuperAdmin) return null;
     return h('p', { class: 'apoio-texto' }, 'Diga em Ajustes quem usa este aparelho para ver aqui os seus próximos dias. ',
       h('a', { href: '#/ajustes/aparelho' }, 'Abrir Ajustes'));
   }

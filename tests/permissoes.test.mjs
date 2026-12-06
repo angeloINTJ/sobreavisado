@@ -9,7 +9,7 @@ import {
   equipesParaSuperAdmin, listarPermissoesDaEquipe, permissoesQuePodeConceder, podeCriarSuperAdmin,
 } from '../app/js/ui/permissoes.js';
 
-function criarCtx({ ativaId = 'e1', lista = [], euTravado = false } = {}) {
+function criarCtx({ ativaId = 'e1', lista = [], euTravado = false, ehSuperAdmin = false } = {}) {
   const mapa = new Map(lista.map((e) => [e.id, e]));
   const ativa = mapa.get(ativaId) ?? lista[0];
   return {
@@ -17,6 +17,7 @@ function criarCtx({ ativaId = 'e1', lista = [], euTravado = false } = {}) {
     equipes: {
       ativa,
       todas: lista,
+      ehSuperAdmin,
       permissoes(id = ativa?.id) {
         return mapa.get(id)?.permissoes ?? null;
       },
@@ -89,4 +90,16 @@ test('listarPermissoesDaEquipe reflete acesso irrestrito, somente leitura e rest
   });
   const habilitadasRestrito = listarPermissoesDaEquipe(restrito).filter((p) => p.habilitada).map((p) => p.id);
   assert.deepEqual(habilitadasRestrito, ['ver_agora', 'ver_escala', 'trocas', 'ausencias', 'aceitar_propostas', 'widget']);
+
+  const superCtx = criarCtx({
+    ativaId: 'predial',
+    euTravado: true,
+    ehSuperAdmin: true,
+    lista: [
+      { id: 'eletronica', nome: 'Eletrônica', somenteLeitura: false, permissoes: ['widget'] },
+      { id: 'predial', nome: 'Predial', somenteLeitura: true, permissoes: [] },
+    ],
+  });
+  assert.equal(listarPermissoesDaEquipe(superCtx, 'predial').every((p) => p.habilitada), true);
+  assert.equal(podeCriarSuperAdmin(superCtx), true);
 });

@@ -3355,12 +3355,13 @@ async function principal() {
           await dRestrito.getByText('Este ajuste não está disponível neste convite.').waitFor();
         }
 
-        // Upgrade de um aparelho restrito usando o convite de Super administrador restaura acesso total em ambas as equipes.
+        // Upgrade de um aparelho restrito usando o convite de Super administrador restaura acesso total em ambas as equipes sem vínculo a pessoa.
         await dRestrito.goto(linkSuper);
         await dRestrito.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
         await dRestrito.goto(`${base}#/ajustes/aparelho`);
+        await dRestrito.getByText('Super administrador', { exact: true }).waitFor();
         assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), true, 'Super admin ativa Modo administrador');
-        await dRestrito.getByLabel('Quem usa este aparelho').waitFor();
+        assert.equal(await dRestrito.getByLabel(/Quem usa este aparelho/).inputValue(), '', 'Super admin não fica preso a nenhuma pessoa');
         await dRestrito.goto(`${base}#/ajustes/equipes`);
         await dRestrito.getByRole('heading', { level: 1, name: 'Equipes' }).waitFor();
       } finally {
@@ -3372,12 +3373,15 @@ async function principal() {
       try {
         await dSuper.goto(linkSuper);
         await dSuper.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        assert.equal(await dSuper.getByText('Diga em Ajustes quem usa este aparelho').count(), 0, 'Super admin não pede para escolher pessoa em Agora');
         await dSuper.goto(`${base}#/ajustes/aparelho`);
+        await dSuper.getByText('Super administrador', { exact: true }).waitFor();
         assert.equal(await dSuper.getByLabel('Modo administrador').isChecked(), true, 'Super admin entra com Modo administrador ativo');
         await dSuper.getByLabel('Modo administrador').uncheck();
         await dSuper.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-        await dSuper.getByLabel('Quem usa este aparelho').waitFor();
+        await dSuper.getByLabel(/Quem usa este aparelho/).waitFor();
         await dSuper.goto(`${base}#/ajustes/permissoes`);
+        await dSuper.getByRole('heading', { level: 2, name: 'Permissões · Todas as equipes', exact: true }).waitFor();
         const todasMarcadas = await dSuper.evaluate(() =>
           [...document.querySelectorAll('.permissao-marca')].every((el) => el.checked && el.disabled));
         assert.equal(todasMarcadas, true, 'Super admin tem todas as permissões habilitadas na lista');

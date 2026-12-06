@@ -67,6 +67,7 @@ export class Equipes extends EventTarget {
     this.armazem = armazem;
     this.aparelhoId = '';
     this.ativaId = '';
+    this.superAdmin = false;
     /** @type {Array<{id: string, nome: string, prefixo: string}>} */
     this.lista = [];
     /** @type {Map<string, Estado>} */
@@ -79,6 +80,7 @@ export class Equipes extends EventTarget {
     const valido = salvo && typeof salvo === 'object' && Array.isArray(salvo.lista) && salvo.lista.length > 0;
     if (valido) {
       this.aparelhoId = typeof salvo.aparelhoId === 'string' && salvo.aparelhoId ? salvo.aparelhoId : novoId();
+      this.superAdmin = salvo.superAdmin === true;
       this.lista = salvo.lista
         .filter((item) => item && typeof item.id === 'string' && item.id)
         .map((item) => ({
@@ -98,6 +100,7 @@ export class Equipes extends EventTarget {
         this.armazem.ler('conexao'),
       ]);
       this.aparelhoId = aparelho?.id || novoId();
+      this.superAdmin = false;
       const nomeInicial = conexao?.caminho ? nomeSugeridoDoCaminho(conexao.caminho) : 'Principal';
       this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false, permissoes: null }];
       this.ativaId = 'principal';
@@ -124,6 +127,7 @@ export class Equipes extends EventTarget {
     await this.armazem.gravar(CHAVE_DAS_EQUIPES, {
       aparelhoId: this.aparelhoId,
       ativa: this.ativaId,
+      ...(this.superAdmin ? { superAdmin: true } : {}),
       lista: this.lista.map(({ id, nome, prefixo, somenteLeitura, permissoes }) => ({
         id,
         nome,
@@ -160,13 +164,20 @@ export class Equipes extends EventTarget {
     return this.todas.some(({ estado }) => estado.ligada);
   }
 
+  /** Verdadeiro se este aparelho está em modo Super administrador global. */
+  get ehSuperAdmin() {
+    return this.superAdmin === true;
+  }
+
   /** Verdadeiro se a equipe informada (ou ativa) foi entrada como somente leitura. */
   ehSomenteLeitura(id = this.ativaId) {
+    if (this.superAdmin) return false;
     return this.lista.find((entrada) => entrada.id === id)?.somenteLeitura === true;
   }
 
   /** Lista de permissões da equipe informada (ou ativa), ou null quando irrestrita. */
   permissoes(id = this.ativaId) {
+    if (this.superAdmin) return null;
     return this.lista.find((entrada) => entrada.id === id)?.permissoes ?? null;
   }
 
@@ -309,6 +320,7 @@ export class Equipes extends EventTarget {
    */
   rebaixariaAcesso(convite) {
     if (!convite || convite.superAdmin === true) return false;
+    if (this.superAdmin) return true;
     const alvos = [{
       conexao: convite,
       novoSomenteLeitura: convite.somenteLeitura === true,
@@ -347,6 +359,14 @@ export class Equipes extends EventTarget {
    */
   async entrarComConvite(convite, { nome } = {}) {
     if (convite.superAdmin === true) {
+      this.superAdmin = true;
+      for (const item of this.lista) {
+        item.somenteLeitura = false;
+        item.permissoes = null;
+        if (this.estados.has(item.id)) {
+          await this.estados.get(item.id).definirEu(null, { travar: false });
+        }
+      }
       const principal = await this.#entrarUma(convite, {
         nome,
         somenteLeitura: false,
@@ -364,8 +384,10 @@ export class Equipes extends EventTarget {
           });
         }
       }
+      await this.guardar();
       return principal;
     }
+    this.superAdmin = false;
     const permsPrincipal = Array.isArray(convite.perms) ? [...convite.perms] : null;
     const principal = await this.#entrarUma(convite, {
       nome,

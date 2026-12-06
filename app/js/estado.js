@@ -501,9 +501,7 @@ export class Estado extends EventTarget {
     const resultado = await sincronizar({ documento, cliente: this.cliente(conexaoLimpa), chave: deBase64Url(conexaoLimpa.chave) });
     await this.adotar(conexaoLimpa, resultado);
     if (convite.superAdmin === true) {
-      if (this.aparelho.euTravado) {
-        await this.definirEu(this.aparelho.eu, { travar: false });
-      }
+      await this.definirEu(null, { travar: false });
     } else if (convite.somenteLeitura === true) {
       await this.definirEu(null, { travar: true });
     } else {

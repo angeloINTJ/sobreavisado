@@ -24,6 +24,7 @@ export const DESCRICAO_DAS_PERMISSOES = [
 
 /** Verdadeiro se a equipe permite a permissão informada (null = irrestrito). */
 export function temPermissao(ctx, permissao, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
   const lista = ctx.equipes?.permissoes?.(equipeId) ?? null;
   if (lista === null) return true;
   return lista.includes(permissao);
@@ -31,6 +32,7 @@ export function temPermissao(ctx, permissao, equipeId = ctx.equipes?.ativa.id) {
 
 /** Verdadeiro se este convite autoriza o uso do modo administrador na equipe. */
 export function podeUsarAdmin(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
   return temPermissao(ctx, 'admin', equipeId);
 }
 
@@ -44,6 +46,7 @@ export function permissoesQuePodeConceder(ctx, equipeId = ctx.equipes?.ativa.id)
 
 /** Verdadeiro se este aparelho tem acesso irrestrito/completo na equipe. */
 export function temAcessoTotalNaEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
   if (ctx.equipes?.ehSomenteLeitura?.(equipeId)) return false;
   const proprias = ctx.equipes?.permissoes?.(equipeId) ?? null;
   return proprias === null || PERMISSOES_DO_CONVITE.every((id) => proprias.includes(id));
@@ -119,11 +122,13 @@ export function adminAtivo(ctx, equipeId = ctx.equipes?.ativa.id) {
 
 /** Verdadeiro se o aparelho pode editar a equipe (admin autorizado sempre pode). */
 export function podeEditarEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
   return Boolean(adminAtivo(ctx, equipeId) || !ctx.equipes?.ehSomenteLeitura?.(equipeId));
 }
 
 /** Verdadeiro se o aparelho pode escolher/trocar quem usa o aparelho nesta equipe. */
 export function podeEscolherUsuario(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
   if (adminAtivo(ctx, equipeId)) return true;
   if (!podeEditarEquipe(ctx, equipeId)) return false;
   return !ctx.estado?.aparelho?.euTravado;

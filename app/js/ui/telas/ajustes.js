@@ -305,6 +305,7 @@ function grupoDoAparelho(ctx) {
     },
   });
 
+  const ehSuper = Boolean(ctx.equipes?.ehSuperAdmin);
   const podeAdmin = podeUsarAdmin(ctx);
   const podeEditar = podeEditarEquipe(ctx);
   const podeEscolher = podeEscolherUsuario(ctx);
@@ -320,16 +321,27 @@ function grupoDoAparelho(ctx) {
         ? 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'
         : 'Validado pelo convite pessoal.'));
   } else {
-    blocoQuemUsa = campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' });
+    blocoQuemUsa = campo({
+      id: 'ajuste-eu',
+      rotulo: `Quem usa este aparelho${sufixo}`,
+      controle: eu,
+      ajuda: ehSuper
+        ? 'Opcional: só se quiser ver os próximos dias de alguém na tela Agora.'
+        : 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.',
+    });
   }
 
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
+      ehSuper && h('div', { class: 'campo' },
+        h('span', { class: 'campo-rotulo' }, 'Perfil neste aparelho'),
+        h('p', { class: 'corpo-texto' }, h('strong', {}, 'Super administrador')),
+        h('p', { class: 'campo-ajuda' }, 'Acesso total em todas as equipes, sem vínculo fixo com uma equipe ou pessoa.')),
       blocoQuemUsa,
       campo({ id: 'ajuste-tema', rotulo: 'Tema', controle: tema }),
       podeAdmin && h('div', { class: 'campo' },
         h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),
-        h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia, preencher meses passados, mudar a hora direto e editar equipes só de visualização.')),
+        h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia, preencher meses passados e mudar a hora direto.')),
       h('fieldset', { class: 'campo' },
         h('legend', {}, 'Cor de destaque'),
         cores,
@@ -496,12 +508,18 @@ function grupoDaVersao() {
 /** Lista completa de permissões do app, com apenas as habilitadas marcadas. */
 function grupoDasPermissoes(ctx) {
   const { equipes } = ctx;
-  const titulo = equipes && equipes.todas.length > 1 ? `Permissões · ${equipes.ativa.nome}` : 'Permissões';
+  const ehSuper = Boolean(equipes?.ehSuperAdmin);
+  const titulo = ehSuper
+    ? 'Permissões · Todas as equipes'
+    : (equipes && equipes.todas.length > 1 ? `Permissões · ${equipes.ativa.nome}` : 'Permissões');
   const itens = listarPermissoesDaEquipe(ctx);
   const ativas = itens.filter((item) => item.habilitada).length;
+  const resumo = ehSuper
+    ? `Super administrador: todas as ${itens.length} funções habilitadas em todas as equipes.`
+    : `${ativas} de ${itens.length} funções habilitadas neste aparelho.`;
 
   return secao(titulo,
-    h('p', { class: 'apoio-texto' }, `${ativas} de ${itens.length} funções habilitadas neste aparelho.`),
+    h('p', { class: 'apoio-texto' }, resumo),
     h('ul', { class: 'lista-permissoes' }, itens.map((item) =>
       h('li', { class: 'permissao-linha', dataset: { habilitada: item.habilitada ? 'true' : null } },
         h('input', {

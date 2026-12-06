@@ -321,25 +321,30 @@ test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaA
   };
   assert.equal(equipes.rebaixariaAcesso(conviteSuper), false);
   await equipes.entrarComConvite(conviteSuper);
+  assert.equal(equipes.ehSuperAdmin, true);
   assert.equal(equipes.ehSomenteLeitura(equipes.ativa.id), false);
   assert.equal(equipes.ehSomenteLeitura(predial.id), false);
   assert.equal(equipes.permissoes(equipes.ativa.id), null);
   assert.equal(equipes.permissoes(predial.id), null);
+  assert.equal(equipes.estado.aparelho.eu, null);
   assert.equal(equipes.estado.aparelho.euTravado, false);
+  assert.equal(equipes.porId(predial.id).estado.aparelho.eu, null);
   assert.equal(equipes.porId(predial.id).estado.aparelho.euTravado, false);
 
   const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
   await recarregado.carregar();
+  assert.equal(recarregado.ehSuperAdmin, true);
   assert.equal(recarregado.ehSomenteLeitura(recarregado.ativa.id), false);
   assert.equal(recarregado.ehSomenteLeitura(predial.id), false);
   assert.equal(recarregado.permissoes(recarregado.ativa.id), null);
   assert.equal(recarregado.permissoes(predial.id), null);
+  assert.equal(recarregado.estado.aparelho.eu, null);
   assert.equal(recarregado.estado.aparelho.euTravado, false);
 
-  // Após acesso total, convite restrito/pessoal/somenteLeitura detecta rebaixamento.
+  // Após acesso total global, qualquer convite não-superAdmin detecta rebaixamento.
   assert.equal(recarregado.rebaixariaAcesso(conviteRestrito), true);
   assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, somenteLeitura: true }), true);
   assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, pessoa: 'e1' }), true);
-  assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, caminho: 'outra.json', perms: ['widget'] }), false);
+  assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, caminho: 'outra.json', perms: ['widget'] }), true);
   assert.equal(recarregado.rebaixariaAcesso(conviteSuper), false);
 });
