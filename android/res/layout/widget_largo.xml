@@ -22,6 +22,48 @@
     android:paddingBottom="@dimen/espaco_2">
 
     <LinearLayout
+        android:id="@+id/cabecalho_equipe"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/espaco_2"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/equipe_titulo"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/acento"
+            android:textSize="@dimen/texto_apoio" />
+
+        <TextView
+            android:id="@+id/trocar_equipe"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/espaco_2"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/widget_trocar_equipe"
+            android:textColor="@color/acento"
+            android:textSize="@dimen/texto_apoio" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/equipes_lista"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
+    <LinearLayout
         android:id="@+id/principal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

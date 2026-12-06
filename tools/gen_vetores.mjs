@@ -296,10 +296,20 @@ function vetoresDeConvite() {
     app: 'https://angelointj.github.io/sobreavisado/',
   };
   const codificar = (objeto) => paraBase64Url(new TextEncoder().encode(JSON.stringify(objeto)));
+  const extra = {
+    dono: dados.dono,
+    repo: dados.repo,
+    caminho: 'predial.json',
+    token: dados.token,
+    chave: dados.chave,
+    equipe: 'Predial',
+  };
+  const multi = { ...dados, equipe: 'Eletrônica', ver: [extra] };
   return {
     validos: [
       { codigo: criarConvite(dados), esperado: dados },
       { codigo: criarConvite({ ...dados, caminho: `${'a/'.repeat(127)}b` }), esperado: { ...dados, caminho: `${'a/'.repeat(127)}b` } },
+      { codigo: criarConvite(multi), esperado: multi },
     ],
     recusados: [
       { motivo: 'não é base64', codigo: 'isto não é um convite' },

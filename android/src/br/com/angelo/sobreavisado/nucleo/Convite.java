@@ -6,8 +6,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -15,8 +20,9 @@ import java.util.regex.Pattern;
  *
  * É o espelho de lerConvite/camposConferidos em app/js/dominio/convite.js (a
  * referência). O código do convite é o base64 de URL, sem "=", de um JSON
- * { v, dono, repo, caminho, token, chave, app }. O PWA o entrega ao app por um
- * link intent:// que vira uma Intent VIEW com data sobreavisado://convite/<codigo>.
+ * { v, dono, repo, caminho, token, chave, app, equipe?, ver? }. O PWA o entrega
+ * ao app por um link intent:// que vira uma Intent VIEW com data
+ * sobreavisado://convite/<codigo>.
  *
  * O CONVITE É UMA SENHA: quem o tem lê e edita a escala. Por isso:
  * - toString() nunca imprime o token nem a chave, e as mensagens de erro
@@ -29,9 +35,7 @@ import java.util.regex.Pattern;
  * As regras de cada campo são as mesmas do JavaScript (dono, repo, caminho
  * sem ".." e sem barra no começo, token github_pat_ ou gh[pousr]_, chave de
  * 43 caracteres que decodifica para 32 bytes, endereço do app em https, ou em
- * http só para localhost e 127.0.0.1, terminando em "/"). Um campo que não é
- * texto é recusado; o JavaScript, ao contrário, converteria um número em texto
- * antes de testar. O PWA nunca gera um convite assim.
+ * http só para localhost e 127.0.0.1, terminando em "/").
  */
 public final class Convite {
 
@@ -49,7 +53,9 @@ public final class Convite {
     private static final Pattern SEGMENTO = Pattern.compile("[A-Za-z0-9._-]+");
     /** Tamanho máximo do caminho e do código do convite, os mesmos do JavaScript. */
     private static final int MAXIMO_DO_CAMINHO = 255;
-    private static final int MAXIMO_DO_CODIGO = 4096;
+    private static final int MAXIMO_DO_CODIGO = 8192;
+    private static final int MAXIMO_DE_VER = 10;
+    private static final int MAXIMO_DA_EQUIPE = 40;
     private static final Pattern TOKEN =
             Pattern.compile("(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})");
     private static final Pattern CHAVE = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -79,27 +85,61 @@ public final class Convite {
     public final String chave;
     /** O endereço do app (PWA), sempre terminado em "/". */
     public final String app;
+    /** Nome da equipe, ou "" quando não informado. */
+    public final String equipe;
+    /** Todas as equipes do convite (a principal seguida das extras de `ver`), nunca vazia. */
+    public final List<Convite> equipes;
 
-    private Convite(String dono, String repo, String caminho, String token, String chave, String app) {
+    private Convite(String dono, String repo, String caminho, String token, String chave, String app, String equipe,
+            List<Convite> extras) {
         this.dono = dono;
         this.repo = repo;
         this.caminho = caminho;
         this.token = token;
         this.chave = chave;
         this.app = app;
+        this.equipe = equipe;
+        List<Convite> todas = new ArrayList<>();
+        todas.add(this);
+        if (extras != null) {
+            Set<String> vistas = new HashSet<>();
+            vistas.add(chaveUnica());
+            for (Convite extra : extras) {
+                if (extra == null) {
+                    continue;
+                }
+                if (todas.size() - 1 >= MAXIMO_DE_VER) {
+                    break;
+                }
+                if (vistas.add(extra.chaveUnica())) {
+                    todas.add(new Convite(extra.dono, extra.repo, extra.caminho, extra.token, extra.chave, app, extra.equipe, null));
+                }
+            }
+        }
+        this.equipes = Collections.unmodifiableList(todas);
     }
 
     /**
-     * Monta um convite a partir dos campos, com as mesmas conferências da leitura.
+     * Monta um convite de equipe única a partir dos campos, com as mesmas conferências da leitura.
      *
      * @throws ErroDeConvite se algum campo não formaria um convite válido
      */
     public static Convite criar(String dono, String repo, String caminho, String token, String chave, String app)
             throws ErroDeConvite {
+        return criar(dono, repo, caminho, token, chave, app, "", null);
+    }
+
+    /**
+     * Monta um convite a partir dos campos (com nome de equipe e equipes extras opcionais).
+     *
+     * @throws ErroDeConvite se algum campo não formaria um convite válido
+     */
+    public static Convite criar(String dono, String repo, String caminho, String token, String chave, String app,
+            String equipe, List<Convite> extras) throws ErroDeConvite {
         if (!camposValidos(dono, repo, caminho, token, chave, app)) {
             throw new ErroDeConvite(INCOMPLETO);
         }
-        return new Convite(dono, repo, caminho, token, chave, app);
+        return new Convite(dono, repo, caminho, token, chave, app, textoCurto(equipe, MAXIMO_DA_EQUIPE), extras);
     }
 
     /**
@@ -139,30 +179,95 @@ public final class Convite {
         if (versao > VERSAO) {
             throw new ErroDeConvite(VERSAO_NOVA);
         }
-        return criar(
-                Json.texto(dados.get("dono")),
-                Json.texto(dados.get("repo")),
-                Json.texto(dados.get("caminho")),
-                Json.texto(dados.get("token")),
-                Json.texto(dados.get("chave")),
-                Json.texto(dados.get("app")));
+
+        String dono = Json.texto(dados.get("dono"));
+        String repo = Json.texto(dados.get("repo"));
+        String caminho = Json.texto(dados.get("caminho"));
+        String token = Json.texto(dados.get("token"));
+        String chave = Json.texto(dados.get("chave"));
+        String app = Json.texto(dados.get("app"));
+        String equipe = textoCurto(Json.texto(dados.get("equipe")), MAXIMO_DA_EQUIPE);
+        if (!camposValidos(dono, repo, caminho, token, chave, app)) {
+            throw new ErroDeConvite(INCOMPLETO);
+        }
+
+        List<Convite> extras = null;
+        List<Object> ver = Json.lista(dados.get("ver"));
+        if (ver != null) {
+            extras = new ArrayList<>();
+            Set<String> vistas = new HashSet<>();
+            vistas.add(dono + "/" + repo + "/" + caminho);
+            for (Object item : ver) {
+                if (extras.size() >= MAXIMO_DE_VER) {
+                    break;
+                }
+                Map<String, Object> mapa = Json.objeto(item);
+                if (mapa == null) {
+                    continue;
+                }
+                String extraDono = Json.texto(mapa.get("dono"));
+                String extraRepo = Json.texto(mapa.get("repo"));
+                String extraCaminho = Json.texto(mapa.get("caminho"));
+                String extraToken = Json.texto(mapa.get("token"));
+                String extraChave = Json.texto(mapa.get("chave"));
+                if (!camposConexaoValidos(extraDono, extraRepo, extraCaminho, extraToken, extraChave)) {
+                    continue;
+                }
+                String chaveUnica = extraDono + "/" + extraRepo + "/" + extraCaminho;
+                if (!vistas.add(chaveUnica)) {
+                    continue;
+                }
+                String extraEquipe = textoCurto(Json.texto(mapa.get("equipe")), MAXIMO_DA_EQUIPE);
+                extras.add(new Convite(extraDono, extraRepo, extraCaminho, extraToken, extraChave, app, extraEquipe, null));
+            }
+        }
+        return new Convite(dono, repo, caminho, token, chave, app, equipe, extras);
+    }
+
+    /** Identificador único do arquivo da escala no GitHub. */
+    public String chaveUnica() {
+        return dono + "/" + repo + "/" + caminho;
+    }
+
+    /** Nome legível da equipe (explícito ou derivado do caminho do arquivo, como nomeSugeridoDoCaminho no PWA). */
+    public String nomeExibicao() {
+        if (!equipe.isEmpty()) {
+            return equipe;
+        }
+        int barra = caminho.lastIndexOf('/');
+        String ultimo = barra >= 0 ? caminho.substring(barra + 1) : caminho;
+        if (ultimo.length() >= 5 && ultimo.substring(ultimo.length() - 5).equalsIgnoreCase(".json")) {
+            ultimo = ultimo.substring(0, ultimo.length() - 5);
+        }
+        String palavras = textoCurto(ultimo.replace('-', ' ').replace('_', ' '), MAXIMO_DA_EQUIPE);
+        if (palavras.isEmpty() || palavras.equalsIgnoreCase("escala")) {
+            return "Principal";
+        }
+        String capitalizado = Character.toUpperCase(palavras.charAt(0)) + palavras.substring(1);
+        return capitalizado.length() > MAXIMO_DA_EQUIPE ? capitalizado.substring(0, MAXIMO_DA_EQUIPE) : capitalizado;
     }
 
     /** Sem o token e sem a chave: um convite que cai num log não vaza a senha. */
     @Override
     public String toString() {
-        return "Convite{dono=" + dono + ", repo=" + repo + ", caminho=" + caminho + ", token=***, chave=***, app=" + app + "}";
+        return "Convite{dono=" + dono + ", repo=" + repo + ", caminho=" + caminho
+                + (equipe.isEmpty() ? "" : ", equipe=" + equipe)
+                + ", equipes=" + equipes.size()
+                + ", token=***, chave=***, app=" + app + "}";
     }
 
     // ---- Conferências (as mesmas de validarConexao e camposConferidos do JavaScript) ----
 
     private static boolean camposValidos(String dono, String repo, String caminho, String token, String chave, String app) {
+        return camposConexaoValidos(dono, repo, caminho, token, chave) && appValido(app);
+    }
+
+    private static boolean camposConexaoValidos(String dono, String repo, String caminho, String token, String chave) {
         return dono != null && DONO.matcher(dono).matches()
                 && repo != null && REPO.matcher(repo).matches() && !repo.equals(".") && !repo.equals("..")
                 && caminhoValido(caminho)
                 && token != null && TOKEN.matcher(token).matches()
-                && chave != null && CHAVE.matcher(chave).matches() && Base64.getUrlDecoder().decode(chave).length == 32
-                && appValido(app);
+                && chave != null && CHAVE.matcher(chave).matches() && Base64.getUrlDecoder().decode(chave).length == 32;
     }
 
     /** Diz se um caminho de arquivo é relativo e não sobe de pasta. */
@@ -199,12 +304,41 @@ public final class Convite {
         }
     }
 
+    private static String textoCurto(String valor, int maximo) {
+        if (valor == null) {
+            return "";
+        }
+        StringBuilder limpo = new StringBuilder();
+        boolean espacoPendente = false;
+        for (int i = 0; i < valor.length(); i++) {
+            char c = valor.charAt(i);
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                if (limpo.length() > 0) {
+                    espacoPendente = true;
+                }
+            } else {
+                if (espacoPendente) {
+                    if (limpo.length() >= maximo) {
+                        break;
+                    }
+                    limpo.append(' ');
+                    espacoPendente = false;
+                }
+                if (limpo.length() >= maximo) {
+                    break;
+                }
+                limpo.append(c);
+            }
+        }
+        return limpo.toString();
+    }
+
     /** Tira todo espaço em branco, como o replace(/\s+/g, '') do JavaScript. */
     private static String semEspacos(String texto) {
         StringBuilder limpo = new StringBuilder(texto.length());
         for (int i = 0; i < texto.length(); i++) {
             char c = texto.charAt(i);
-            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c) && c != '﻿') {
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c) && c != '\uFEFF') {
                 limpo.append(c);
             }
         }

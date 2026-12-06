@@ -3179,6 +3179,16 @@ async function principal() {
       await a.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
       await capturar(a, '18-equipes');
 
+      // Link de configuração do widget inclui todas as equipes conectadas no aparelho.
+      await a.goto(`${base}#/ajustes/app`);
+      const hrefWidgetMulti = await a.getByRole('link', { name: 'Configurar o widget' }).getAttribute('href');
+      const codigoWidgetMulti = hrefWidgetMulti.match(/^intent:\/\/convite\/([A-Za-z0-9_-]+)#Intent;/)?.[1];
+      assert.ok(codigoWidgetMulti, 'link do widget tem código válido');
+      const conviteWidgetMulti = lerConvite(codigoWidgetMulti);
+      assert.equal(conviteWidgetMulti.equipe, 'Predial', 'equipe ativa vai como principal no widget');
+      assert.equal(conviteWidgetMulti.ver?.length, 1, 'demais equipes conectadas vão em ver para o widget');
+      assert.equal(conviteWidgetMulti.ver[0].equipe, 'Eletrônica');
+
       // Aparelho B (já na Eletrônica) entra na Predial pelo convite automaticamente sem perder a Eletrônica.
       await b.goto(linkPredial);
       await b.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();

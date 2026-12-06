@@ -37,6 +37,38 @@ export function enderecoDoApp() {
   return `${url.origin}${caminho}`;
 }
 
+/**
+ * Monta os dados de convite para o app Android do widget, incluindo todas as
+ * equipes conectadas neste aparelho (ativa como principal e demais em `ver`).
+ * Devolve null se nenhuma equipe estiver ligada ao GitHub.
+ */
+export function dadosParaWidget(ctx) {
+  const { estado, equipes } = ctx;
+  const ligadas = equipes
+    ? equipes.todas.filter((entrada) => entrada.estado.ligada)
+    : (estado?.ligada ? [{ id: 'principal', nome: '', estado }] : []);
+  if (ligadas.length === 0) return null;
+
+  const principal = (equipes && ligadas.find((entrada) => entrada.id === equipes.ativa.id)) ?? ligadas[0];
+  const extras = ligadas
+    .filter((entrada) => entrada.id !== principal.id)
+    .map((entrada) => ({
+      dono: entrada.estado.conexao.dono,
+      repo: entrada.estado.conexao.repo,
+      caminho: entrada.estado.conexao.caminho,
+      token: entrada.estado.conexao.token,
+      chave: entrada.estado.conexao.chave,
+      ...(entrada.nome ? { equipe: entrada.nome } : {}),
+    }));
+  const incluirNomePrincipal = Boolean(principal.nome && ((equipes && equipes.todas.length > 1) || extras.length > 0));
+  return {
+    ...principal.estado.conexao,
+    app: principal.estado.conexao.app || enderecoDoApp(),
+    ...(incluirNomePrincipal ? { equipe: principal.nome } : {}),
+    ...(extras.length > 0 ? { ver: extras } : {}),
+  };
+}
+
 /** Põe o botão em "carregando": desabilitado, com o rótulo do que está em curso (ANGULO.md §4.1). */
 function emCurso(botaoDeEnvio, rotulo) {
   const original = botaoDeEnvio.lastChild.textContent;
@@ -287,6 +319,8 @@ export function telaConvite(ctx) {
   };
   desenharAcoes();
 
+  const dadosWidget = dadosParaWidget(ctx);
+  const variasEquipesNoWidget = Boolean(dadosWidget?.ver?.length);
   return {
     titulo,
     formulario: true,
@@ -318,9 +352,11 @@ export function telaConvite(ctx) {
           ? 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.'
           : 'Você só pode liberar permissões que este aparelho possui. Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
       lugarAcoes,
-      /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
-        h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),
-        h('div', { class: 'acoes' }, botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(conexaoAtual) }))),
+      /Android/i.test(navigator.userAgent) && dadosWidget && secao('Widget deste celular',
+        h('p', { class: 'apoio-texto' }, variasEquipesNoWidget
+          ? 'Com o app do widget instalado, este botão entrega a ele todas as equipes conectadas neste aparelho.'
+          : 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),
+        h('div', { class: 'acoes' }, botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(dadosWidget) }))),
     ],
   };
 }

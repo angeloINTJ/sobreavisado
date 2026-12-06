@@ -116,13 +116,14 @@ public class Sincronizador extends JobService {
      * guardado ainda é o que a rodada usou. Se um convite novo chegou no meio da rodada, o
      * que ela baixou é da escala antiga e fica de fora; a rodada do convite novo já foi pedida.
      */
-    private static Sincronia.Armazem soDoMesmoConvite(Armazenamento armazenamento, String codigoUsado) {
+    private static Sincronia.Armazem soDoMesmoConvite(Armazenamento armazenamento, String codigoUsado, Convite equipe) {
+        final Sincronia.Armazem destino = armazenamento.paraEquipe(equipe);
         return new Sincronia.Armazem() {
             @Override
             public void guardarEscala(String escalaJson, long agoraMs) throws java.io.IOException {
                 synchronized (Armazenamento.TRAVA_DO_CONVITE) {
                     if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
-                        armazenamento.guardarEscala(escalaJson, agoraMs);
+                        destino.guardarEscala(escalaJson, agoraMs);
                     }
                 }
             }
@@ -131,7 +132,7 @@ public class Sincronizador extends JobService {
             public void guardarFalha(Sincronia.Resultado falha, long agoraMs) {
                 synchronized (Armazenamento.TRAVA_DO_CONVITE) {
                     if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
-                        armazenamento.guardarFalha(falha, agoraMs);
+                        destino.guardarFalha(falha, agoraMs);
                     }
                 }
             }
@@ -148,15 +149,24 @@ public class Sincronizador extends JobService {
             if (convite == null) {
                 armazenamento.marcarSincronizando(0L);
             } else {
-                synchronized (TRAVA) {
-                    resultado = Sincronia.executar(convite, new GitHub(), soDoMesmoConvite(armazenamento, codigoUsado),
-                            System.currentTimeMillis());
+                try {
+                    synchronized (TRAVA) {
+                        resultado = Sincronia.executarTodas(convite, new GitHub(),
+                                equipe -> soDoMesmoConvite(armazenamento, codigoUsado, equipe),
+                                System.currentTimeMillis());
+                    }
+                } finally {
+                    synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+                        if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
+                            armazenamento.marcarSincronizando(0L);
+                        }
+                    }
                 }
             }
         } catch (RuntimeException erro) {
             // Um defeito nosso não derruba o app em segundo plano: vira o texto "Erro inesperado" no widget.
             resultado = Resultado.ERRO_INESPERADO;
-            armazenamento.guardarFalha(resultado, System.currentTimeMillis());
+            armazenamento.marcarSincronizando(0L);
         }
         WidgetSobreaviso.redesenhar(contexto);
         contexto.sendBroadcast(new Intent(ACAO_SINCRONIZADO).setPackage(contexto.getPackageName()));

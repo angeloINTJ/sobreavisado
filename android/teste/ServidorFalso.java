@@ -37,7 +37,20 @@ final class ServidorFalso implements AutoCloseable {
         }
     }
 
+    private static final class Resposta {
+        final int status;
+        final String corpo;
+        final String[] cabecalhos;
+
+        Resposta(int status, String corpo, String[] cabecalhos) {
+            this.status = status;
+            this.corpo = corpo;
+            this.cabecalhos = cabecalhos;
+        }
+    }
+
     final List<Pedido> pedidos = Collections.synchronizedList(new ArrayList<>());
+    private final Map<String, Resposta> porCaminho = Collections.synchronizedMap(new HashMap<>());
     volatile int status = 200;
     volatile String corpo = "{}";
     volatile String[] cabecalhosDaResposta = new String[0];
@@ -62,6 +75,11 @@ final class ServidorFalso implements AutoCloseable {
         cabecalhosDaResposta = pares;
     }
 
+    /** Configura resposta específica para um caminho da URL. */
+    void responderCaminho(String caminho, int novoStatus, String novoCorpo, String... pares) {
+        porCaminho.put(caminho, new Resposta(novoStatus, novoCorpo, pares));
+    }
+
     /** Um endereço em que nada escuta: abre uma porta e a fecha em seguida. */
     static String enderecoSemServidor() throws IOException {
         try (ServerSocket porta = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
@@ -72,14 +90,19 @@ final class ServidorFalso implements AutoCloseable {
     private void atender(HttpExchange troca) throws IOException {
         Map<String, String> cabecalhos = new HashMap<>();
         troca.getRequestHeaders().forEach((nome, valores) -> cabecalhos.put(nome.toLowerCase(Locale.ROOT), String.join(",", valores)));
-        pedidos.add(new Pedido(troca.getRequestMethod(), troca.getRequestURI().toString(), cabecalhos));
+        String caminho = troca.getRequestURI().toString();
+        pedidos.add(new Pedido(troca.getRequestMethod(), caminho, cabecalhos));
 
-        byte[] bytes = corpo.getBytes(StandardCharsets.UTF_8);
-        String[] pares = cabecalhosDaResposta;
+        Resposta especifica = porCaminho.get(caminho);
+        int statusAtual = especifica != null ? especifica.status : status;
+        String corpoAtual = especifica != null ? especifica.corpo : corpo;
+        String[] pares = especifica != null ? especifica.cabecalhos : cabecalhosDaResposta;
+
+        byte[] bytes = corpoAtual.getBytes(StandardCharsets.UTF_8);
         for (int i = 0; i + 1 < pares.length; i += 2) {
             troca.getResponseHeaders().add(pares[i], pares[i + 1]);
         }
-        troca.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
+        troca.sendResponseHeaders(statusAtual, bytes.length == 0 ? -1 : bytes.length);
         if (bytes.length > 0) {
             try (OutputStream saida = troca.getResponseBody()) {
                 saida.write(bytes);

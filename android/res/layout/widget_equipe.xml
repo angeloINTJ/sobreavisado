@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    widget_equipe.xml: uma linha de equipe no modo "Todas as equipes" do widget.
+    Usa apenas views compatíveis com RemoteViews e tokens de @color / @dimen.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/equipe_item"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:id="@+id/equipe_divisor"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/linha"
+        android:layout_marginBottom="@dimen/espaco_2"
+        android:background="@color/linha"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/equipe_linha"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/espaco_2">
+
+        <FrameLayout
+            android:id="@+id/equipe_foto"
+            android:layout_width="@dimen/avatar_principal_largo"
+            android:layout_height="@dimen/avatar_principal_largo"
+            android:background="@drawable/avatar_fundo">
+
+            <ImageView
+                android:id="@+id/equipe_foto_imagem"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+
+            <TextView
+                android:id="@+id/equipe_foto_iniciais"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_corpo" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/espaco_3"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/equipe_nome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/acento"
+                android:textSize="@dimen/texto_apoio" />
+
+            <TextView
+                android:id="@+id/equipe_pessoa"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/tinta"
+                android:textSize="@dimen/texto_corpo" />
+
+            <TextView
+                android:id="@+id/equipe_detalhe"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/tinta_2"
+                android:textSize="@dimen/texto_apoio" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

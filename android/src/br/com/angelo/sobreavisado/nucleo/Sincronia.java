@@ -40,6 +40,11 @@ public final class Sincronia {
         void guardarFalha(Resultado falha, long agoraMs);
     }
 
+    /** Mapeia cada equipe de um convite para o respectivo armazém. */
+    public interface ArmazemDeEquipes {
+        Armazem para(Convite equipe);
+    }
+
     /** Como terminou a rodada, com os textos que o widget (curto) e a tela (longo) mostram. */
     public enum Resultado {
         OK("", "", false),
@@ -123,6 +128,35 @@ public final class Sincronia {
             return falhou(armazem, Resultado.ERRO_AO_GRAVAR, agoraMs);
         }
         return Resultado.OK;
+    }
+
+    /**
+     * Sincroniza todas as equipes do convite de forma independente.
+     *
+     * @return OK se todas deram certo; caso contrário a primeira falha transiente (tentarDeNovo)
+     *   ou a primeira falha encontrada
+     */
+    public static Resultado executarTodas(Convite convite, GitHub github, ArmazemDeEquipes armazem, long agoraMs) {
+        if (convite == null || armazem == null) {
+            return Resultado.ERRO_INESPERADO;
+        }
+        Resultado primeiraFalha = null;
+        Resultado falhaTransiente = null;
+        for (Convite equipe : convite.equipes) {
+            Resultado resultado = executar(equipe, github, armazem.para(equipe), agoraMs);
+            if (resultado != Resultado.OK) {
+                if (primeiraFalha == null) {
+                    primeiraFalha = resultado;
+                }
+                if (falhaTransiente == null && resultado.tentarDeNovo) {
+                    falhaTransiente = resultado;
+                }
+            }
+        }
+        if (falhaTransiente != null) {
+            return falhaTransiente;
+        }
+        return primeiraFalha != null ? primeiraFalha : Resultado.OK;
     }
 
     private static Resultado falhou(Armazem armazem, Resultado falha, long agoraMs) {

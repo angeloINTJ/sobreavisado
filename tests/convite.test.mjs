@@ -104,13 +104,14 @@ test('convite: caminho longo demais ou com milhares de pastas é recusado sem tr
   assert.throws(() => criarConvite({ ...DADOS, caminho: 'a//b' }), undefined, 'pasta vazia no meio');
 });
 
-test('convite: convite pessoal leva pessoa, pessoaNome e equipe, e widget ignora campos extras', () => {
+test('convite: convite pessoal leva pessoa, pessoaNome e equipe, e widget leva equipe mas omite dados pessoais', () => {
   const pessoal = { ...DADOS, pessoa: 'bruno', pessoaNome: 'Bruno Reis', equipe: 'Eletrônica' };
   const link = linkDoConvite(pessoal);
   assert.deepEqual(lerConvite(link), pessoal);
 
   const widget = linkParaWidget(pessoal);
-  assert.equal(widget, linkParaWidget(DADOS), 'widget recebe só os 6 campos base v1');
+  assert.equal(widget, linkParaWidget({ ...DADOS, equipe: 'Eletrônica' }), 'widget leva equipe sem pessoa');
+  assert.equal(linkParaWidget(DADOS), `intent://convite/${criarConvite(DADOS)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`);
 
   for (const ruim of ['', 'com espaço', 'constructor', '__proto__']) {
     const lido = lerConvite(linkDoConvite({ ...DADOS, pessoa: ruim, pessoaNome: 'Ignorado', equipe: 'Predial' }));
@@ -118,7 +119,7 @@ test('convite: convite pessoal leva pessoa, pessoaNome e equipe, e widget ignora
   }
 });
 
-test('convite: somenteLeitura e ver levam equipes extras válidas e widget continua só com os 6 campos base', () => {
+test('convite: somenteLeitura e ver levam equipes extras válidas e widget preserva equipe e ver sem somenteLeitura', () => {
   const extra1 = {
     dono: DADOS.dono,
     repo: DADOS.repo,
@@ -143,7 +144,12 @@ test('convite: somenteLeitura e ver levam equipes extras válidas e widget conti
     somenteLeitura: true,
     ver: [extra1],
   });
-  assert.equal(linkParaWidget(completo), linkParaWidget(DADOS));
+  const widgetLido = lerConvite(linkParaWidget(completo).replace(/^intent:\/\/convite\/([^#]+)#.*$/, '$1'));
+  assert.deepEqual(widgetLido, {
+    ...DADOS,
+    equipe: 'Eletrônica',
+    ver: [extra1],
+  });
 });
 
 test('convite: perms filtra desconhecidas, preserva lista vazia e não vai no widget', () => {
@@ -162,7 +168,7 @@ test('convite: perms filtra desconhecidas, preserva lista vazia e não vai no wi
   assert.equal(Object.hasOwn(legado, 'perms'), false);
 });
 
-test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva ver e não vai no widget', () => {
+test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva ver e widget preserva equipes sem superAdmin', () => {
   const extra = {
     dono: DADOS.dono,
     repo: DADOS.repo,
@@ -188,5 +194,10 @@ test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva v
     superAdmin: true,
     ver: [extra],
   });
-  assert.equal(linkParaWidget(lido), linkParaWidget(DADOS));
+  const widgetLido = lerConvite(linkParaWidget(lido).replace(/^intent:\/\/convite\/([^#]+)#.*$/, '$1'));
+  assert.deepEqual(widgetLido, {
+    ...DADOS,
+    equipe: 'Eletrônica',
+    ver: [extra],
+  });
 });

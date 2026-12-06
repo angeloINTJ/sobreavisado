@@ -9,46 +9,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 
+import br.com.angelo.sobreavisado.nucleo.Convite;
+
 /**
  * WidgetSobreaviso.java: o widget da tela inicial (AppWidgetProvider) e o relógio que o
  * mantém certo.
- *
- * O QUE O WIDGET FAZ
- * ------------------
- * Desenha a última escala decifrada que o app guardou (Desenho.java) e nada mais: quem
- * baixa a escala é o Sincronizador. Dois tamanhos, escolhidos pela largura (e pela altura)
- * mínima que o lançador informa em onUpdate e em onAppWidgetOptionsChanged.
- *
- * REDESENHO NO TEMPO CERTO
- * ------------------------
- * Quem está de sobreaviso muda na hora da passagem, e "hoje" anda na semana à meia-noite;
- * nenhum dos dois é uma sincronia. Depois de cada desenho o widget agenda UM alarme
- * (AlarmManager.setAndAllowWhileIdle, tipo RTC, inexato: não pede permissão e não acorda
- * o aparelho só para isto) para o menor entre a passagem e a próxima meia-noite. Quando o
- * alarme dispara, o broadcast ACAO_REDESENHAR só redesenha, sem rede, e agenda o seguinte.
- * Um alarme que o sistema atrase (soneca) dispara quando o aparelho acordar, e o desenho
- * recalcula tudo a partir do relógio. Enquanto o alarme atrasa, porém, o widget fica
- * velho: logo depois da passagem ele pode mostrar, por alguns minutos (mais, com o
- * aparelho em soneca), a pessoa anterior com um "Até" que já passou. É o preço do alarme
- * inexato, que não pede permissão especial; o app e o PWA sempre mostram a hora certa.
- *
- * O alarme não sobrevive a um reinício e o relógio pode mudar sob ele, então o widget
- * também redesenha (e rearma o alarme) no boot, quando a hora ou o fuso mudam e quando o
- * app é atualizado. A virada do dia vem do próprio alarme da meia-noite: o DATE_CHANGED
- * não chega a receptor de manifesto desde o Android 8.
- *
- * ATUALIZAR
- * ---------
- * O toque no rodapé chega aqui como ACAO_ATUALIZAR: marca "atualizando", agenda a
- * sincronia avulsa (Sincronizador.agendarAgora) e redesenha para o rodapé já dizer
- * "Atualizando…". O resultado volta quando o job termina.
- *
- * QUEM PODE MANDAR O QUÊ
- * ----------------------
- * O receptor é exportado (o lançador e o sistema precisam alcançá-lo), então qualquer app
- * pode lhe mandar ACAO_REDESENHAR ou ACAO_ATUALIZAR. As duas não levam parâmetro e só
- * fazem o que o próprio widget já faz sozinho: redesenhar, ou pedir uma sincronia que o
- * JobScheduler junta com a que já estiver pendente.
  */
 public class WidgetSobreaviso extends AppWidgetProvider {
 
@@ -56,6 +21,8 @@ public class WidgetSobreaviso extends AppWidgetProvider {
     static final String ACAO_REDESENHAR = "br.com.angelo.sobreavisado.REDESENHAR";
     /** O toque em Atualizar. */
     static final String ACAO_ATUALIZAR = "br.com.angelo.sobreavisado.ATUALIZAR";
+    /** O toque no cabeçalho para alternar entre Todas as equipes e cada equipe. */
+    static final String ACAO_TROCAR_EQUIPE = "br.com.angelo.sobreavisado.TROCAR_EQUIPE";
 
     private static final int PEDIDO_DO_ALARME = 0;
     /** Se o desenho falhar por inteiro, tenta de novo neste prazo, para o alarme nunca morrer. */
@@ -66,6 +33,12 @@ public class WidgetSobreaviso extends AppWidgetProvider {
         String acao = intent.getAction();
         if (ACAO_ATUALIZAR.equals(acao)) {
             pedirSincronia(contexto);
+        } else if (ACAO_TROCAR_EQUIPE.equals(acao)) {
+            int appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID);
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                alternarEquipe(contexto, appWidgetId);
+            }
         } else if (ACAO_REDESENHAR.equals(acao)
                 || Intent.ACTION_BOOT_COMPLETED.equals(acao)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(acao)
@@ -88,6 +61,17 @@ public class WidgetSobreaviso extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context contexto, AppWidgetManager gerente, int id, Bundle opcoes) {
         desenhar(contexto, gerente, new int[] {id});
+    }
+
+    @Override
+    public void onDeleted(Context contexto, int[] ids) {
+        if (ids == null) {
+            return;
+        }
+        Armazenamento armazenamento = new Armazenamento(contexto);
+        for (int id : ids) {
+            armazenamento.removerWidget(id);
+        }
     }
 
     @Override
@@ -114,6 +98,36 @@ public class WidgetSobreaviso extends AppWidgetProvider {
         desenhar(contexto, gerente, gerente.getAppWidgetIds(new ComponentName(contexto, WidgetSobreaviso.class)));
     }
 
+    private static void alternarEquipe(Context contexto, int appWidgetId) {
+        Armazenamento armazenamento = new Armazenamento(contexto);
+        Convite convite = armazenamento.convite();
+        if (convite == null || convite.equipes.size() <= 1) {
+            return;
+        }
+        String atual = armazenamento.modoDoWidget(appWidgetId);
+        String proximo = proximoModo(convite, atual);
+        armazenamento.definirModoDoWidget(appWidgetId, proximo);
+        desenhar(contexto, AppWidgetManager.getInstance(contexto), new int[] {appWidgetId});
+    }
+
+    /** Cicla: MODO_TODAS -> eq[0] -> ... -> eq[n-1] -> MODO_TODAS. */
+    static String proximoModo(Convite convite, String atual) {
+        if (convite == null || convite.equipes.size() <= 1) {
+            return Armazenamento.MODO_TODAS;
+        }
+        if (atual == null || atual.isEmpty()) {
+            return convite.equipes.get(0).chaveUnica();
+        }
+        for (int i = 0; i < convite.equipes.size(); i++) {
+            if (atual.equals(convite.equipes.get(i).chaveUnica())) {
+                return i + 1 < convite.equipes.size()
+                        ? convite.equipes.get(i + 1).chaveUnica()
+                        : Armazenamento.MODO_TODAS;
+            }
+        }
+        return Armazenamento.MODO_TODAS;
+    }
+
     private static void pedirSincronia(Context contexto) {
         Armazenamento armazenamento = new Armazenamento(contexto);
         if (armazenamento.convite() == null) {
@@ -131,13 +145,15 @@ public class WidgetSobreaviso extends AppWidgetProvider {
         }
         long proximoMs;
         try {
+            Armazenamento armazenamento = new Armazenamento(contexto);
             Desenho.Estado estado = Desenho.Estado.carregar(contexto);
             for (int id : ids) {
                 Bundle opcoes = gerente.getAppWidgetOptions(id);
                 boolean largo = Desenho.ehLargo(
                         opcoes.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0),
                         opcoes.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0));
-                gerente.updateAppWidget(id, Desenho.montarSeguro(contexto, estado, largo));
+                String modo = armazenamento.modoDoWidget(id);
+                gerente.updateAppWidget(id, Desenho.montarSeguro(contexto, estado, largo, id, modo));
             }
             proximoMs = estado.proximoRedesenhoMs();
         } catch (RuntimeException erro) {

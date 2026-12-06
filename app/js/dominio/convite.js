@@ -188,7 +188,16 @@ export function linkDoConvite(dados) {
  * @returns {string}
  */
 export function linkParaWidget(dados) {
-  const base = { dono: dados.dono, repo: dados.repo, caminho: dados.caminho, token: dados.token, chave: dados.chave, app: dados.app };
+  const base = {
+    dono: dados.dono,
+    repo: dados.repo,
+    caminho: dados.caminho,
+    token: dados.token,
+    chave: dados.chave,
+    app: dados.app,
+    ...(dados?.equipe ? { equipe: dados.equipe } : {}),
+    ...(Array.isArray(dados?.ver) && dados.ver.length > 0 ? { ver: dados.ver } : {}),
+  };
   return `intent://convite/${criarConvite(base)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`;
 }
 

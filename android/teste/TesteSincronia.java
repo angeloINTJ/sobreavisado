@@ -7,6 +7,8 @@ import br.com.angelo.sobreavisado.nucleo.Sincronia.Resultado;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -225,6 +227,59 @@ final class TesteSincronia {
                     Resultado.SEM_REDE.tentarDeNovo && Resultado.LIMITE.tentarDeNovo && Resultado.ERRO_DO_GITHUB.tentarDeNovo
                             && !Resultado.TOKEN_RECUSADO.tentarDeNovo && !Resultado.CHAVE_TROCADA.tentarDeNovo
                             && !Resultado.FORMATO_NOVO.tentarDeNovo && !Resultado.NAO_ENCONTRADO.tentarDeNovo);
+        });
+
+        Teste.grupo("Sincronia: múltiplas equipes");
+        Teste.caso("executarTodas sincroniza cada equipe de forma independente", () -> {
+            byte[] chave = Cripto.chaveDe((String) vetor.get("chave"));
+            String escalaA = "{\"formato\":1,\"pessoas\":{\"a\":{\"nome\":\"Ana\",\"ordem\":0}},\"dias\":{}}";
+            String escalaB = "{\"formato\":1,\"pessoas\":{\"b\":{\"nome\":\"Bruno\",\"ordem\":0}},\"dias\":{}}";
+            Map<String, Object> envA = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escalaA.getBytes(StandardCharsets.UTF_8));
+            Map<String, Object> envB = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escalaB.getBytes(StandardCharsets.UTF_8));
+
+            Convite extra = Convite.criar("dono", "repo", "predial.json", TesteGitHub.TOKEN, (String) vetor.get("chave"),
+                    "https://exemplo.github.io/sobreavisado/", "Predial", null);
+            Convite multi = Convite.criar("dono", "repo", "eletronica.json", TesteGitHub.TOKEN, (String) vetor.get("chave"),
+                    "https://exemplo.github.io/sobreavisado/", "Eletrônica", Collections.singletonList(extra));
+
+            Map<String, ArmazemDeMemoria> armazens = new HashMap<>();
+            armazens.put("dono/repo/eletronica.json", new ArmazemDeMemoria());
+            armazens.put("dono/repo/predial.json", new ArmazemDeMemoria());
+
+            try (ServidorFalso servidor = new ServidorFalso()) {
+                servidor.responderCaminho("/repos/dono/repo/contents/eletronica.json", 200,
+                        Apoio.respostaDaApi(Apoio.envelopeJson(envA), "shaA"));
+                servidor.responderCaminho("/repos/dono/repo/contents/predial.json", 200,
+                        Apoio.respostaDaApi(Apoio.envelopeJson(envB), "shaB"));
+
+                Resultado ok = Sincronia.executarTodas(multi, new GitHub(servidor.endereco()),
+                        eq -> armazens.get(eq.chaveUnica()), AGORA);
+                Teste.igual("todas ok", Resultado.OK, ok);
+                Teste.igual("escala A", escalaA, armazens.get("dono/repo/eletronica.json").escala);
+                Teste.igual("escala B", escalaB, armazens.get("dono/repo/predial.json").escala);
+                Teste.igual("2 pedidos", 2, servidor.pedidos.size());
+
+                // Equipe B falha com 404 enquanto equipe A continua atualizando normalmente.
+                String escalaA2 = "{\"formato\":1,\"pessoas\":{\"a\":{\"nome\":\"Ana\",\"ordem\":0},\"c\":{\"nome\":\"Carla\",\"ordem\":1}},\"dias\":{}}";
+                Map<String, Object> envA2 = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escalaA2.getBytes(StandardCharsets.UTF_8));
+                servidor.responderCaminho("/repos/dono/repo/contents/eletronica.json", 200,
+                        Apoio.respostaDaApi(Apoio.envelopeJson(envA2), "shaA2"));
+                servidor.responderCaminho("/repos/dono/repo/contents/predial.json", 404, "{}");
+
+                Resultado parcial404 = Sincronia.executarTodas(multi, new GitHub(servidor.endereco()),
+                        eq -> armazens.get(eq.chaveUnica()), AGORA + 10);
+                Teste.igual("falha 404 retornada", Resultado.NAO_ENCONTRADO, parcial404);
+                Teste.igual("equipe A atualizada mesmo com B falhando", escalaA2, armazens.get("dono/repo/eletronica.json").escala);
+                Teste.igual("equipe B mantém última escala boa", escalaB, armazens.get("dono/repo/predial.json").escala);
+                Teste.igual("equipe B registra falha", Resultado.NAO_ENCONTRADO, armazens.get("dono/repo/predial.json").falha);
+
+                // Falha transiente (503) tem tentarDeNovo == true.
+                servidor.responderCaminho("/repos/dono/repo/contents/predial.json", 503, "");
+                Resultado parcial503 = Sincronia.executarTodas(multi, new GitHub(servidor.endereco()),
+                        eq -> armazens.get(eq.chaveUnica()), AGORA + 20);
+                Teste.igual("falha 503 retornada", Resultado.ERRO_DO_GITHUB, parcial503);
+                Teste.verdadeiro("falha 503 pede nova tentativa", parcial503.tentarDeNovo);
+            }
         });
     }
 

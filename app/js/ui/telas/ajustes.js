@@ -46,7 +46,7 @@ import {
   CORES_DE_DESTAQUE, TEMAS, corDeDestaque, definirModoAdmin, escolherCorDeDestaque, escolherTema, modoAdmin,
   temaEscolhido,
 } from '../preferencias.js';
-import { enderecoDoApp } from './conexao.js';
+import { dadosParaWidget } from './conexao.js';
 
 export { VERSAO };
 
@@ -460,20 +460,23 @@ function grupoDaSincronia(ctx) {
 
 /** O widget Android: baixar o app e configurá-lo com o convite deste aparelho. */
 function grupoDoWidget(ctx) {
-  const { estado } = ctx;
   const android = ehAndroid();
+  const dadosWidget = dadosParaWidget(ctx);
+  const variasEquipes = Boolean(dadosWidget?.ver?.length);
   return secao('Widget na tela inicial',
     h('p', { class: 'corpo-texto' }, 'O widget mostra na tela inicial do Android quem está com o celular, até quando e a semana. É um app à parte, só do widget, instalado fora da Play Store.'),
     !android && h('p', { class: 'apoio-texto' }, 'Abra estes Ajustes no Chrome do celular Android para instalar e configurar o widget.'),
     android && h('ol', { class: 'passos' },
       h('li', {}, 'Baixe e instale o app do widget. O Android pede para permitir a instalação de apps do Chrome.'),
-      h('li', {}, 'Toque em "Configurar o widget": o app recebe o convite deste aparelho.'),
+      h('li', {}, variasEquipes
+        ? 'Toque em "Configurar o widget": o app recebe todas as equipes conectadas neste aparelho.'
+        : 'Toque em "Configurar o widget": o app recebe o convite deste aparelho.'),
       h('li', {}, 'No app do widget, toque em "Adicionar o widget à tela inicial".'),
     ),
     android && h('div', { class: 'acoes' },
       botao({ rotulo: 'Baixar o app do widget', icone: 'baixar', href: APK_DO_WIDGET }),
-      estado.ligada
-        ? botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget({ ...estado.conexao, app: estado.conexao.app || enderecoDoApp() }) })
+      dadosWidget
+        ? botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(dadosWidget) })
         : h('p', { class: 'apoio-texto' }, 'Para configurar o widget, ligue a escala ao GitHub ou entre com um convite.'),
     ),
   );

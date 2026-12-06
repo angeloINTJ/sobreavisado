@@ -27,6 +27,10 @@
     <string name="widget_dia">%1$s %2$d: %3$s</string>
     <string name="widget_dia_hoje">Hoje, %1$s %2$d: %3$s</string>
     <string name="widget_ninguem_no_dia">ninguém</string>
+    <string name="widget_todas_equipes">Todas as equipes</string>
+    <string name="widget_equipe_nome">Equipe %1$s</string>
+    <string name="widget_trocar_equipe">Trocar</string>
+    <string name="widget_trocar_descricao">Alternar equipe exibida no widget</string>
 
     <!-- Tela do app -->
     <string name="tela_subtitulo">Mostra na tela inicial quem está com o celular de sobreaviso.</string>
@@ -38,10 +42,15 @@
     <string name="estado_falha_titulo">Não foi possível atualizar a escala</string>
     <string name="estado_ok_titulo">Widget configurado</string>
     <string name="estado_ok_agora">Agora: %1$s. %2$s.</string>
+    <string name="estado_ok_equipe_linha">%1$s: %2$s · %3$s</string>
+    <string name="estado_equipe_ninguem">%1$s: ninguém escalado agora.</string>
+    <string name="estado_equipe_sem_escala">%1$s: ainda sem escala.</string>
+    <string name="estado_equipe_falha">%1$s: %2$s</string>
     <string name="estado_sem_escala_titulo">Ainda sem escala</string>
     <string name="estado_sem_escala_texto">Toque em Atualizar a escala para baixá-la.</string>
     <string name="estado_apoio_sem_escala">Ainda não há escala guardada neste aparelho.</string>
     <string name="previa_rotulo">Prévia do widget</string>
+    <string name="previa_alternar">Prévia: %1$s (toque para alternar)</string>
     <string name="botao_adicionar">Adicionar o widget à tela inicial</string>
     <string name="botao_atualizar">Atualizar a escala</string>
     <string name="botao_atualizando">Atualizando…</string>
@@ -49,14 +58,17 @@
     <string name="ajuda_sem_botao">Para adicionar o widget, segure um espaço vazio da tela inicial, toque em Widgets e escolha Sobreavisado.</string>
     <string name="confirmar_primeiro_titulo">Usar este convite no widget?</string>
     <string name="confirmar_primeiro_texto">O widget vai mostrar a escala em %1$s/%2$s, e o toque nele abre %3$s. Confirme só se o convite veio do Sobreavisado, em Configurar o widget.</string>
+    <string name="confirmar_primeiro_multi_texto">O widget vai mostrar %1$d equipes (%2$s) em %3$s, e o toque nele abre %4$s. Confirme só se o convite veio do Sobreavisado, em Configurar o widget.</string>
     <string name="confirmar_primeiro_botao">Usar este convite</string>
     <string name="confirmar_cancelar">Cancelar</string>
     <string name="troca_titulo">Trocar a escala do widget?</string>
     <string name="troca_texto">O widget passa a mostrar a escala em %1$s/%2$s, e o toque nele abre %3$s. A escala que ele mostra hoje sai deste aparelho.</string>
+    <string name="troca_multi_texto">O widget passa a mostrar %1$d equipes (%2$s) em %3$s, e o toque nele abre %4$s. As escalas antigas fora deste convite saem deste aparelho.</string>
     <string name="troca_confirmar">Trocar a escala</string>
     <string name="troca_manter">Manter a atual</string>
     <string name="atualizar_convite_titulo">Atualizar o convite do widget?</string>
     <string name="atualizar_convite_texto">A escala continua a mesma (%1$s/%2$s), com token, chave ou endereço novos. O toque no widget abre %3$s.</string>
+    <string name="atualizar_convite_multi_texto">As %1$d equipes (%2$s) continuam as mesmas, com token, chave ou endereço novos. O toque no widget abre %3$s.</string>
     <string name="atualizar_convite_botao">Atualizar o convite</string>
     <string name="ajuda_pedido_recusado">O lançador não aceitou o pedido. Segure um espaço vazio da tela inicial, toque em Widgets e escolha Sobreavisado.</string>
 </resources>

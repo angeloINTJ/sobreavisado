@@ -21,68 +21,31 @@ import br.com.angelo.sobreavisado.nucleo.Convite;
 import br.com.angelo.sobreavisado.nucleo.Escala;
 import br.com.angelo.sobreavisado.nucleo.Textos;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 /**
  * ConviteActivity.java: a única tela do app. É o ícone do app (MAIN/LAUNCHER) e o alvo do
  * link sobreavisado://convite/<codigo> que o PWA abre por um intent:// no Chrome.
- *
- * COM CONVITE
- * -----------
- * Confere o código com Convite.ler (as regras do PWA). Se vale: guarda no armazenamento
- * privado, agenda o job periódico, marca "atualizando", dispara a sincronia avulsa e
- * redesenha o widget; o resultado aparece nesta tela quando o job termina. Se não vale: diz
- * por quê, com a frase que o Convite escreveu, e o convite anterior (se houver) continua
- * valendo. O token e a chave nunca aparecem na tela: ela mostra o estado, não o convite.
- *
- * SEM CONVITE
- * -----------
- * Diz como configurar ("Abra o Sobreavisado no Chrome e toque em Configurar o widget.") ou,
- * se já está configurado, o estado da escala e a hora da última atualização.
- *
- * BOTÕES
- * ------
- * "Adicionar o widget à tela inicial" pede ao lançador para fixar o widget
- * (AppWidgetManager.requestPinAppWidget). Se o lançador não oferece isso, o botão some e a
- * tela explica o caminho manual. "Atualizar a escala" dispara a sincronia avulsa.
- *
- * PRÉVIA
- * ------
- * O mesmo RemoteViews do widget, aplicado num FrameLayout (Desenho.montar): o que se vê
- * aqui é o que o widget desenha.
- *
- * CONFIRMAÇÃO
- * -----------
- * Esta tela é exportada (o link do Chrome precisa abri-la), então qualquer página ou app pode,
- * com um toque de quem usa, mandar um convite. Por isso todo convite diferente do guardado só
- * vale depois de confirmado num diálogo, que diz a escala (dono/repositório) e o endereço que
- * o toque no widget vai abrir: o primeiro convite, o de outra escala (a antiga é apagada) e o
- * da mesma escala com token, chave ou endereço novos (depois de "Trocar o token" ou "Trocar a
- * chave" no PWA). Sem isso, um convite forjado mandaria o toque do widget para uma página de
- * phishing (revisão de 2026-12-03). O mesmo convite de novo só pede uma sincronia.
- *
- * A INTENT DO CONVITE
- * -------------------
- * O convite é uma senha e viaja na data da Intent. Esta tela só o lê quando ele chega
- * (onCreate sem estado salvo, ou onNewIntent), nunca ao recriar a tela por memória baixa nem
- * ao ser reaberta pelos Recentes (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), para um convite velho
- * não ser reaplicado por cima de um mais novo. Girar a tela não a recria (configChanges no
- * manifesto), então o diálogo de confirmação não se perde. O app nunca registra o convite;
- * o sistema pode registrar a data de uma Intent no log dele, o que está fora do alcance do app.
  */
 public class ConviteActivity extends Activity {
 
     private static final String ESQUEMA = "sobreavisado";
     private static final String ANFITRIAO = "convite";
     private static final String ESTADO_RECUSA = "recusa";
+    private static final String ESTADO_MODO_PREVIA = "modo_previa";
 
     private Armazenamento armazenamento;
     /** A frase de recusa de um convite que acabou de chegar, ou null. */
     private String recusa;
+    private String modoPrevia = Armazenamento.MODO_TODAS;
     private boolean podeFixar;
 
     private TextView estadoTitulo;
     private TextView estadoTexto;
     private TextView estadoApoio;
     private TextView previaRotulo;
+    private Button botaoAlternarPrevia;
     private TextView ajuda;
     private FrameLayout previa;
     private Button botaoAdicionar;
@@ -105,6 +68,7 @@ public class ConviteActivity extends Activity {
         estadoTexto = findViewById(R.id.estado_texto);
         estadoApoio = findViewById(R.id.estado_apoio);
         previaRotulo = findViewById(R.id.previa_rotulo);
+        botaoAlternarPrevia = findViewById(R.id.botao_alternar_previa);
         ajuda = findViewById(R.id.ajuda);
         previa = findViewById(R.id.previa);
         botaoAdicionar = findViewById(R.id.botao_adicionar);
@@ -116,9 +80,15 @@ public class ConviteActivity extends Activity {
         ajuda.setText(podeFixar ? R.string.ajuda_adicionar : R.string.ajuda_sem_botao);
         botaoAdicionar.setOnClickListener(botao -> pedirWidget());
         botaoAtualizar.setOnClickListener(botao -> atualizarAgora());
+        botaoAlternarPrevia.setOnClickListener(botao -> {
+            Convite atual = armazenamento.convite();
+            modoPrevia = WidgetSobreaviso.proximoModo(atual, modoPrevia);
+            atualizarTela();
+        });
 
         if (salvo != null) {
             recusa = salvo.getString(ESTADO_RECUSA);
+            modoPrevia = salvo.getString(ESTADO_MODO_PREVIA, Armazenamento.MODO_TODAS);
         } else {
             receber(getIntent());
         }
@@ -154,6 +124,7 @@ public class ConviteActivity extends Activity {
     protected void onSaveInstanceState(Bundle saida) {
         super.onSaveInstanceState(saida);
         saida.putString(ESTADO_RECUSA, recusa);
+        saida.putString(ESTADO_MODO_PREVIA, modoPrevia);
     }
 
     /** Aplica o convite que chegou na Intent, se chegou um. */
@@ -170,7 +141,7 @@ public class ConviteActivity extends Activity {
             Convite novo = Convite.ler(codigo); // as regras do PWA: se recusar, lança com a frase para o usuário
             Convite atual = armazenamento.convite();
             if (atual != null && igual(atual, novo)) {
-                aplicar(codigo, false); // o mesmo convite de novo: só uma sincronia
+                aplicar(codigo, novo); // o mesmo convite de novo: só uma sincronia
             } else {
                 confirmar(codigo, novo, atual);
             }
@@ -179,14 +150,35 @@ public class ConviteActivity extends Activity {
         }
     }
 
-    /** Diz se os dois convites apontam para o mesmo arquivo de escala. */
-    private static boolean mesmaEscala(Convite a, Convite b) {
-        return a.dono.equals(b.dono) && a.repo.equals(b.repo) && a.caminho.equals(b.caminho);
+    /** Diz se os dois convites apontam para o mesmo conjunto de arquivos de escala (na mesma ordem). */
+    private static boolean mesmasEscalas(Convite a, Convite b) {
+        if (a.equipes.size() != b.equipes.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.equipes.size(); i++) {
+            Convite ea = a.equipes.get(i);
+            Convite eb = b.equipes.get(i);
+            if (!ea.dono.equals(eb.dono) || !ea.repo.equals(eb.repo) || !ea.caminho.equals(eb.caminho)) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    /** Diz se os dois convites são o mesmo, campo a campo. */
+    /** Diz se os dois convites são o mesmo, campo a campo em todas as equipes. */
     private static boolean igual(Convite a, Convite b) {
-        return mesmaEscala(a, b) && a.token.equals(b.token) && a.chave.equals(b.chave) && a.app.equals(b.app);
+        if (!mesmasEscalas(a, b)) {
+            return false;
+        }
+        for (int i = 0; i < a.equipes.size(); i++) {
+            Convite ea = a.equipes.get(i);
+            Convite eb = b.equipes.get(i);
+            if (!ea.token.equals(eb.token) || !ea.chave.equals(eb.chave)
+                    || !ea.app.equals(eb.app) || !ea.equipe.equals(eb.equipe)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -195,43 +187,70 @@ public class ConviteActivity extends Activity {
      */
     private void confirmar(String codigo, Convite novo, Convite atual) {
         String endereco = Uri.parse(novo.app).getHost();
-        boolean outraEscala = atual != null && !mesmaEscala(atual, novo);
+        boolean outraEscala = atual != null && !mesmasEscalas(atual, novo);
         int titulo;
-        int texto;
+        String mensagem;
         int botao;
         if (atual == null) {
             titulo = R.string.confirmar_primeiro_titulo;
-            texto = R.string.confirmar_primeiro_texto;
             botao = R.string.confirmar_primeiro_botao;
+            mensagem = novo.equipes.size() > 1
+                    ? getString(R.string.confirmar_primeiro_multi_texto, novo.equipes.size(), nomesDasEquipes(novo),
+                            repositorios(novo), endereco)
+                    : getString(R.string.confirmar_primeiro_texto, novo.dono, novo.repo, endereco);
         } else if (outraEscala) {
             titulo = R.string.troca_titulo;
-            texto = R.string.troca_texto;
             botao = R.string.troca_confirmar;
+            mensagem = novo.equipes.size() > 1
+                    ? getString(R.string.troca_multi_texto, novo.equipes.size(), nomesDasEquipes(novo),
+                            repositorios(novo), endereco)
+                    : getString(R.string.troca_texto, novo.dono, novo.repo, endereco);
         } else {
             titulo = R.string.atualizar_convite_titulo;
-            texto = R.string.atualizar_convite_texto;
             botao = R.string.atualizar_convite_botao;
+            mensagem = novo.equipes.size() > 1
+                    ? getString(R.string.atualizar_convite_multi_texto, novo.equipes.size(), nomesDasEquipes(novo),
+                            endereco)
+                    : getString(R.string.atualizar_convite_texto, novo.dono, novo.repo, endereco);
         }
         new AlertDialog.Builder(this)
                 .setTitle(titulo)
-                .setMessage(getString(texto, novo.dono, novo.repo, endereco))
+                .setMessage(mensagem)
                 .setPositiveButton(botao, (dialogo, qual) -> {
-                    aplicar(codigo, outraEscala);
+                    aplicar(codigo, novo);
                     atualizarTela();
                 })
                 .setNegativeButton(atual == null ? R.string.confirmar_cancelar : R.string.troca_manter, null)
                 .show();
     }
 
-    /** Guarda o convite conferido e pede a primeira sincronia com ele. */
-    private void aplicar(String codigo, boolean outraEscala) {
-        synchronized (Armazenamento.TRAVA_DO_CONVITE) {
-            if (outraEscala) {
-                armazenamento.apagarEscala();
+    private static String nomesDasEquipes(Convite convite) {
+        StringBuilder nomes = new StringBuilder();
+        for (int i = 0; i < convite.equipes.size(); i++) {
+            if (i > 0) {
+                nomes.append(", ");
             }
+            nomes.append(convite.equipes.get(i).nomeExibicao());
+        }
+        return nomes.toString();
+    }
+
+    private static String repositorios(Convite convite) {
+        Set<String> unicos = new LinkedHashSet<>();
+        for (Convite eq : convite.equipes) {
+            unicos.add(eq.dono + "/" + eq.repo);
+        }
+        return String.join(", ", unicos);
+    }
+
+    /** Guarda o convite conferido e pede a primeira sincronia com ele. */
+    private void aplicar(String codigo, Convite novo) {
+        synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+            armazenamento.apagarEscalasForaDe(novo);
             armazenamento.guardarConvite(codigo);
         }
         recusa = null;
+        modoPrevia = Armazenamento.MODO_TODAS;
         Sincronizador.garantirPeriodico(this);
         armazenamento.marcarSincronizando(System.currentTimeMillis());
         Sincronizador.agendarAgora(this);
@@ -277,19 +296,69 @@ public class ConviteActivity extends Activity {
             mostrar(getString(R.string.estado_sem_convite_titulo), getString(R.string.widget_nao_configurado), "");
         } else if (estado.sincronizando) {
             mostrar(getString(R.string.estado_sincronizando_titulo), getString(R.string.estado_sincronizando_texto), apoioDaEscala(estado));
-        } else if (estado.falha != null) {
-            mostrar(getString(R.string.estado_falha_titulo), estado.falha.longo, apoioDaEscala(estado));
-        } else if (estado.escala != null && estado.plantao != null) {
-            mostrar(getString(R.string.estado_ok_titulo), textoDeAgora(estado), apoioDaEscala(estado));
+        } else if (estado.equipes.size() > 1) {
+            mostrarEstadoMultiEquipe(estado);
         } else {
-            mostrar(getString(R.string.estado_sem_escala_titulo), getString(R.string.estado_sem_escala_texto), apoioDaEscala(estado));
+            Desenho.EstadoEquipe eq = estado.equipes.get(0);
+            if (eq.falha != null) {
+                mostrar(getString(R.string.estado_falha_titulo), eq.falha.longo, apoioDaEscala(estado));
+            } else if (eq.escala != null && eq.plantao != null) {
+                mostrar(getString(R.string.estado_ok_titulo), textoDeAgora(estado, eq), apoioDaEscala(estado));
+            } else {
+                mostrar(getString(R.string.estado_sem_escala_titulo), getString(R.string.estado_sem_escala_texto), apoioDaEscala(estado));
+            }
         }
 
         boolean podeAtualizar = estado.convite != null && !estado.sincronizando;
         botaoAtualizar.setEnabled(podeAtualizar);
         botaoAtualizar.setText(estado.sincronizando ? R.string.botao_atualizando : R.string.botao_atualizar);
 
+        if (estado.equipes.size() > 1) {
+            Desenho.EstadoEquipe selecionada = estado.equipePorChave(modoPrevia);
+            String rotuloModo = selecionada == null
+                    ? getString(R.string.widget_todas_equipes)
+                    : getString(R.string.widget_equipe_nome, selecionada.convite.nomeExibicao());
+            botaoAlternarPrevia.setText(getString(R.string.previa_alternar, rotuloModo));
+            botaoAlternarPrevia.setVisibility(View.VISIBLE);
+        } else {
+            modoPrevia = Armazenamento.MODO_TODAS;
+            botaoAlternarPrevia.setVisibility(View.GONE);
+        }
+
         desenharPrevia(estado);
+    }
+
+    private void mostrarEstadoMultiEquipe(Desenho.Estado estado) {
+        StringBuilder resumo = new StringBuilder();
+        boolean algumaFalha = false;
+        boolean algumaEscala = estado.algumaEscala();
+        for (int i = 0; i < estado.equipes.size(); i++) {
+            if (i > 0) {
+                resumo.append('\n');
+            }
+            Desenho.EstadoEquipe eq = estado.equipes.get(i);
+            String nome = eq.convite.nomeExibicao();
+            if (eq.falha != null) {
+                algumaFalha = true;
+                resumo.append(getString(R.string.estado_equipe_falha, nome, eq.falha.curto));
+            } else if (eq.escala != null && eq.plantao != null) {
+                Escala.Pessoa pessoa = Escala.pessoa(eq.escala, eq.plantao.pessoa);
+                if (pessoa == null) {
+                    resumo.append(getString(R.string.estado_equipe_ninguem, nome));
+                } else {
+                    String ate = eq.plantao.fimEm == null
+                            ? getString(R.string.widget_sem_passagem)
+                            : Textos.ate(eq.plantao.fimEm, estado.agora.toLocalDate());
+                    resumo.append(getString(R.string.estado_ok_equipe_linha, nome, pessoa.nome, ate));
+                }
+            } else {
+                resumo.append(getString(R.string.estado_equipe_sem_escala, nome));
+            }
+        }
+        String titulo = algumaFalha && !algumaEscala
+                ? getString(R.string.estado_falha_titulo)
+                : (algumaEscala ? getString(R.string.estado_ok_titulo) : getString(R.string.estado_sem_escala_titulo));
+        mostrar(titulo, resumo.toString(), apoioDaEscala(estado));
     }
 
     private void mostrar(String titulo, String texto, String apoio) {
@@ -301,21 +370,22 @@ public class ConviteActivity extends Activity {
 
     /** "Atualizado às 14:32." ou, sem escala guardada, o aviso de que ainda não há. */
     private String apoioDaEscala(Desenho.Estado estado) {
-        if (estado.ultimaSincronia <= 0) {
+        long ultima = estado.ultimaSincroniaMaisRecente();
+        if (ultima <= 0) {
             return getString(R.string.estado_apoio_sem_escala);
         }
-        return Textos.atualizadoEm(Desenho.doRelogio(estado.ultimaSincronia), estado.agora.toLocalDate()) + ".";
+        return Textos.atualizadoEm(Desenho.doRelogio(ultima), estado.agora.toLocalDate()) + ".";
     }
 
     /** "Agora: Ana. Até sex, 08:00." ou "Ninguém escalado agora." */
-    private String textoDeAgora(Desenho.Estado estado) {
-        Escala.Pessoa pessoa = Escala.pessoa(estado.escala, estado.plantao.pessoa);
+    private String textoDeAgora(Desenho.Estado estado, Desenho.EstadoEquipe eq) {
+        Escala.Pessoa pessoa = Escala.pessoa(eq.escala, eq.plantao.pessoa);
         if (pessoa == null) {
             return getString(R.string.widget_ninguem);
         }
-        String ate = estado.plantao.fimEm == null
+        String ate = eq.plantao.fimEm == null
                 ? getString(R.string.widget_sem_passagem)
-                : Textos.ate(estado.plantao.fimEm, estado.agora.toLocalDate());
+                : Textos.ate(eq.plantao.fimEm, estado.agora.toLocalDate());
         return getString(R.string.estado_ok_agora, pessoa.nome, ate);
     }
 
@@ -326,7 +396,8 @@ public class ConviteActivity extends Activity {
             DisplayMetrics medidas = getResources().getDisplayMetrics();
             float larguraDaPreviaPx = medidas.widthPixels - 2 * getResources().getDimension(R.dimen.espaco_4);
             boolean largo = larguraDaPreviaPx / medidas.density >= Desenho.LARGURA_DO_LARGO_DP;
-            previa.addView(Desenho.montarSeguro(this, estado, largo).apply(this, previa));
+            previa.addView(Desenho.montarSeguro(this, estado, largo,
+                    AppWidgetManager.INVALID_APPWIDGET_ID, modoPrevia).apply(this, previa));
             previaRotulo.setVisibility(View.VISIBLE);
             previa.setVisibility(View.VISIBLE);
         } catch (RuntimeException erro) {

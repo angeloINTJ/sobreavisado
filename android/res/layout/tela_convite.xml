@@ -91,6 +91,24 @@
             android:textColor="@color/tinta_2"
             android:textSize="@dimen/texto_apoio" />
 
+        <Button
+            android:id="@+id/botao_alternar_previa"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/espaco_2"
+            android:background="@drawable/botao_secundario"
+            android:fontFamily="sans-serif-medium"
+            android:minHeight="@dimen/alvo_toque"
+            android:paddingStart="@dimen/espaco_4"
+            android:paddingTop="@dimen/espaco_2"
+            android:paddingEnd="@dimen/espaco_4"
+            android:paddingBottom="@dimen/espaco_2"
+            android:stateListAnimator="@animator/botao_estado"
+            android:textAllCaps="false"
+            android:textColor="@color/tinta"
+            android:textSize="@dimen/texto_apoio"
+            android:visibility="gone" />
+
         <FrameLayout
             android:id="@+id/previa"
             android:layout_width="match_parent"

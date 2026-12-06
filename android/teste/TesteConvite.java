@@ -85,6 +85,18 @@ final class TesteConvite {
                 Teste.igual("token", esperado.get("token"), lido.token);
                 Teste.igual("chave", esperado.get("chave"), lido.chave);
                 Teste.igual("app", esperado.get("app"), lido.app);
+                String equipeEsperada = esperado.get("equipe") == null ? "" : (String) esperado.get("equipe");
+                Teste.igual("equipe", equipeEsperada, lido.equipe);
+                List<Object> verEsperado = Json.lista(esperado.get("ver"));
+                int totalEsperado = 1 + (verEsperado == null ? 0 : verEsperado.size());
+                Teste.igual("total de equipes", totalEsperado, lido.equipes.size());
+                if (verEsperado != null && !verEsperado.isEmpty()) {
+                    Map<String, Object> extraEsperada = Json.objeto(verEsperado.get(0));
+                    Convite extraLida = lido.equipes.get(1);
+                    Teste.igual("extra caminho", extraEsperada.get("caminho"), extraLida.caminho);
+                    Teste.igual("extra equipe", extraEsperada.get("equipe"), extraLida.equipe);
+                    Teste.igual("extra herda app", lido.app, extraLida.app);
+                }
             }
         });
         Teste.caso("recusados", () -> {
@@ -228,6 +240,40 @@ final class TesteConvite {
             Teste.verdadeiro("toString sem o token", !texto.contains(TOKEN) && !texto.contains("github_pat_"));
             Teste.verdadeiro("toString sem a chave", !texto.contains(CHAVE));
             Teste.verdadeiro("toString ainda diz de que convite se trata", texto.contains("angeloINTJ") && texto.contains("sobreavisado-dados"));
+        });
+
+        Teste.grupo("Convite: múltiplas equipes");
+        Teste.caso("lê equipe e ver, deduplica, ignora inválidas e herda app", () -> {
+            String json = "{\"v\":1"
+                    + ",\"dono\":\"angeloINTJ\",\"repo\":\"sobreavisado-dados\",\"caminho\":\"escala.json\""
+                    + ",\"token\":\"" + TOKEN + "\",\"chave\":\"" + CHAVE + "\",\"app\":\"" + APP + "\""
+                    + ",\"equipe\":\"  Eletrônica  \""
+                    + ",\"ver\":["
+                    + "{\"dono\":\"angeloINTJ\",\"repo\":\"sobreavisado-dados\",\"caminho\":\"predial.json\",\"token\":\"" + TOKEN + "\",\"chave\":\"" + CHAVE + "\",\"equipe\":\"Predial\"},"
+                    + "{\"dono\":\"angeloINTJ\",\"repo\":\"sobreavisado-dados\",\"caminho\":\"predial.json\",\"token\":\"" + TOKEN + "\",\"chave\":\"" + CHAVE + "\",\"equipe\":\"Duplicada\"},"
+                    + "{\"dono\":\"angeloINTJ\",\"repo\":\"sobreavisado-dados\",\"caminho\":\"escala.json\",\"token\":\"" + TOKEN + "\",\"chave\":\"" + CHAVE + "\",\"equipe\":\"Principal\"},"
+                    + "{\"dono\":\"angeloINTJ\",\"repo\":\"sobreavisado-dados\",\"caminho\":\"../fora.json\",\"token\":\"" + TOKEN + "\",\"chave\":\"" + CHAVE + "\",\"equipe\":\"Inválida\"}"
+                    + "]}";
+            Convite lido = Convite.ler(Apoio.codigoDoConvite(json));
+            Teste.igual("equipe principal", "Eletrônica", lido.equipe);
+            Teste.igual("2 equipes válidas após deduplicação", 2, lido.equipes.size());
+            Teste.igual("segunda equipe", "Predial", lido.equipes.get(1).equipe);
+            Teste.igual("segunda herda app", APP, lido.equipes.get(1).app);
+            Teste.igual("toString não vaza token nem chave", false,
+                    lido.toString().contains(TOKEN) || lido.toString().contains(CHAVE));
+        });
+        Teste.caso("nomeExibicao e limite de código 8192", () -> {
+            Convite semNome = Convite.criar("angeloINTJ", "sobreavisado-dados", "escala.json", TOKEN, CHAVE, APP);
+            Teste.igual("escala.json -> Principal", "Principal", semNome.nomeExibicao());
+            Convite porCaminho = Convite.criar("angeloINTJ", "sobreavisado-dados", "equipe-frota.json", TOKEN, CHAVE, APP);
+            Teste.igual("equipe-frota.json -> Equipe frota", "Equipe frota", porCaminho.nomeExibicao());
+            Convite comNome = Convite.criar("angeloINTJ", "sobreavisado-dados", "escala.json", TOKEN, CHAVE, APP, "Predial", null);
+            Teste.igual("nome explícito vence", "Predial", comNome.nomeExibicao());
+
+            String grande = "A".repeat(4500);
+            Teste.lanca("código entre 4096 e 8192 é aceito como formato (falha na decodificação, não por tamanho)",
+                    ErroDeConvite.class, () -> Convite.ler(grande));
+            Teste.lanca("código > 8192 é recusado", ErroDeConvite.class, () -> Convite.ler("A".repeat(8193)));
         });
     }
 }
