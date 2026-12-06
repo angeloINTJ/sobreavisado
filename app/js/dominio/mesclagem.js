@@ -139,5 +139,7 @@ export function mesclar(a, b) {
     // Desligar e religar um feriado são edições do mesmo registro, sem um
     // estado que só anda para a frente: vale o carimbo.
     feriados: mesclarMapa(a.feriados, b.feriados),
+    propostaHora: vencedor(a.propostaHora, b.propostaHora),
+    aceitesHora: mesclarMapa(a.aceitesHora, b.aceitesHora),
   };
 }

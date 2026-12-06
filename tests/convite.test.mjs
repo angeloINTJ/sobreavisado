@@ -99,7 +99,7 @@ test('convite: caminho longo demais ou com milhares de pastas é recusado sem tr
   assert.throws(() => criarConvite({ ...DADOS, caminho: `${longo}c` }), undefined, '256 não');
   const milhares = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 1, ...DADOS, caminho: `${'a/'.repeat(20_000)}b` })));
   assert.throws(() => lerConvite(milhares), /convite/);
-  assert.throws(() => lerConvite('A'.repeat(4097)), /convite/, 'código acima de 4096 caracteres');
+  assert.throws(() => lerConvite('A'.repeat(8193)), /convite/, 'código acima de 8192 caracteres');
   assert.throws(() => criarConvite({ ...DADOS, caminho: 'a//b' }), undefined, 'pasta vazia no meio');
 });
 
@@ -115,4 +115,32 @@ test('convite: convite pessoal leva pessoa, pessoaNome e equipe, e widget ignora
     const lido = lerConvite(linkDoConvite({ ...DADOS, pessoa: ruim, pessoaNome: 'Ignorado', equipe: 'Predial' }));
     assert.deepEqual(lido, { ...DADOS, equipe: 'Predial' });
   }
+});
+
+test('convite: somenteLeitura e ver levam equipes extras válidas e widget continua só com os 6 campos base', () => {
+  const extra1 = {
+    dono: DADOS.dono,
+    repo: DADOS.repo,
+    caminho: 'predial.json',
+    token: DADOS.token,
+    chave: CHAVE,
+    equipe: 'Predial',
+  };
+  const extraDuplicada = { ...extra1, equipe: 'Duplicada' };
+  const extraIgualPrincipal = { ...DADOS, equipe: 'Principal' };
+  const extraInvalida = { ...extra1, caminho: '../fora.json' };
+  const completo = {
+    ...DADOS,
+    equipe: 'Eletrônica',
+    somenteLeitura: true,
+    ver: [extra1, extraDuplicada, extraIgualPrincipal, extraInvalida],
+  };
+  const lido = lerConvite(linkDoConvite(completo));
+  assert.deepEqual(lido, {
+    ...DADOS,
+    equipe: 'Eletrônica',
+    somenteLeitura: true,
+    ver: [extra1],
+  });
+  assert.equal(linkParaWidget(completo), linkParaWidget(DADOS));
 });

@@ -43,6 +43,7 @@ import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
+import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { modoAdmin } from '../preferencias.js';
@@ -332,10 +333,13 @@ export function telaMes(ctx, parametro) {
     );
   }
 
+  const podeEditar = podeEditarEquipe(ctx);
   return {
     titulo,
     conteudo: [
       cabeca,
+      faixaSomenteLeitura(ctx),
+      faixaDaHora(ctx),
       // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
       faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
       // O motivo de um dia que não serve entra sob a instrução, no mesmo item da grade: vazio, não abre folga.
@@ -347,7 +351,7 @@ export function telaMes(ctx, parametro) {
       painelAdmin,
       grade,
       legenda(grade),
-      !emEdicaoAdmin && h('div', { class: 'acoes' },
+      !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
         botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
         admin && botao({

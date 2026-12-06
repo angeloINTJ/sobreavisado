@@ -41,7 +41,7 @@ const ausencia = (pessoa, inicio, fim, tipo, removida = false) => ({ pessoa, ini
 
 function base() {
   return {
-    formato: 3,
+    formato: 4,
     leitura: 1,
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: {
@@ -58,6 +58,8 @@ function base() {
       'ferias-carla': ausencia('carla', '2026-12-07', '2026-12-08', 'ferias', true),
     },
     feriados: {},
+    propostaHora: null,
+    aceitesHora: {},
   };
 }
 

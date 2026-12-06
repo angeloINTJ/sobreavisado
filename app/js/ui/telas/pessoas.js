@@ -40,6 +40,7 @@ import { ausenciasDoRevezamento } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros } from '../componentes.js';
 import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h, icone, preencher } from '../dom.js';
+import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { avatar, escolherContato, fotoDe, linkDaConversa, podeEscolherContato } from '../pessoa.js';
 import { nomeDoMes } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
@@ -84,13 +85,18 @@ function acessoAAusencias(ctx) {
  */
 export function telaPessoas(ctx) {
   const { estado } = ctx;
+  const podeEditar = podeEditarEquipe(ctx);
   const pessoas = pessoasAtivas(estado.documento);
   const cabeca = cabecalho({ titulo: 'Pessoas' });
   if (!pessoas.length) {
     return {
       titulo: 'Pessoas',
-      conteudo: [cabeca, estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
-        botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
+      conteudo: [
+        cabeca,
+        faixaSomenteLeitura(ctx),
+        estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
+          podeEditar && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+      ],
     };
   }
 
@@ -105,6 +111,7 @@ export function telaPessoas(ctx) {
     titulo: 'Pessoas',
     conteudo: [
       cabeca,
+      faixaSomenteLeitura(ctx),
       h('p', { class: 'apoio-texto' }, 'A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.'),
       h('ol', { class: 'lista' }, pessoas.map((pessoa, indice) => {
         const conversa = linkDaConversa(pessoa);
@@ -116,13 +123,13 @@ export function telaPessoas(ctx) {
               h('span', { class: 'item-apoio' }, pessoa.telefone ? formatarTelefone(pessoa.telefone) : 'Sem WhatsApp cadastrado'))),
           h('span', { class: 'linha-pessoa-acoes' },
             conversa && botaoIcone({ icone: 'mensagem', rotulo: `Mandar mensagem para ${pessoa.nome} no WhatsApp`, href: conversa, alvo: '_blank' }),
-            botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
-            botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
+            podeEditar && botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
+            podeEditar && botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
           ),
         );
       })),
       acessoAAusencias(ctx),
-      h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+      podeEditar && h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
       linhaDeSincronia(ctx),
     ],
   };
@@ -146,6 +153,35 @@ export function telaPessoa(ctx, id) {
     };
   }
   const titulo = existente ? existente.nome : 'Nova pessoa';
+  if (!podeEditarEquipe(ctx)) {
+    const voltar = { href: '#/pessoas', rotulo: 'Pessoas' };
+    if (!existente) {
+      return {
+        titulo,
+        conteudo: [
+          cabecalho({ titulo, voltar }),
+          faixaSomenteLeitura(ctx),
+          estadoVazio('Esta equipe está em modo só visualização neste aparelho.',
+            botao({ rotulo: 'Ver as pessoas', href: '#/pessoas' })),
+        ],
+      };
+    }
+    const conversa = linkDaConversa(existente);
+    return {
+      titulo,
+      conteudo: [
+        cabecalho({ titulo, voltar }),
+        faixaSomenteLeitura(ctx),
+        h('div', { class: 'foto-pessoa' }, avatar(existente, 96)),
+        h('dl', { class: 'ficha' },
+          h('div', {}, h('dt', {}, 'Nome'), h('dd', {}, existente.nome)),
+          h('div', {}, h('dt', {}, 'WhatsApp'), h('dd', {}, existente.telefone ? formatarTelefone(existente.telefone) : 'Não cadastrado')),
+        ),
+        conversa && h('div', { class: 'acoes' },
+          botao({ rotulo: `Mandar mensagem para ${primeiroNome(existente.nome)}`, peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank' })),
+      ],
+    };
+  }
 
   let foto = existente?.foto ?? null;
   const nome = h('input', { type: 'text', name: 'nome', value: existente?.nome ?? '', maxlength: '40', autocomplete: 'off', required: true });

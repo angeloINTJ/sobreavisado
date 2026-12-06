@@ -46,6 +46,7 @@ import { novoId } from '../../estado.js';
 import { ausenciasDoRevezamento, avisoDeConflito, hojeDePlantao, pessoaDe } from '../ausencia.js';
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, icone, preencher } from '../dom.js';
+import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { avatar, pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -83,6 +84,7 @@ function passadasRecolhidas(documento, passadas) {
  */
 export function telaAusencias(ctx) {
   const { estado } = ctx;
+  const podeEditar = podeEditarEquipe(ctx);
   const documento = estado.documento;
   const titulo = 'Ausências';
   const cabeca = cabecalho({
@@ -94,19 +96,26 @@ export function telaAusencias(ctx) {
   if (pessoasAtivas(documento).length === 0) {
     return {
       titulo,
-      conteudo: [cabeca, estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso antes de marcar ausências.',
-        botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))],
+      conteudo: [
+        cabeca,
+        faixaSomenteLeitura(ctx),
+        estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso antes de marcar ausências.',
+          podeEditar && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+      ],
     };
   }
 
   const { proximas, passadas } = ausenciasDoRevezamento(ctx);
-  const marcar = botao({ rotulo: 'Marcar ausência', peso: 'primario', icone: 'mais', href: '#/ausencias/nova' });
+  const marcar = podeEditar && botao({ rotulo: 'Marcar ausência', peso: 'primario', icone: 'mais', href: '#/ausencias/nova' });
   if (!proximas.length && !passadas.length) {
     return {
       titulo,
-      conteudo: [cabeca,
+      conteudo: [
+        cabeca,
+        faixaSomenteLeitura(ctx),
         estadoVazio('Nenhuma ausência marcada. Quem for tirar férias ou ficar indisponível marca aqui, e todos veem os dias no calendário.', marcar),
-        linhaDeSincronia(ctx)],
+        linhaDeSincronia(ctx),
+      ],
     };
   }
 
@@ -114,12 +123,13 @@ export function telaAusencias(ctx) {
     titulo,
     conteudo: [
       cabeca,
+      faixaSomenteLeitura(ctx),
       avisoDeConflito(ctx),
       secao('Próximas', proximas.length
         ? h('ul', { class: 'lista' }, proximas.map((ausencia) => linha(documento, ausencia)))
         : h('p', { class: 'apoio-texto' }, 'Nenhuma ausência daqui para a frente.')),
       passadas.length > 0 && passadasRecolhidas(documento, passadas),
-      h('div', { class: 'acoes' }, marcar),
+      marcar && h('div', { class: 'acoes' }, marcar),
       linhaDeSincronia(ctx),
     ],
   };
@@ -324,8 +334,20 @@ export function telaAusencia(ctx, id) {
   }
 
   const eu = pessoaDoAparelho(estado);
+  const podeEditar = podeEditarEquipe(ctx);
   if (nova) {
     const titulo = 'Nova ausência';
+    if (!podeEditar) {
+      return {
+        titulo,
+        conteudo: [
+          cabecalho({ titulo, voltar: VOLTAR }),
+          faixaSomenteLeitura(ctx),
+          estadoVazio('Esta equipe está em modo só visualização neste aparelho.',
+            botao({ rotulo: 'Ver as ausências', href: '#/ausencias' })),
+        ],
+      };
+    }
     if (pessoasAtivas(documento).length === 0) {
       return {
         titulo,
@@ -346,6 +368,6 @@ export function telaAusencia(ctx, id) {
 
   // Terminou: a mesma regra da lista ("Passadas") e de validarAusencia ("O fim já passou"). Não abre formulário.
   const terminou = registro.fim < hojeDePlantao(ctx);
-  if (eu && eu.id === registro.pessoa && !terminou) return formularioDaAusencia(ctx, { id, registro, eu });
+  if (podeEditar && eu && eu.id === registro.pessoa && !terminou) return formularioDaAusencia(ctx, { id, registro, eu });
   return leituraDaAusencia(ctx, registro, eu);
 }

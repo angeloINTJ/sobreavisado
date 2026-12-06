@@ -22,6 +22,7 @@ import { primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { avisar, botao, cabecalho, campo, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
+import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 
 /** O endereço do app, que vai no convite: a página sem o fragmento. */
 export function enderecoDoApp() {
@@ -118,6 +119,11 @@ export function telaConvite(ctx) {
     h('option', { value: '' }, 'Qualquer pessoa (escolhe no aparelho)'),
     ativas.map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
   const ajudaPessoa = h('p', { class: 'campo-ajuda' });
+  const outrasLigadas = (equipes?.todas ?? []).filter((entrada) => entrada.id !== equipes.ativa.id && entrada.estado.ligada);
+  const caixasVer = outrasLigadas.map((entrada) => ({
+    entrada,
+    caixa: h('input', { type: 'checkbox', name: 'ver', value: entrada.id }),
+  }));
   const lugarAcoes = h('div', { class: 'acoes' });
 
   const pessoaEscolhida = () => {
@@ -126,10 +132,21 @@ export function telaConvite(ctx) {
   };
   const dadosAtuais = () => {
     const escolhida = pessoaEscolhida();
+    const ver = caixasVer
+      .filter(({ caixa }) => caixa.checked)
+      .map(({ entrada }) => ({
+        dono: entrada.estado.conexao.dono,
+        repo: entrada.estado.conexao.repo,
+        caminho: entrada.estado.conexao.caminho,
+        token: entrada.estado.conexao.token,
+        chave: entrada.estado.conexao.chave,
+        equipe: entrada.nome,
+      }));
     return {
       ...estado.conexao,
       ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
       ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
+      ...(ver.length > 0 ? { ver } : {}),
     };
   };
   const textoAtual = (escolhida) => {
@@ -182,6 +199,7 @@ export function telaConvite(ctx) {
   };
 
   if (seletorPessoa) seletorPessoa.addEventListener('change', desenharAcoes);
+  for (const { caixa } of caixasVer) caixa.addEventListener('change', desenharAcoes);
   desenharAcoes();
 
   return {
@@ -189,12 +207,18 @@ export function telaConvite(ctx) {
     formulario: true,
     conteudo: [
       cabeca,
+      !podeEditarEquipe(ctx) && faixaSomenteLeitura(ctx),
       faixa('O convite é uma senha: quem tiver o link lê e edita a escala. Mande só para quem está no revezamento.', 'alerta'),
-      h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular entra na escala e pode instalar o app na tela inicial.'),
+      h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular já entra na escala direto e pode instalar o app na tela inicial.'),
       seletorPessoa && h('div', { class: 'campo' },
         h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
         seletorPessoa,
         ajudaPessoa),
+      caixasVer.length > 0 && h('fieldset', { class: 'campo' },
+        h('legend', {}, 'Equipes que também pode visualizar'),
+        h('div', { class: 'pilha-curta' }, caixasVer.map(({ entrada, caixa }) =>
+          h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)))),
+        h('p', { class: 'campo-ajuda' }, 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.')),
       lugarAcoes,
       /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),

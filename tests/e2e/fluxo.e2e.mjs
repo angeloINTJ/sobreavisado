@@ -241,8 +241,8 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 3, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_3 = ['aceites', 'ajustes', 'ausencias', 'dias', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostas'];
+/** As partes do documento do formato 4, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_4 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'dias', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -827,7 +827,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_3, 'o documento guardado tem só as partes do formato 3');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_4, 'o documento guardado tem só as partes do formato 4');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -873,7 +873,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_3, 'o documento guardado tem só as partes do formato 3');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_4, 'o documento guardado tem só as partes do formato 4');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -983,17 +983,16 @@ async function principal() {
     });
 
     const { contexto: contextoB, pagina: b } = await abrirAparelho(navegador, base, problemas, { nome: 'B', tema: 'dark' });
-    await passo('o convite leva a escala ao aparelho B, e sai da barra de endereço', async () => {
+    await passo('o convite leva a escala ao aparelho B automaticamente, e sai da barra de endereço', async () => {
       await b.goto(linkDoConvite(conexao));
-      await b.getByRole('heading', { name: 'Entrar na escala' }).waitFor();
-      assert.equal(new URL(b.url()).hash, '#/entrar', 'o convite não fica na URL');
-      assert.deepEqual(await regioesVivas(b), UMA_REGIAO_VIVA, 'entrar na escala tem uma região viva só');
-      await capturar(b, '12-entrar');
-      await b.getByRole('button', { name: 'Entrar na escala' }).click();
       await b.locator('.agora-nome').waitFor();
+      assert.equal(new URL(b.url()).hash, '#/', 'o convite entra direto e não fica na URL');
+      await capturar(b, '12-entrar');
       const [docA, docB] = [await lerDoArmazem(a, 'documento'), await lerDoArmazem(b, 'documento')];
       assert.deepEqual(docB.dias, docA.dias);
       assert.deepEqual(docB.propostas, docA.propostas, 'as propostas chegam com a escala');
+      await b.goto(`${base}#/entrar`);
+      assert.deepEqual(await regioesVivas(b), UMA_REGIAO_VIVA, 'entrar na escala tem uma região viva só');
     });
 
     await passo('B abre a proposta, escolhe quem usa o aparelho ali mesmo, vê os dias de Bruno e aceita', async () => {
@@ -2914,6 +2913,12 @@ async function principal() {
         assert.equal(await semana(outroDia).isChecked(), true, 'e "A semana começa" também');
       };
 
+      // Modo admin ativo em A e B neste passo para testar gravação direta da hora de passagem.
+      await a.goto(`${base}#/ajustes`);
+      await a.getByLabel('Modo administrador').check();
+      await b.goto(`${base}#/ajustes`);
+      await b.getByLabel('Modo administrador').check();
+
       // Digitado e não salvo: sobrevive às edições do feriado, nada é gravado, e sair da tela descarta.
       await visitarAjustes();
       await digitar();
@@ -2959,6 +2964,8 @@ async function principal() {
       await convergir('os dois aparelhos com os ajustes de antes');
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
       assert.deepEqual(ajustesDe(await lerDoArmazem(b, 'documento')), original, 'B também volta à hora e ao começo da semana de antes');
+      await a.getByLabel('Modo administrador').uncheck();
+      await b.getByLabel('Modo administrador').uncheck();
     });
 
     await passo('Pessoas e Ajustes dizem o que a ordem e o começo da semana fazem agora; sem espaço, "Salvar ajustes da escala" diz que não guardou, nada muda e o foco volta ao botão; salvo, o foco fica no botão', async () => {
@@ -2995,6 +3002,40 @@ async function principal() {
       await esperarFoco(a, 'ajustes-salvar-escala', 'depois de salvar os ajustes');
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
       await esperarSemPendencia(a, 'os ajustes subiram');
+    });
+
+    await passo('mudar a hora de passagem sem modo administrador cria proposta para os colegas aprovarem; admin aplica direto', async () => {
+      await a.goto(`${base}#/ajustes`);
+      const original = ajustesDe(await lerDoArmazem(a, 'documento'));
+      const novaHora = original.horaPassagem === '09:00' ? '10:00' : '09:00';
+      await a.getByLabel('Hora da passagem do celular').fill(novaHora);
+      await a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
+      await avisoDe(a, 'Mudança de horário proposta. Falta os colegas aprovarem.').waitFor();
+      assert.equal(ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem, original.horaPassagem, 'a hora ainda não mudou');
+      await esperarSemPendencia(a, 'a proposta de hora subiu');
+      await convergir('B recebe a proposta de horário');
+
+      await b.goto(`${base}#/`);
+      await b.goto(`${base}#/ajustes`);
+      await b.getByText(`Ana propôs mudar a passagem das ${original.horaPassagem} para as ${novaHora}.`).waitFor();
+      await b.getByRole('button', { name: 'Aprovar horário' }).click();
+      await avisoDe(b, 'Mudança de horário aprovada.').waitFor();
+      assert.equal(ajustesDe(await lerDoArmazem(b, 'documento')).horaPassagem, novaHora, 'com todos aprovando, a nova hora passa a valer');
+      await esperarSemPendencia(b, 'o aceite e a efetivação de B subiram');
+      await convergir('A vê a hora efetivada');
+      assert.equal(ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem, novaHora);
+
+      // Admin restaura a hora original diretamente, sem precisar de aprovação.
+      await a.goto(`${base}#/`);
+      await a.goto(`${base}#/ajustes`);
+      await a.getByLabel('Modo administrador').check();
+      await a.getByLabel('Hora da passagem do celular').fill(original.horaPassagem);
+      await a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
+      await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
+      assert.equal(ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem, original.horaPassagem, 'admin muda a hora na hora');
+      await a.getByLabel('Modo administrador').uncheck();
+      await esperarSemPendencia(a, 'a hora original voltou');
+      await convergir('todos voltam à hora original');
     });
 
     // ---- sem GitHub: o aparelho C, de uma pessoa só
@@ -3069,9 +3110,8 @@ async function principal() {
       await escolherNoConstrutor(c, deC, dia, null);
       assert.deepEqual(await fixosDoCalendario(c), [dia]);
 
-      // C entra na escala de A e B pelo convite: no aparelho multi-equipe ela entra como nova equipe ativa, e a de Dora fica preservada.
+      // C entra na escala de A e B pelo convite: entra direto e a de Dora fica preservada.
       await c.goto(linkDoConvite(await lerDoArmazem(a, 'conexao')));
-      await c.getByRole('button', { name: 'Entrar na escala' }).click();
       await c.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
       const equipesC = await lerDoArmazem(c, 'equipes');
       assert.equal(equipesC.lista.length, 2, 'C agora tem duas equipes');
@@ -3147,10 +3187,8 @@ async function principal() {
       await a.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
       await capturar(a, '18-equipes');
 
-      // Aparelho B (já na Eletrônica) entra na Predial pelo convite sem perder a Eletrônica.
+      // Aparelho B (já na Eletrônica) entra na Predial pelo convite automaticamente sem perder a Eletrônica.
       await b.goto(linkPredial);
-      await b.getByText('Este convite adiciona uma nova equipe neste aparelho, mantendo as outras.').waitFor();
-      await b.getByRole('button', { name: 'Entrar na escala' }).click();
       await b.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
       await b.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
       assert.equal(await b.locator('.agora-equipe-nome').count(), 2, 'B vê os cartões das duas equipes');
@@ -3211,10 +3249,11 @@ async function principal() {
       await a.getByRole('button', { name: 'Fechar' }).click();
     });
 
-    await passo('convite pessoal: escolher quem recebe, entrar já validado com o nome travado e destravar só no modo administrador', async () => {
+    await passo('convite pessoal com equipe extra para visualizar: entra direto, trava nome, deixa extra só leitura e libera só no admin', async () => {
       await a.goto(`${base}#/convite`);
       await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
       await a.getByText('Ao abrir este link, o app já entra validado como Bruno Reis (sem deixar trocar de pessoa em Ajustes).').waitFor();
+      await a.getByLabel('Predial').check();
       const hrefWhats = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
       const textoWhats = new URL(hrefWhats).searchParams.get('text');
       const achado = textoWhats.match(/http[^\s]+#convite=[A-Za-z0-9_-]+/);
@@ -3230,12 +3269,20 @@ async function principal() {
       const d = await contextoD.newPage();
       try {
         await d.goto(achado[0]);
-        await d.getByText('Convite pessoal para Bruno Reis. O app já entra validado com o seu nome.').waitFor();
-        assert.equal(await d.getByLabel('Nome da equipe').inputValue(), 'Eletrônica');
-        await d.getByRole('button', { name: 'Entrar na escala' }).click();
-        await d.getByText('Pronto: você entrou como Bruno Reis.').waitFor();
+        await d.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        assert.equal(new URL(d.url()).hash, '#/', 'convite entra automaticamente');
         await d.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
+        await d.getByText('Só visualização').waitFor();
 
+        // Troca para Predial e confere que está em modo só visualização.
+        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+        await d.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        await d.goto(`${base}#/pessoas`);
+        await d.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        assert.equal(await d.getByRole('link', { name: 'Cadastrar pessoa' }).count(), 0);
+
+        // Volta para Eletrônica e confere o travamento de pessoa e o desbloqueio pelo modo administrador.
+        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
         await d.goto(`${base}#/ajustes`);
         await d.getByText('Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.').waitFor();
         assert.equal(await d.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
@@ -3243,6 +3290,11 @@ async function principal() {
         await d.getByLabel('Modo administrador').check();
         await d.getByLabel('Quem usa este aparelho').waitFor();
         assert.equal(await d.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
+
+        await d.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+        await d.goto(`${base}#/pessoas`);
+        assert.equal(await d.getByText('Esta equipe está em modo só visualização neste aparelho.').count(), 0);
+        await d.getByRole('link', { name: 'Cadastrar pessoa' }).waitFor();
       } finally {
         await contextoD.close();
       }

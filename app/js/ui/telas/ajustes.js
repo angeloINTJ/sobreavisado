@@ -28,7 +28,8 @@
  */
 import { MAXIMO_DO_NOME, limparNomeDaEquipe } from '../../equipes.js';
 import { salvarAjustes } from '../../dominio/edicao.js';
-import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { ajustesDe, nomeDe, ordemDoRodizio, pessoasAtivas } from '../../dominio/escala.js';
+import { definirHoraComoAdmin, efetivarHoraPassagem, proporHoraPassagem } from '../../dominio/hora.js';
 import { ehHora } from '../../dominio/datas.js';
 import { linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import { quandoSincronizou } from '../../dominio/textos.js';
@@ -36,6 +37,7 @@ import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } f
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
+import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { TEMAS, definirModoAdmin, escolherTema, modoAdmin, temaEscolhido } from '../preferencias.js';
 
 const ROTULO_DE_SALVAR = 'Salvar ajustes da escala';
@@ -130,6 +132,7 @@ function grupoDasEquipes(ctx) {
           ehAtiva
             ? h('span', { class: 'selo selo-positivo' }, 'Ativa')
             : botao({ rotulo: 'Abrir', aoClicar: () => equipes.selecionar(item.id) }),
+          item.somenteLeitura && !modoAdmin() && h('span', { class: 'selo' }, 'Só visualização'),
           botao({ rotulo: 'Renomear', peso: 'discreto', aoClicar: () => abrirRenomear(item) }),
           todas.length > 1 && botao({
             rotulo: 'Remover', peso: 'destrutivo',
@@ -156,12 +159,24 @@ function grupoDasEquipes(ctx) {
 /** Os ajustes da escala: hora da passagem e começo da semana. */
 function grupoDaEscala(ctx) {
   const { estado, equipes } = ctx;
+  const titulo = equipes && equipes.todas.length > 1 ? `Escala · ${equipes.ativa.nome}` : 'Escala';
   const ativaId = equipes?.ativa.id ?? null;
   if (ativaId !== equipeDoNaoSalvo) {
     naoSalvoDaEscala = {};
     equipeDoNaoSalvo = ativaId;
   }
-  const { horaPassagem, primeiroDia } = { ...ajustesDe(estado.documento), ...naoSalvoDaEscala };
+  const atual = ajustesDe(estado.documento);
+  if (!podeEditarEquipe(ctx)) {
+    return secao(titulo,
+      faixaSomenteLeitura(ctx),
+      faixaDaHora(ctx),
+      h('dl', { class: 'ficha' },
+        h('div', {}, h('dt', {}, 'Hora da passagem do celular'), h('dd', {}, atual.horaPassagem)),
+        h('div', {}, h('dt', {}, 'A semana começa'), h('dd', {}, atual.primeiroDia === 1 ? 'Na segunda' : 'No domingo')),
+      ),
+    );
+  }
+  const { horaPassagem, primeiroDia } = { ...atual, ...naoSalvoDaEscala };
   const hora = h('input', { type: 'time', name: 'horaPassagem', value: horaPassagem, step: '60', required: true });
   const segunda = h('input', { type: 'radio', name: 'primeiroDia', value: '1', checked: primeiroDia === 1 });
   const domingo = h('input', { type: 'radio', name: 'primeiroDia', value: '0', checked: primeiroDia === 0 });
@@ -175,10 +190,13 @@ function grupoDaEscala(ctx) {
 
   const salvar = botao({ rotulo: ROTULO_DE_SALVAR, tipo: 'submit' });
   salvar.id = ID_DE_SALVAR_A_ESCALA;
+  const ajudaHora = modoAdmin()
+    ? 'Modo administrador: a nova hora passa a valer na hora.'
+    : 'Mudar a hora precisa da aprovação de todos no revezamento.';
   const formulario = h('form', { class: 'formulario', novalidate: true },
     campo({
       id: 'ajuste-hora', rotulo: 'Hora da passagem do celular', controle: hora,
-      ajuda: 'O dia de sobreaviso vai desta hora até a mesma hora do dia seguinte. Vale para todos.',
+      ajuda: ajudaHora,
     }),
     h('fieldset', { class: 'campo', dataset: { campo: 'primeiroDia' } },
       h('legend', {}, 'A semana começa'),
@@ -195,10 +213,36 @@ function grupoDaEscala(ctx) {
     if (salvar.disabled) return;
     if (mostrarErros(formulario, ehHora(hora.value) ? {} : { horaPassagem: 'Escolha uma hora, como 08:00.' })) return;
     const novos = { horaPassagem: hora.value, primeiroDia: domingo.checked ? 0 : 1 };
+    const docAtual = estado.documento;
+    const horaMudou = novos.horaPassagem !== ajustesDe(docAtual).horaPassagem;
+    const semanaMudou = novos.primeiroDia !== ajustesDe(docAtual).primeiroDia;
+    const adminOuUnica = modoAdmin() || ordemDoRodizio(docAtual).length <= 1;
+    const eu = estado.aparelho.eu;
+    if (horaMudou && !adminOuUnica && (!eu || !ordemDoRodizio(docAtual).includes(eu))) {
+      mostrarErros(formulario, { horaPassagem: 'Escolha quem usa este aparelho em "Este aparelho" para propor a mudança de hora.' });
+      return;
+    }
+
     salvar.disabled = true;
     salvar.lastChild.textContent = 'Salvando…';
+    let aviso = 'Ajustes da escala salvos.';
     try {
-      await estado.editar((doc, carimbo) => salvarAjustes(doc, novos, carimbo));
+      await estado.editar((doc, carimbo) => {
+        if (!horaMudou) return salvarAjustes(doc, novos, carimbo);
+        if (adminOuUnica) {
+          const comSemana = semanaMudou
+            ? salvarAjustes(doc, { horaPassagem: ajustesDe(doc).horaPassagem, primeiroDia: novos.primeiroDia }, carimbo)
+            : doc;
+          return definirHoraComoAdmin(comSemana, novos.horaPassagem, { t: carimbo.t + (semanaMudou ? 1 : 0), por: carimbo.por });
+        }
+        const comSemana = semanaMudou
+          ? salvarAjustes(doc, { horaPassagem: ajustesDe(doc).horaPassagem, primeiroDia: novos.primeiroDia }, carimbo)
+          : doc;
+        const { documento: proposta } = proporHoraPassagem(comSemana, eu, novos.horaPassagem, { t: carimbo.t + (semanaMudou ? 1 : 0), por: carimbo.por });
+        const efetivado = efetivarHoraPassagem(proposta, { t: carimbo.t + 2, por: carimbo.por });
+        if (efetivado === proposta) aviso = 'Mudança de horário proposta. Falta os colegas aprovarem.';
+        return efetivado;
+      });
     } catch (erro) {
       console.error(erro);
       salvar.disabled = false;
@@ -211,10 +255,9 @@ function grupoDaEscala(ctx) {
     naoSalvoDaEscala = {};
     // A edição redesenhou Ajustes e tirou do ar o botão tocado: o foco vai para o botão novo.
     document.getElementById(ID_DE_SALVAR_A_ESCALA)?.focus();
-    avisar('Ajustes da escala salvos.');
+    avisar(aviso);
   });
-  const titulo = equipes && equipes.todas.length > 1 ? `Escala · ${equipes.ativa.nome}` : 'Escala';
-  return secao(titulo, formulario);
+  return secao(titulo, faixaDaHora(ctx), formulario);
 }
 
 /** O que vale só neste aparelho: quem o usa e o tema. */
@@ -262,7 +305,7 @@ function grupoDoAparelho(ctx) {
       h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
       h('div', { class: 'campo' },
         h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),
-        h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia e preencher planilhas de meses passados diretamente.')),
+        h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia, preencher meses passados, mudar a hora direto e editar equipes só de visualização.')),
     ),
   );
 }
@@ -356,6 +399,7 @@ function grupoDaSincronia(ctx) {
     }),
   });
 
+  const podeEditar = podeEditarEquipe(ctx);
   return secao(tituloSincronia,
     h('dl', { class: 'ficha' },
       h('div', {}, h('dt', {}, 'Repositório'), h('dd', { class: 'dado-texto' }, `${conexao.dono}/${conexao.repo}`)),
@@ -365,9 +409,9 @@ function grupoDaSincronia(ctx) {
     sincronia.erro && faixa(sincronia.erro.mensagem, sincronia.erro.tipo === 'rede' ? 'neutro' : 'alerta'),
     h('div', { class: 'acoes' },
       sincronizar,
-      botao({ rotulo: 'Convidar colegas', icone: 'compartilhar', href: '#/convite' }),
-      trocarToken,
-      trocar,
+      podeEditar && botao({ rotulo: 'Convidar colegas', icone: 'compartilhar', href: '#/convite' }),
+      podeEditar && trocarToken,
+      podeEditar && trocar,
       sair,
     ),
   );
@@ -433,7 +477,7 @@ export function telaAjustes(ctx) {
       cabecalho({ titulo: 'Ajustes' }),
       grupoDasEquipes(ctx),
       grupoDaEscala(ctx),
-      grupoDosFeriados(ctx),
+      podeEditarEquipe(ctx) && grupoDosFeriados(ctx),
       grupoDoAparelho(ctx),
       grupoDaSincronia(ctx),
       grupoDoWidget(ctx),

@@ -22,7 +22,7 @@ import {
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados'];
+const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora'];
 
 /** `quantos` dias seguidos a partir de `inicio`. */
 function seguidos(inicio, quantos) {
@@ -67,7 +67,7 @@ function feriado() {
 
 function valido() {
   return {
-    formato: 3,
+    formato: 4,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -90,6 +90,8 @@ function valido() {
       '2026-12-24': { nome: 'Ponto facultativo', ativo: true, t: 8, por: 'cel-b' },
       '2026-12-25': feriado(),
     },
+    propostaHora: null,
+    aceitesHora: {},
   };
 }
 
@@ -111,6 +113,8 @@ function doFormato1() {
 function doFormato2() {
   const documento = { ...valido(), formato: 2, modelo: semanaModelo() };
   delete documento.feriados;
+  delete documento.propostaHora;
+  delete documento.aceitesHora;
   return documento;
 }
 
@@ -118,6 +122,7 @@ test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
+    propostaHora: null, aceitesHora: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -127,33 +132,34 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 3, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 4, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 3);
+  assert.equal(documento.formato, 4);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
+  assert.equal(documento.propostaHora, null);
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 3, a leitura continua 1, e o 4 é recusado', () => {
-  assert.equal(FORMATO, 3);
+test('escala: o formato é o 4, a leitura continua 1, e o 5 é recusado', () => {
+  assert.equal(FORMATO, 4);
   assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 3);
+  assert.equal(documento.formato, 4);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 4 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 5 }), ErroDeFormato);
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 3 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 4 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
-  assert.deepEqual(documento, { ...resto, formato: 3, feriados: {} }, 'o resto fica igual');
+  assert.deepEqual(documento, { ...resto, formato: 4, feriados: {}, propostaHora: null, aceitesHora: {} }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
 

@@ -83,6 +83,7 @@ import { deBase64Url, paraBase64Url } from './dominio/base64.js';
 import { proximoCarimbo } from './dominio/edicao.js';
 import { ErroDeFormato, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
 import { mesclar, mesmoConteudo } from './dominio/mesclagem.js';
+import { efetivarHoraPassagem } from './dominio/hora.js';
 import { efetivarPropostas } from './dominio/propostas.js';
 
 /** Quanto esperar depois de uma edição antes de sincronizar: junta toques seguidos. */
@@ -205,7 +206,9 @@ export class Estado extends EventTarget {
 
   /** O documento com as propostas prontas efetivadas, com o carimbo tirado dele; o mesmo, se nada está pronto. */
   efetivar(documento, agora) {
-    return efetivarPropostas(documento, agora, this.carimboPara(documento));
+    const comPropostas = efetivarPropostas(documento, agora, this.carimboPara(documento));
+    const carimboHora = comPropostas === documento ? this.carimboPara(documento) : this.carimboPara(comPropostas);
+    return efetivarHoraPassagem(comPropostas, carimboHora);
   }
 
   /**

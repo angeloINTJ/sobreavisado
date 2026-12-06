@@ -181,6 +181,8 @@ async function iniciar() {
   let telaAtual = null;
   /** A escala mudou por sincronia enquanto um formulário estava aberto. */
   let mudouDuranteFormulario = false;
+  /** Verdadeiro enquanto um link #convite=... está entrando automaticamente. */
+  let entrandoPorConvite = false;
 
   const ctx = {
     equipes,
@@ -203,20 +205,44 @@ async function iniciar() {
     },
   };
 
-  /** Lê um convite do fragmento da URL, se houver, e o tira da URL. */
-  function receberConvite() {
+  /** Lê um convite do fragmento da URL, se houver, tira da URL e entra automaticamente. */
+  async function receberConvite() {
     if (!location.hash.startsWith('#convite=')) return false;
+    let convite;
     try {
-      ctx.conviteRecebido = { convite: lerConvite(location.hash) };
+      convite = lerConvite(location.hash);
     } catch (erro) {
       ctx.conviteRecebido = { erro: erro.message };
+      history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
+      return false;
     }
     // O convite não fica na barra de endereço nem no histórico.
-    history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
+    history.replaceState(null, '', `${location.pathname}${location.search}#/`);
+    entrandoPorConvite = true;
+    preencher(raizDoApp, h('div', { class: 'casca casca-com-nav' },
+      h('header', { class: 'topo' }, h('div', { class: 'topo-moldura' },
+        h('span', { class: 'marca' }, 'Sobreavisado'),
+      )),
+      h('main', { id: 'conteudo', class: 'conteudo' },
+        h('h1', {}, 'Entrando na escala…'),
+        h('p', { class: 'corpo-texto', role: 'status' }, 'Baixando e conferindo os dados da equipe.'),
+      ),
+    ));
+    try {
+      await equipes.entrarComConvite(convite);
+      ctx.conviteRecebido = null;
+    } catch (erro) {
+      ctx.conviteRecebido = { convite, erro: erro.message };
+      history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
+    } finally {
+      entrandoPorConvite = false;
+    }
+    desenhar();
     return true;
   }
 
   function desenhar() {
+    if (entrandoPorConvite) return;
     ctx.agora = new Date();
     const segmentos = segmentosDaRota();
     const rota = resolverRota(segmentos);
@@ -296,12 +322,12 @@ async function iniciar() {
   });
 
   window.addEventListener('hashchange', () => {
-    receberConvite();
-    desenhar();
+    receberConvite().then((tratado) => {
+      if (!tratado) desenhar();
+    });
   });
 
-  receberConvite();
-  desenhar();
+  if (!(await receberConvite())) desenhar();
 
   iniciarAtualizacao(() => {
     atualizacaoPendente = true;

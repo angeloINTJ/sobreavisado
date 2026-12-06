@@ -34,8 +34,10 @@ import { avisoDeConflito } from '../ausencia.js';
 import { botao, estadoVazio, secao } from '../componentes.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
+import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
+import { modoAdmin } from '../preferencias.js';
 import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -76,11 +78,12 @@ function cartaoDeAgora(ctx) {
   }
 
   let acao;
+  const podeEditar = podeEditarEquipe(ctx);
   if (conversa) {
     acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: 'primario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa) {
+  } else if (pessoa && podeEditar) {
     acao = botao({ rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', href: `#/pessoas/${pessoa.id}`, largo: true });
-  } else {
+  } else if (!pessoa && podeEditar) {
     acao = botao({ rotulo: 'Abrir o dia de hoje', peso: 'primario', icone: 'mes', largo: true, aoClicar: () => abrirDia(ctx, plantao.dia) });
   }
 
@@ -149,13 +152,15 @@ function meusDias(ctx) {
 /** O cartão de sobreaviso de uma equipe quando há múltiplas equipes no aparelho. */
 function cartaoDaEquipe(ctx, entrada, ativaId) {
   const { equipes, agora } = ctx;
-  const { id, nome, estado } = entrada;
+  const { id, nome, estado, somenteLeitura: equipeLeitura } = entrada;
   const ativa = id === ativaId;
+  const somenteLeitura = Boolean(equipeLeitura && !modoAdmin());
   const documento = estado.documento;
   const { horaPassagem } = ajustesDe(documento);
 
   const cabeca = h('div', { class: 'agora-equipe-cabeca' },
     h('h2', { class: 'agora-equipe-nome' }, nome),
+    somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
     ativa
       ? h('span', { class: 'selo selo-positivo' }, 'Em exibição')
       : botao({ rotulo: 'Ver semana', peso: 'discreto', aoClicar: () => equipes.selecionar(id) }),
@@ -165,7 +170,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
     return h('section', { class: 'cartao agora' },
       cabeca,
       h('p', { class: 'apoio-texto' }, 'Ninguém no revezamento ainda.'),
-      botao({
+      !somenteLeitura && botao({
         rotulo: 'Cadastrar pessoa', peso: ativa ? 'primario' : 'secundario', icone: 'mais', largo: true,
         aoClicar: async () => {
           await equipes.selecionar(id);
@@ -202,7 +207,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
   let acao;
   if (conversa) {
     acao = botao({ rotulo: 'Mandar mensagem no WhatsApp', peso: ativa ? 'primario' : 'secundario', icone: 'mensagem', href: conversa, alvo: '_blank', largo: true });
-  } else if (pessoa) {
+  } else if (pessoa && !somenteLeitura) {
     acao = botao({
       rotulo: `Cadastrar o WhatsApp de ${primeiroNome(pessoa.nome)}`, peso: 'secundario', largo: true,
       aoClicar: async () => {
@@ -210,7 +215,7 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
         ctx.navegar(`#/pessoas/${pessoa.id}`);
       },
     });
-  } else {
+  } else if (!pessoa && !somenteLeitura) {
     acao = botao({
       rotulo: 'Abrir o dia de hoje', peso: ativa ? 'primario' : 'secundario', icone: 'mes', largo: true,
       aoClicar: async () => {
@@ -256,9 +261,11 @@ export function telaAgora(ctx) {
       h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'De sobreaviso agora')),
       h('div', { class: 'agora-equipes' }, cartoes),
       seletor,
+      faixaSomenteLeitura(ctx),
     ];
     if (pessoasAtivas(ativa.estado.documento).length > 0) {
       conteudo.push(
+        faixaDaHora(ctx),
         faixasDasPropostas(ctx),
         esperandoVoce(ctx),
         secao(`Esta semana · ${ativa.nome}`, faixaDaSemana(ctx, chaveDe(agora))),
@@ -277,9 +284,10 @@ export function telaAgora(ctx) {
       titulo: 'Sobreavisado',
       conteudo: [
         h('header', { class: 'cabeca' }, h('h1', { tabindex: '-1' }, 'Escala do sobreaviso')),
+        faixaSomenteLeitura(ctx),
         estadoVazio('Ninguém no revezamento ainda. Cadastre as pessoas que dividem o celular do sobreaviso.',
           h('div', { class: 'acoes' },
-            botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
+            podeEditarEquipe(ctx) && botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }),
             !estado.ligada && botao({ rotulo: 'Entrar com um convite', icone: 'entrar', href: '#/entrar' }),
           )),
         linhaDeSincronia(ctx),
@@ -292,6 +300,8 @@ export function telaAgora(ctx) {
     titulo: pessoa ? `${pessoa.nome} está de sobreaviso` : 'Sobreavisado',
     conteudo: [
       cartaoDeAgora(ctx),
+      faixaSomenteLeitura(ctx),
+      faixaDaHora(ctx),
       faixasDasPropostas(ctx),
       esperandoVoce(ctx),
       secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),

@@ -33,7 +33,8 @@ const REPO = /^[A-Za-z0-9._-]{1,100}$/;
 const SEGMENTO = /^[A-Za-z0-9._-]+$/;
 /** Tamanho máximo do caminho do arquivo e do código do convite (um link de WhatsApp cabe folgado). */
 const MAXIMO_DO_CAMINHO = 255;
-const MAXIMO_DO_CODIGO = 4096;
+const MAXIMO_DO_CODIGO = 8192;
+const MAXIMO_DE_VER = 10;
 const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/;
 const CHAVE = /^[A-Za-z0-9_-]{43}$/;
 const ID_PESSOA = /^[A-Za-z0-9_-]{1,64}$/;
@@ -86,21 +87,50 @@ export function validarConexao({ dono, repo, caminho, token }) {
   return erros;
 }
 
+function camposDaConexao(dados) {
+  const { dono, repo, caminho, token, chave } = dados ?? {};
+  const valido = Object.keys(validarConexao({ dono, repo, caminho, token })).length === 0
+    && typeof chave === 'string' && CHAVE.test(chave) && deBase64Url(chave).length === 32;
+  if (!valido) return null;
+  const item = { dono, repo, caminho, token, chave };
+  const equipe = textoCurto(dados?.equipe, 40);
+  if (equipe) item.equipe = equipe;
+  return item;
+}
+
 /** Os campos do convite, na ordem em que vão no link, já conferidos. */
 function camposConferidos(dados) {
-  const { dono, repo, caminho, token, chave, app } = dados ?? {};
-  const completo = Object.keys(validarConexao({ dono, repo, caminho, token })).length === 0
-    && typeof chave === 'string' && CHAVE.test(chave) && deBase64Url(chave).length === 32
-    && appValido(app);
-  if (!completo) return null;
-  const base = { dono, repo, caminho, token, chave, app };
+  const conexao = camposDaConexao(dados);
+  if (!conexao || !appValido(dados?.app)) return null;
+  const base = {
+    dono: conexao.dono,
+    repo: conexao.repo,
+    caminho: conexao.caminho,
+    token: conexao.token,
+    chave: conexao.chave,
+    app: dados.app,
+  };
   if (pessoaValida(dados?.pessoa)) {
     base.pessoa = dados.pessoa;
     const pessoaNome = textoCurto(dados?.pessoaNome, 60);
     if (pessoaNome) base.pessoaNome = pessoaNome;
   }
-  const equipe = textoCurto(dados?.equipe, 40);
-  if (equipe) base.equipe = equipe;
+  if (conexao.equipe) base.equipe = conexao.equipe;
+  if (dados?.somenteLeitura === true) base.somenteLeitura = true;
+  if (Array.isArray(dados?.ver)) {
+    const vistos = new Set([`${base.dono}/${base.repo}/${base.caminho}`]);
+    const ver = [];
+    for (const item of dados.ver) {
+      if (ver.length >= MAXIMO_DE_VER) break;
+      const extra = camposDaConexao(item);
+      if (!extra) continue;
+      const chaveUnica = `${extra.dono}/${extra.repo}/${extra.caminho}`;
+      if (vistos.has(chaveUnica)) continue;
+      vistos.add(chaveUnica);
+      ver.push(extra);
+    }
+    if (ver.length > 0) base.ver = ver;
+  }
   return base;
 }
 

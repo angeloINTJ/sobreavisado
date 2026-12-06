@@ -38,6 +38,7 @@ import { abrirFolha, avisar, botao, campo, faixa, secao } from './componentes.js
 import { fraseDaFalha, tomDaRecusa } from './decisao.js';
 import { h, preencher } from './dom.js';
 import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
+import { faixaSomenteLeitura, podeEditarEquipe } from './hora.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
 import { modoAdmin } from './preferencias.js';
@@ -124,15 +125,18 @@ function seletorDaFolha(ctx, corpo, explicacao) {
 
 /** O que quem usa o aparelho pode fazer num dia que ainda não acabou. */
 function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, corpo }) {
+  const podeEditar = podeEditarEquipe(ctx);
   if (!pessoasAtivas(documento).length) return h('p', { class: 'apoio-texto' }, 'Cadastre as pessoas do revezamento em Pessoas.');
 
   if (dono === null) {
+    if (!podeEditar) return null;
     if (!eu) return seletorDaFolha(ctx, corpo, 'Para ficar com este dia, diga quem usa este aparelho.');
     const { motivo } = ficarComDia(documento, eu.id, chave, agora, SEM_GRAVAR);
     return motivo ? h('p', { class: 'corpo-texto' }, motivo) : ficarComEsteDia(ctx, chave, eu, fechar);
   }
 
   if (eu?.id === dono) {
+    if (!podeEditar) return null;
     // O dia num pedido esperando resposta já mostra o pedido: um pedido novo com ele seria recusado.
     if (pedidos.length) return null;
     return h('div', { class: 'acoes' },
@@ -147,7 +151,7 @@ function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, c
   return [
     conversa && h('div', { class: 'acoes' },
       botao({ rotulo: `Mandar mensagem para ${primeiroNome(pessoa.nome)}`, icone: 'mensagem', href: conversa, alvo: '_blank', largo: true })),
-    !eu && seletorDaFolha(ctx, corpo, 'Se este dia é seu, diga quem usa este aparelho para passar ou trocar o dia.'),
+    podeEditar && !eu && seletorDaFolha(ctx, corpo, 'Se este dia é seu, diga quem usa este aparelho para passar ou trocar o dia.'),
   ];
 }
 
@@ -212,6 +216,7 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const feriado = feriadoDoDia(documento, chave);
   const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
   return [
+    faixaSomenteLeitura(ctx),
     h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
     encerrado && h('p', { class: 'apoio-texto' }, admin
       ? 'Este dia já passou. Com o modo administrador ativo, você pode editar o histórico.'

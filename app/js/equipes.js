@@ -76,9 +76,10 @@ export class Equipes extends EventTarget {
           id: item.id,
           nome: limparNomeDaEquipe(item.nome) || 'Principal',
           prefixo: typeof item.prefixo === 'string' ? item.prefixo : '',
+          somenteLeitura: item.somenteLeitura === true,
         }));
       if (this.lista.length === 0) {
-        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '' }];
+        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false }];
       }
       this.ativaId = this.lista.some((item) => item.id === salvo.ativa) ? salvo.ativa : this.lista[0].id;
     } else {
@@ -88,7 +89,7 @@ export class Equipes extends EventTarget {
       ]);
       this.aparelhoId = aparelho?.id || novoId();
       const nomeInicial = conexao?.caminho ? nomeSugeridoDoCaminho(conexao.caminho) : 'Principal';
-      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '' }];
+      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false }];
       this.ativaId = 'principal';
       await this.guardar();
     }
@@ -113,7 +114,12 @@ export class Equipes extends EventTarget {
     await this.armazem.gravar(CHAVE_DAS_EQUIPES, {
       aparelhoId: this.aparelhoId,
       ativa: this.ativaId,
-      lista: this.lista.map(({ id, nome, prefixo }) => ({ id, nome, prefixo })),
+      lista: this.lista.map(({ id, nome, prefixo, somenteLeitura }) => ({
+        id,
+        nome,
+        prefixo,
+        ...(somenteLeitura ? { somenteLeitura: true } : {}),
+      })),
     });
   }
 
@@ -141,6 +147,11 @@ export class Equipes extends EventTarget {
   /** Verdadeiro se alguma equipe está ligada ao GitHub. */
   get algumaLigada() {
     return this.todas.some(({ estado }) => estado.ligada);
+  }
+
+  /** Verdadeiro se a equipe informada (ou ativa) foi entrada como somente leitura. */
+  ehSomenteLeitura(id = this.ativaId) {
+    return this.lista.find((entrada) => entrada.id === id)?.somenteLeitura === true;
   }
 
   /** Busca uma equipe pelo id, ou null. */
@@ -176,7 +187,7 @@ export class Equipes extends EventTarget {
     const limpo = limparNomeDaEquipe(nome);
     if (!limpo) throw new Error('Informe o nome da equipe.');
     const id = novoId();
-    const item = { id, nome: limpo, prefixo: `equipe:${id}:` };
+    const item = { id, nome: limpo, prefixo: `equipe:${id}:`, somenteLeitura: false };
     const estado = await this.iniciarEstado(item);
     this.lista.push(item);
     this.ativaId = id;
@@ -212,13 +223,7 @@ export class Equipes extends EventTarget {
     this.avisar(this.ativaId, 'equipe');
   }
 
-  /**
-   * Entra em uma equipe por convite:
-   *  1. se o mesmo repositório e arquivo já existe no aparelho, mescla e seleciona;
-   *  2. se há só uma equipe vazia e desligada, adota nela;
-   *  3. caso contrário, adiciona como nova equipe sem apagar as existentes.
-   */
-  async entrarComConvite(convite, { nome } = {}) {
+  async #entrarUma(convite, { nome, somenteLeitura = false, selecionar = true } = {}) {
     const nomeInformado = limparNomeDaEquipe(nome);
     const nomeDoConvite = nomeInformado || limparNomeDaEquipe(convite.equipe);
     const existente = this.todas.find(({ estado }) => estado.conexao
@@ -227,7 +232,8 @@ export class Equipes extends EventTarget {
       await existente.estado.entrarComConvite(convite);
       const item = this.lista.find((entrada) => entrada.id === existente.id);
       if (nomeInformado) item.nome = nomeInformado;
-      this.ativaId = existente.id;
+      item.somenteLeitura = somenteLeitura;
+      if (selecionar) this.ativaId = existente.id;
       await this.guardar();
       this.avisar(existente.id, 'equipe');
       return { id: existente.id, nova: false };
@@ -240,6 +246,7 @@ export class Equipes extends EventTarget {
       if (vazia) {
         await unica.estado.entrarComConvite(convite);
         const item = this.lista[0];
+        item.somenteLeitura = somenteLeitura;
         if (nomeDoConvite) item.nome = nomeDoConvite;
         else if (item.nome === 'Principal') item.nome = nomeSugeridoDoCaminho(convite.caminho);
         await this.guardar();
@@ -250,7 +257,12 @@ export class Equipes extends EventTarget {
 
     const id = novoId();
     const prefixo = `equipe:${id}:`;
-    const item = { id, nome: nomeDoConvite || nomeSugeridoDoCaminho(convite.caminho), prefixo };
+    const item = {
+      id,
+      nome: nomeDoConvite || nomeSugeridoDoCaminho(convite.caminho),
+      prefixo,
+      somenteLeitura,
+    };
     const estado = new Estado({ ...this.opcoes, prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
     try {
@@ -264,10 +276,28 @@ export class Equipes extends EventTarget {
     });
     this.estados.set(id, estado);
     this.lista.push(item);
-    this.ativaId = id;
+    if (selecionar) this.ativaId = id;
     await this.guardar();
     this.avisar(id, 'equipe');
     return { id, nova: true };
+  }
+
+  /**
+   * Entra em uma equipe por convite (e em eventuais equipes extras em `ver`
+   * como somente leitura), mantendo a equipe principal do convite ativa.
+   */
+  async entrarComConvite(convite, { nome } = {}) {
+    const principal = await this.#entrarUma(convite, {
+      nome,
+      somenteLeitura: convite.somenteLeitura === true,
+      selecionar: true,
+    });
+    if (Array.isArray(convite.ver)) {
+      for (const extra of convite.ver) {
+        await this.#entrarUma(extra, { somenteLeitura: true, selecionar: false });
+      }
+    }
+    return principal;
   }
 
   /** Sincroniza todas as equipes ligadas ao GitHub. */

@@ -64,7 +64,7 @@
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 3;
+export const FORMATO = 4;
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
@@ -123,6 +123,7 @@ export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
+    propostaHora: null, aceitesHora: {},
   };
 }
 
@@ -297,8 +298,28 @@ function normalizarFeriado(dia, bruto) {
 }
 
 /**
- * As coleções dos formatos 2 e 3 e quem confere cada registro, a chave junto:
- * na proposta e no aceite, ela diz o mês; no feriado, o dia.
+ * Proposta de alteração do horário de passagem (formato 4).
+ */
+function normalizarPropostaHora(bruto) {
+  if (!ehObjeto(bruto) || !ehId(bruto.autor) || !ehHora(bruto.horaPassagem)) return null;
+  if (!ESTADOS_DA_PROPOSTA.has(bruto.estado)) return null;
+  return { autor: bruto.autor, horaPassagem: bruto.horaPassagem, estado: bruto.estado, ...carimboDe(bruto) };
+}
+
+/**
+ * Aceite de uma pessoa à proposta de horário de passagem (formato 4).
+ * Guarda `tProposta` para não reaproveitar um aceite de uma proposta antiga
+ * com o mesmo horário.
+ */
+function normalizarAceiteHora(pessoa, bruto) {
+  if (!ehId(pessoa) || !ehObjeto(bruto) || !ehHora(bruto.horaPassagem)) return null;
+  if (!Number.isSafeInteger(bruto.tProposta) || bruto.tProposta < 0) return null;
+  return { horaPassagem: bruto.horaPassagem, tProposta: bruto.tProposta, ...carimboDe(bruto) };
+}
+
+/**
+ * As coleções dos formatos 2, 3 e 4 e quem confere cada registro, a chave junto:
+ * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa.
  */
 const COLECOES_NOVAS = [
   ['pedidos', normalizarPedido],
@@ -306,6 +327,7 @@ const COLECOES_NOVAS = [
   ['aceites', normalizarAceite],
   ['ausencias', normalizarAusencia],
   ['feriados', normalizarFeriado],
+  ['aceitesHora', normalizarAceiteHora],
 ];
 
 /**
@@ -338,6 +360,7 @@ export function normalizarDocumento(bruto) {
     }
   }
   documento.ajustes = normalizarAjustes(bruto.ajustes);
+  documento.propostaHora = normalizarPropostaHora(bruto.propostaHora);
   for (const [colecao, normalizar] of COLECOES_NOVAS) {
     if (!ehObjeto(bruto[colecao])) continue;
     for (const [chave, valor] of Object.entries(bruto[colecao])) {
@@ -437,6 +460,8 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.aceites).map((registro) => registro.t),
     ...Object.values(documento.ausencias).map((registro) => registro.t),
     ...Object.values(documento.feriados).map((registro) => registro.t),
+    documento.propostaHora?.t ?? 0,
+    ...Object.values(documento.aceitesHora).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
 }
