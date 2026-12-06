@@ -35,6 +35,7 @@ import { linkDoWhatsApp } from '../dominio/contatos.js';
 import { iniciais } from '../dominio/textos.js';
 import { avisar, campo } from './componentes.js';
 import { h } from './dom.js';
+import { podeEscolherUsuario } from './permissoes.js';
 
 /** Lado da foto guardada, em px. */
 const LADO_DA_FOTO = 256;
@@ -143,6 +144,7 @@ export function pessoaDoAparelho(estado) {
  * @returns {HTMLElement}
  */
 export function seletorDeQuemUsa(ctx, { id, explicacao, foco }) {
+  if (!podeEscolherUsuario(ctx)) return null;
   const { estado } = ctx;
   const escolha = h('select', {
     name: 'eu',

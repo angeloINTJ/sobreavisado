@@ -234,11 +234,15 @@ test('convite com equipes em ver entra em todas como somente leitura mantendo a 
   const predial = equipes.todas.find((entrada) => entrada.nome === 'Predial');
   assert.ok(predial);
   assert.equal(equipes.ehSomenteLeitura(predial.id), true);
+  assert.equal(equipes.porId(predial.id).estado.aparelho.eu, null);
+  assert.equal(equipes.porId(predial.id).estado.aparelho.euTravado, true);
 
   const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
   await recarregado.carregar();
   assert.equal(recarregado.ehSomenteLeitura(recarregado.ativa.id), false);
   assert.equal(recarregado.ehSomenteLeitura(predial.id), true);
+  assert.equal(recarregado.porId(predial.id).estado.aparelho.eu, null);
+  assert.equal(recarregado.porId(predial.id).estado.aparelho.euTravado, true);
   assert.equal(recarregado.permissoes(recarregado.ativa.id), null);
 });
 

@@ -39,8 +39,11 @@ import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
 import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
-import { acessoIndisponivel, adminAtivo, podeUsarAdmin, podeVer } from '../permissoes.js';
-import { TEMAS, definirModoAdmin, escolherTema, modoAdmin, temaEscolhido } from '../preferencias.js';
+import { acessoIndisponivel, adminAtivo, podeEscolherUsuario, podeUsarAdmin, podeVer } from '../permissoes.js';
+import {
+  CORES_DE_DESTAQUE, TEMAS, corDeDestaque, definirModoAdmin, escolherCorDeDestaque, escolherTema, modoAdmin,
+  temaEscolhido,
+} from '../preferencias.js';
 
 export { VERSAO };
 
@@ -261,7 +264,7 @@ function grupoDaEscala(ctx) {
   return secao(titulo, faixaDaHora(ctx), formulario);
 }
 
-/** O que vale só neste aparelho: quem o usa e o tema. */
+/** O que vale só neste aparelho: quem o usa, tema e cor de destaque. */
 function grupoDoAparelho(ctx) {
   const { estado } = ctx;
   const eu = h('select', { name: 'eu', onchange: async () => {
@@ -272,9 +275,24 @@ function grupoDoAparelho(ctx) {
   pessoasAtivas(estado.documento).map((pessoa) => h('option', { value: pessoa.id, selected: estado.aparelho.eu === pessoa.id }, pessoa.nome)));
 
   const escolhido = temaEscolhido();
-  const temas = h('div', { class: 'opcoes opcoes-lado' }, TEMAS.map((tema) => h('label', { class: 'opcao' },
-    h('input', { type: 'radio', name: 'tema', value: tema.id, checked: tema.id === escolhido, onchange: () => escolherTema(tema.id) }),
-    h('span', { class: 'opcao-nome' }, tema.rotulo))));
+  const tema = h('select', {
+    name: 'tema',
+    onchange: () => {
+      escolherTema(tema.value);
+    },
+  }, TEMAS.map((item) => h('option', { value: item.id, selected: item.id === escolhido }, item.rotulo)));
+
+  const corAtual = corDeDestaque();
+  const cores = h('div', { class: 'opcoes opcoes-cores' }, CORES_DE_DESTAQUE.map((cor) => h('label', { class: 'opcao' },
+    h('input', {
+      type: 'radio',
+      name: 'cor',
+      value: cor.id,
+      checked: cor.id === corAtual,
+      onchange: () => escolherCorDeDestaque(cor.id),
+    }),
+    h('span', { class: 'amostra-de-cor', 'aria-hidden': 'true', dataset: { acento: cor.id } }),
+    h('span', { class: 'opcao-nome' }, cor.rotulo))));
 
   const admin = h('input', {
     type: 'checkbox',
@@ -283,33 +301,42 @@ function grupoDoAparelho(ctx) {
     onchange: () => {
       definirModoAdmin(admin.checked);
       avisar(admin.checked ? 'Modo administrador ativado neste aparelho.' : 'Modo administrador desativado.');
-      ctx.navegar(location.hash || '#/ajustes');
+      ctx.navegar(location.hash || '#/ajustes/aparelho');
     },
   });
 
   const podeAdmin = podeUsarAdmin(ctx);
+  const podeEditar = podeEditarEquipe(ctx);
+  const podeEscolher = podeEscolherUsuario(ctx);
   const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
-  const travado = Boolean(estado.aparelho.euTravado
-    && estado.aparelho.eu
-    && Object.hasOwn(estado.documento.pessoas, estado.aparelho.eu)
-    && !estado.documento.pessoas[estado.aparelho.eu].removida
-    && !adminAtivo(ctx));
-  const blocoQuemUsa = travado
-    ? h('div', { class: 'campo' },
+  let blocoQuemUsa;
+  if (!podeEditar) {
+    blocoQuemUsa = h('div', { class: 'campo' },
+      h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
+      h('p', { class: 'corpo-texto' }, h('strong', {}, 'Modo só visualização')),
+      h('p', { class: 'campo-ajuda' }, 'Você está visualizando esta equipe e não pode assumir o nome de outra pessoa.'));
+  } else if (!podeEscolher) {
+    blocoQuemUsa = h('div', { class: 'campo' },
       h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
       h('p', { class: 'corpo-texto' }, h('strong', {}, nomeDe(estado.documento, estado.aparelho.eu))),
       h('p', { class: 'campo-ajuda' }, podeAdmin
         ? 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'
-        : 'Validado pelo convite pessoal.'))
-    : campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' });
+        : 'Validado pelo convite pessoal.'));
+  } else {
+    blocoQuemUsa = campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' });
+  }
 
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
       blocoQuemUsa,
-      h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
+      campo({ id: 'ajuste-tema', rotulo: 'Tema', controle: tema }),
       podeAdmin && h('div', { class: 'campo' },
         h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),
         h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia, preencher meses passados, mudar a hora direto e editar equipes só de visualização.')),
+      h('fieldset', { class: 'campo' },
+        h('legend', {}, 'Cor de destaque'),
+        cores,
+        h('p', { class: 'campo-ajuda' }, 'Cor única dos botões, links e abas ativas neste aparelho.')),
     ),
   );
 }
@@ -480,7 +507,8 @@ function cartaoSecao(elemento) {
  * @param {string|null} [categoria]
  * @returns {{titulo: string, conteudo: Node[], formulario: true}}
  */
-export function telaAjustes(ctx, categoria = null) {
+export function telaAjustes(ctx, categoria = 'aparelho') {
+  const cat = categoria || 'aparelho';
   const grupos = {
     equipes: () => [cartaoSecao(grupoDasEquipes(ctx))],
     escala: () => [cartaoSecao(grupoDaEscala(ctx))],
@@ -490,49 +518,30 @@ export function telaAjustes(ctx, categoria = null) {
     app: () => [cartaoSecao(grupoDoWidget(ctx)), cartaoSecao(grupoDaVersao())],
   };
 
-  if (categoria) {
-    const info = CATEGORIAS_DE_AJUSTES.find((item) => item.id === categoria);
-    if (!info || !Object.hasOwn(grupos, categoria)) {
-      return {
-        titulo: 'Categoria não encontrada',
-        conteudo: [
-          cabecalho({ titulo: 'Categoria não encontrada', voltar: { href: '#/ajustes', rotulo: 'Ajustes' } }),
-          estadoVazio('Esta categoria de ajustes não existe.',
-            botao({ rotulo: 'Ver todos os ajustes', href: '#/ajustes' })),
-        ],
-      };
-    }
-    if (!podeVer(ctx, info.permissao)) {
-      return acessoIndisponivel(info.titulo, { href: '#/ajustes', rotulo: 'Ajustes' });
-    }
+  const info = CATEGORIAS_DE_AJUSTES.find((item) => item.id === cat);
+  if (!info || !Object.hasOwn(grupos, cat)) {
     return {
-      titulo: `${info.titulo} · Ajustes`,
-      formulario: true,
+      titulo: 'Categoria não encontrada',
       conteudo: [
-        h('div', { class: 'trilha', 'aria-label': 'Caminho' },
-          h('a', { href: '#/ajustes' }, 'Ajustes'),
-          h('span', { 'aria-hidden': 'true' }, '›'),
-          h('span', { class: 'trilha-atual' }, info.titulo)),
-        cabecalho({ titulo: info.titulo, voltar: { href: '#/ajustes', rotulo: 'Todos os ajustes' } }),
-        ...grupos[categoria](),
+        cabecalho({ titulo: 'Categoria não encontrada', voltar: { href: '#/', rotulo: 'Agora' } }),
+        estadoVazio('Esta categoria de ajustes não existe.',
+          botao({ rotulo: 'Voltar para Agora', href: '#/' })),
       ],
     };
   }
-
-  const atalhos = CATEGORIAS_DE_AJUSTES.filter((item) => podeVer(ctx, item.permissao));
+  if (!podeVer(ctx, info.permissao)) {
+    return acessoIndisponivel(info.titulo, { href: '#/', rotulo: 'Agora' });
+  }
   return {
-    titulo: 'Ajustes',
+    titulo: `${info.titulo} · Ajustes`,
     formulario: true,
     conteudo: [
-      cabecalho({ titulo: 'Ajustes', apoio: 'Escolha uma categoria pelo menu ou navegue abaixo.' }),
-      atalhos.length > 1 && h('nav', { class: 'chips', 'aria-label': 'Categorias de ajustes' },
-        atalhos.map((item) => h('a', { class: 'chip', href: `#/ajustes/${item.id}` }, item.titulo))),
-      ...(podeVer(ctx, 'equipes') ? grupos.equipes() : []),
-      ...(podeVer(ctx, 'escala') ? grupos.escala() : []),
-      ...(podeVer(ctx, 'feriados') ? grupos.feriados() : []),
-      ...grupos.aparelho(),
-      ...(podeVer(ctx, 'sincronia') ? grupos.sincronia() : []),
-      ...(podeVer(ctx, 'widget') ? grupos.app() : []),
+      h('div', { class: 'trilha', 'aria-label': 'Caminho' },
+        h('span', {}, 'Ajustes'),
+        h('span', { 'aria-hidden': 'true' }, '›'),
+        h('span', { class: 'trilha-atual' }, info.titulo)),
+      cabecalho({ titulo: info.titulo, voltar: { href: '#/', rotulo: 'Agora' } }),
+      ...grupos[cat](),
     ],
   };
 }

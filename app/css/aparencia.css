@@ -1,0 +1,67 @@
+/* ==========================================================================
+   aparencia.css — cor de destaque escolhida em Ajustes -> Este aparelho
+   (mesma paleta medida do cipar, respeitando uma única cor de destaque).
+
+   Apenas os tokens de destaque (--acento, --acento-forte, --acento-tinta)
+   podem ser redefinidos aqui; tools/check_angulo.mjs valida isso.
+   ========================================================================== */
+
+[data-acento="verde"] {
+  --acento:       #1f6355;
+  --acento-forte: #174d42;
+  --acento-tinta: #f1faf6;
+}
+[data-theme="escuro"][data-acento="verde"],
+[data-theme="escuro"] [data-acento="verde"] {
+  --acento:       #5fb39a;
+  --acento-forte: #7cc7b2;
+  --acento-tinta: #0e211b;
+}
+
+[data-acento="azul"] {
+  --acento:       #1d5a8f;
+  --acento-forte: #164670;
+  --acento-tinta: #f1f7fc;
+}
+[data-theme="escuro"][data-acento="azul"],
+[data-theme="escuro"] [data-acento="azul"] {
+  --acento:       #7fb2e0;
+  --acento-forte: #9cc5ea;
+  --acento-tinta: #0c1c2b;
+}
+
+[data-acento="violeta"] {
+  --acento:       #6a3fa0;
+  --acento-forte: #553280;
+  --acento-tinta: #f7f2fc;
+}
+[data-theme="escuro"][data-acento="violeta"],
+[data-theme="escuro"] [data-acento="violeta"] {
+  --acento:       #b79ae6;
+  --acento-forte: #c9b3ee;
+  --acento-tinta: #1c112e;
+}
+
+[data-acento="magenta"] {
+  --acento:       #8f2f6b;
+  --acento-forte: #722555;
+  --acento-tinta: #fdf2f8;
+}
+[data-theme="escuro"][data-acento="magenta"],
+[data-theme="escuro"] [data-acento="magenta"] {
+  --acento:       #e08fc0;
+  --acento-forte: #e9a9cf;
+  --acento-tinta: #2b0f20;
+}
+
+[data-acento="grafite"] {
+  --acento:       #45413a;
+  --acento-forte: #2f2c27;
+  --acento-tinta: #f6f6f4;
+}
+[data-theme="escuro"][data-acento="grafite"],
+[data-theme="escuro"] [data-acento="grafite"] {
+  --acento:       #cfc9bd;
+  --acento-forte: #e0dbd1;
+  --acento-tinta: #1b1a17;
+}

@@ -7,14 +7,25 @@
  */
 
 const CHAVE_TEMA = 'angulo:tema';
+const CHAVE_ACENTO = 'sobreavisado:acento';
 const CHAVE_ADMIN = 'sobreavisado:admin';
 
 /** As escolhas de tema, na ordem em que aparecem em Ajustes. */
 export const TEMAS = [
-  { id: 'sistema', rotulo: 'Como o celular' },
+  { id: 'sistema', rotulo: 'Sistema' },
   { id: 'claro', rotulo: 'Claro' },
   { id: 'escuro', rotulo: 'Escuro' },
 ];
+
+/** Cores únicas de destaque no padrão do cipar. "verde" é a padrão do Ângulo. */
+export const CORES_DE_DESTAQUE = [
+  { id: 'verde', rotulo: 'Verde' },
+  { id: 'azul', rotulo: 'Azul' },
+  { id: 'violeta', rotulo: 'Violeta' },
+  { id: 'magenta', rotulo: 'Magenta' },
+  { id: 'grafite', rotulo: 'Grafite' },
+];
+const COR_PADRAO = 'verde';
 
 function ler(chave) {
   try { return localStorage.getItem(chave); } catch { return null; }
@@ -55,12 +66,31 @@ function pintarBarra() {
  */
 export function iniciarTema() {
   document.documentElement.dataset.theme = temaEmVigor();
+  aplicarAcento(corDeDestaque());
   pintarBarra();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (temaEscolhido() !== 'sistema') return;
     document.documentElement.dataset.theme = temaEmVigor();
     pintarBarra();
   });
+}
+
+function aplicarAcento(cor) {
+  if (cor === COR_PADRAO) delete document.documentElement.dataset.acento;
+  else document.documentElement.dataset.acento = cor;
+}
+
+/** A cor de destaque escolhida; "verde" quando nada foi escolhido. */
+export function corDeDestaque() {
+  const cor = ler(CHAVE_ACENTO);
+  return CORES_DE_DESTAQUE.some((item) => item.id === cor) ? cor : COR_PADRAO;
+}
+
+/** Grava e aplica uma cor de destaque. */
+export function escolherCorDeDestaque(cor) {
+  const valida = CORES_DE_DESTAQUE.some((item) => item.id === cor) ? cor : COR_PADRAO;
+  gravar(CHAVE_ACENTO, valida === COR_PADRAO ? null : valida);
+  aplicarAcento(valida);
 }
 
 /**

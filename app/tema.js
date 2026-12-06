@@ -11,4 +11,9 @@
     tema = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro';
   }
   document.documentElement.dataset.theme = tema;
+  var acento = null;
+  try { acento = localStorage.getItem('sobreavisado:acento'); } catch (erro) { acento = null; }
+  if (acento === 'azul' || acento === 'violeta' || acento === 'magenta' || acento === 'grafite') {
+    document.documentElement.dataset.acento = acento;
+  }
 })();

@@ -211,7 +211,7 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const dono = pessoaDoDia(documento, chave);
   const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
   const admin = adminAtivo(ctx);
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   const ausentes = ausentesDoDia(documento, chave);
   const feriado = feriadoDoDia(documento, chave);
   const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);

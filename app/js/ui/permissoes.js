@@ -43,6 +43,13 @@ export function podeEditarEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
   return Boolean(adminAtivo(ctx, equipeId) || !ctx.equipes?.ehSomenteLeitura?.(equipeId));
 }
 
+/** Verdadeiro se o aparelho pode escolher/trocar quem usa o aparelho nesta equipe. */
+export function podeEscolherUsuario(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (adminAtivo(ctx, equipeId)) return true;
+  if (!podeEditarEquipe(ctx, equipeId)) return false;
+  return !ctx.estado?.aparelho?.euTravado;
+}
+
 /**
  * Verdadeiro se a funcionalidade/categoria deve ficar visível e acessível na UI.
  */

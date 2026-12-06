@@ -269,6 +269,9 @@ async function iniciar() {
     if (entrandoPorConvite) return;
     ctx.agora = new Date();
     const segmentos = segmentosDaRota();
+    if (segmentos.length === 1 && segmentos[0] === 'ajustes') {
+      history.replaceState(null, '', `${location.pathname}${location.search}#/ajustes/aparelho`);
+    }
     const rota = resolverRota(segmentos);
     const chaveDaRota = location.hash;
     if (chaveDaRota !== rotaDesenhada) {
@@ -324,7 +327,6 @@ async function iniciar() {
       gavetaDeAjustes(ctx, {
         aberta: menuAberto,
         fechar: () => alternarMenu(false),
-        aoTrocarTema: () => desenhar(),
       }),
       navegacao(segmentos),
       h('main', { id: 'conteudo', class: 'conteudo' },

@@ -218,7 +218,7 @@ function recusar(ctx, mes, motivo) {
  */
 async function aceitar(ctx, mes, diasVistos) {
   const { estado } = ctx;
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu || emCurso) return;
   const doMes = nomeDoMes(mes);
   limparAviso();
@@ -280,7 +280,7 @@ async function descartar(ctx, mes) {
  */
 async function editarDia(ctx, mes, dia, pessoa) {
   const { estado } = ctx;
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu) return;
   limparAviso();
   const agora = new Date();
@@ -329,7 +329,7 @@ function fraseDoChoque(documento, { dia, proposta, escala }) {
  */
 async function refazer(ctx, mes) {
   const { estado } = ctx;
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu) return;
   limparAviso();
   const agora = new Date();
@@ -464,7 +464,7 @@ function propostaPendente(ctx, mes, situacao) {
   const doMes = nomeDoMes(mes);
   const rota = rotaDaProposta(mes);
   const titulo = `Proposta de ${tituloDaChave(mes).toLocaleLowerCase('pt-BR')}`;
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   const euFalta = Boolean(eu) && situacao.faltam.includes(eu.id);
   const podeMontarProposta = podeVer(ctx, 'montar');
   const editavel = Boolean(eu) && podeMontarProposta && !situacao.desatualizada;

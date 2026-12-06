@@ -4,7 +4,6 @@
  */
 import { h, icone } from './dom.js';
 import { podeVer } from './permissoes.js';
-import { escolherTema } from './preferencias.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
 export const VERSAO = '0.3.0';
@@ -25,7 +24,7 @@ export const CATEGORIAS_DE_AJUSTES = [
  * @param {{aberta: boolean, fechar: () => void, aoTrocarTema?: () => void}} opcoes
  * @returns {Node[]}
  */
-export function gavetaDeAjustes(ctx, { aberta, fechar, aoTrocarTema }) {
+export function gavetaDeAjustes(ctx, { aberta, fechar }) {
   const { estado, equipes } = ctx;
   const ativa = equipes?.todas.length > 1 ? equipes.ativa.nome : null;
   const rotaAtual = location.hash || '#/';
@@ -54,27 +53,11 @@ export function gavetaDeAjustes(ctx, { aberta, fechar, aoTrocarTema }) {
     },
     {
       titulo: 'Sistema',
-      itens: [
-        ...CATEGORIAS_DE_AJUSTES
-          .filter((cat) => cat.grupo === 'Sistema' && podeVer(ctx, cat.permissao))
-          .map((cat) => link({ href: `#/ajustes/${cat.id}`, rotulo: cat.titulo, nomeDoIcone: cat.icone })),
-        link({ href: '#/ajustes', rotulo: 'Todos os ajustes', nomeDoIcone: 'ajustes' }),
-      ],
+      itens: CATEGORIAS_DE_AJUSTES
+        .filter((cat) => cat.grupo === 'Sistema' && podeVer(ctx, cat.permissao))
+        .map((cat) => link({ href: `#/ajustes/${cat.id}`, rotulo: cat.titulo, nomeDoIcone: cat.icone })),
     },
   ].filter((grupo) => grupo.itens.length > 0);
-
-  const escuro = document.documentElement.dataset.theme === 'escuro';
-  const alternarTema = h('button', {
-    class: 'botao-tema',
-    type: 'button',
-    'aria-label': escuro ? 'Mudar para tema claro' : 'Mudar para tema escuro',
-    title: escuro ? 'Tema claro' : 'Tema escuro',
-    onclick: () => {
-      const emEscuro = document.documentElement.dataset.theme === 'escuro';
-      escolherTema(emEscuro ? 'claro' : 'escuro');
-      aoTrocarTema?.();
-    },
-  }, icone(escuro ? 'sol' : 'lua'));
 
   const fundo = h('div', {
     class: `gaveta-fundo${aberta ? ' aberta' : ''}`,
@@ -105,8 +88,7 @@ export function gavetaDeAjustes(ctx, { aberta, fechar, aoTrocarTema }) {
         h('p', { class: 'gaveta-grupo-titulo' }, grupo.titulo),
         grupo.itens))),
     h('div', { class: 'gaveta-rodape' },
-      h('span', { class: 'gaveta-versao' }, `Sobreavisado ${VERSAO}`),
-      alternarTema),
+      h('span', { class: 'gaveta-versao' }, `Sobreavisado ${VERSAO}`)),
   );
 
   return [fundo, gaveta];

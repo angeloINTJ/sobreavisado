@@ -21,12 +21,13 @@
  * inclusive a navegação, vai à rede. */
 
 /* carimbo:inicio */
-const VERSAO = "bf030a5c25093808";
+const VERSAO = "4aea2b352ff8a3c9";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",
   "assets/fonts/angulo-display-600.woff2",
   "assets/icones.svg",
+  "css/aparencia.css",
   "css/app.css",
   "icones/icone-192.png",
   "icones/icone-512.png",

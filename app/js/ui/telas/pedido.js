@@ -78,6 +78,7 @@ import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h } from '../dom.js';
 import { linhaDoPedido, rotaDoPedido, seloDoPedido } from '../pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
+import { podeEditarEquipe } from '../permissoes.js';
 import { nomeDoMes } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { enderecoDoApp } from './conexao.js';
@@ -164,7 +165,7 @@ function recusada(ctx, id, motivo) {
 /** Aceita, recusa ou cancela o pedido por quem usa o aparelho (estado.decidir). */
 async function decidirPedido(ctx, id, acao) {
   const { estado } = ctx;
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu || emCurso) return;
   const troca = (pedidoGravado(estado.documento, id)?.recebe.length ?? 0) > 0;
   limparAviso();
@@ -312,7 +313,7 @@ function telaDoPedido(ctx, id, pedido) {
   const { estado, agora } = ctx;
   const documento = estado.documento;
   const rota = rotaDoPedido(id);
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   let papel = null;
   if (eu) papel = eu.id === pedido.de ? 'de' : eu.id === pedido.para ? 'para' : 'outra';
   const situacao = situacaoDoPedido(documento, id, agora, eu?.id);
@@ -455,7 +456,7 @@ export function telaPedidos(ctx) {
     return { titulo, conteudo: [cabeca, estadoVazio('Ninguém no revezamento ainda. Cadastre quem divide o celular do sobreaviso.',
       botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' }))] };
   }
-  const eu = pessoaDoAparelho(estado);
+  const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu) {
     return {
       titulo,

@@ -55,6 +55,8 @@ const ANGULO_CSS_SHA256 = 'f90637eda3a93dc112833fb24b582d2a2cd0e4680fcd54c847841
 const FACE = ['app/assets/fonts/angulo-display-600.woff2', 'app/assets/fonts/OFL-BricolageGrotesque.txt'];
 
 const CSS_DO_APP = 'app/css/app.css';
+const CSS_DA_APARENCIA = 'app/css/aparencia.css';
+const TOKENS_DA_APARENCIA = new Set(['--acento', '--acento-forte', '--acento-tinta']);
 const MANIFESTO = 'app/manifest.webmanifest';
 const INDEX = 'app/index.html';
 /** As cores do widget Android, nos dois temas: só tokens, como no app. */
@@ -105,7 +107,7 @@ function partesDeDistancia(valor) {
  * @param {string} css o conteúdo
  * @returns {string[]} os achados, um por linha: "arquivo:linha: declaração -- regra"
  */
-export function conferirCss(caminho, css) {
+export function conferirCss(caminho, css, { aparencia = false } = {}) {
   const achados = [];
   const limpo = semComentarios(css);
 
@@ -116,7 +118,9 @@ export function conferirCss(caminho, css) {
       const posicao = bloco.index + 1 + declaracao.index;
       const acusar = (regra) => achados.push(`${caminho}:${linhaDe(css, posicao)}: ${prop}: ${valor} -- ${regra}`);
 
-      if (COR_LITERAL.test(valor)) acusar('cor literal; use um token (ANGULO.md §8)');
+      if (COR_LITERAL.test(valor) && !(aparencia && TOKENS_DA_APARENCIA.has(prop))) {
+        acusar(aparencia ? 'cor literal fora dos tokens que a aparência pode trocar' : 'cor literal; use um token (ANGULO.md §8)');
+      }
       if (valor.includes('gradient(')) acusar('gradiente; só gráfico de dados tem um (regra 1)');
       if (prop === 'box-shadow' && !['none', 'var(--sombra-flutuante)'].includes(valor)) {
         acusar('sombra que não é --sombra-flutuante; cartão nunca tem sombra (regra 3)');
@@ -217,6 +221,7 @@ function conferirTudo() {
   const { achados, tokens } = conferirTokens();
 
   achados.push(...conferirCss(CSS_DO_APP, ler(CSS_DO_APP)));
+  achados.push(...conferirCss(CSS_DA_APARENCIA, ler(CSS_DA_APARENCIA), { aparencia: true }));
   achados.push(...conferirCoresDeToken(MANIFESTO, ler(MANIFESTO), tokens));
   achados.push(...conferirCoresDeToken(INDEX, ler(INDEX), tokens));
   for (const cores of CORES_DO_WIDGET.filter((caminho) => existsSync(join(RAIZ, caminho)))) {

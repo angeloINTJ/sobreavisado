@@ -172,12 +172,12 @@ export class Estado extends EventTarget {
       const aparelho = await this.armazem.ler('aparelho');
       const id = aparelho?.id || this.aparelhoId || novoId();
       const eu = aparelho?.eu ?? null;
-      this.aparelho = { id, eu, euTravado: Boolean(eu && aparelho?.euTravado) };
+      this.aparelho = { id, eu, euTravado: Boolean(aparelho?.euTravado) };
       if (!aparelho?.id) await this.armazem.gravar('aparelho', this.aparelho);
     } else {
       const salvo = await this.armazem.ler(this.chave('eu'));
       const eu = typeof salvo === 'string' ? salvo : (salvo?.eu ?? null);
-      const travado = typeof salvo === 'object' && salvo !== null ? Boolean(eu && salvo.travado) : false;
+      const travado = typeof salvo === 'object' && salvo !== null ? Boolean(salvo.travado) : false;
       this.aparelho = { id: this.aparelhoId || novoId(), eu, euTravado: travado };
     }
   }
@@ -355,7 +355,7 @@ export class Estado extends EventTarget {
 
   /** Marca quem usa este aparelho (só neste aparelho; não vai para a escala). */
   async definirEu(pessoa, { travar = false } = {}) {
-    this.aparelho = { ...this.aparelho, eu: pessoa, euTravado: Boolean(pessoa && travar) };
+    this.aparelho = { ...this.aparelho, eu: pessoa, euTravado: Boolean(travar) };
     if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
     else await this.armazem.gravar(this.chave('eu'), { eu: this.aparelho.eu, travado: this.aparelho.euTravado });
     this.avisar('aparelho');
@@ -500,14 +500,18 @@ export class Estado extends EventTarget {
     };
     const resultado = await sincronizar({ documento, cliente: this.cliente(conexaoLimpa), chave: deBase64Url(conexaoLimpa.chave) });
     await this.adotar(conexaoLimpa, resultado);
-    const pessoa = convite.pessoa;
-    const ativa = typeof pessoa === 'string'
-      && Object.hasOwn(resultado.documento.pessoas, pessoa)
-      && !resultado.documento.pessoas[pessoa].removida;
-    if (ativa) {
-      await this.definirEu(pessoa, { travar: true });
-    } else if (!mesmaEscala && this.aparelho.euTravado) {
-      await this.definirEu(null, { travar: false });
+    if (convite.somenteLeitura === true) {
+      await this.definirEu(null, { travar: true });
+    } else {
+      const pessoa = convite.pessoa;
+      const ativa = typeof pessoa === 'string'
+        && Object.hasOwn(resultado.documento.pessoas, pessoa)
+        && !resultado.documento.pessoas[pessoa].removida;
+      if (ativa) {
+        await this.definirEu(pessoa, { travar: true });
+      } else if (!mesmaEscala && this.aparelho.euTravado) {
+        await this.definirEu(null, { travar: false });
+      }
     }
   }
 

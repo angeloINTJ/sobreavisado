@@ -564,7 +564,7 @@ async function principal() {
     const seloDe = (pagina, nome, texto) => pagina.locator('li.linha-aceite', { hasText: nome }).getByText(texto, { exact: true });
     // Troca quem usa o aparelho em Ajustes, como a pessoa faz ao passar o celular para outra.
     const usarComo = async (pagina, rotulo) => {
-      await pagina.goto(`${base}#/ajustes`);
+      await pagina.goto(`${base}#/ajustes/aparelho`);
       await pagina.getByLabel('Quem usa este aparelho').selectOption({ label: rotulo });
       const esperado = rotulo === 'Ninguém em especial' ? null : idDe(await lerDoArmazem(pagina, 'documento'), rotulo);
       await esperarAte(async () => (await lerDoArmazem(pagina, 'aparelho')).eu === esperado, `${rotulo} usa o aparelho`);
@@ -942,14 +942,14 @@ async function principal() {
     });
 
     await passo('o aparelho Android oferece o link do widget com o convite', async () => {
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/app`);
       const href = await a.getByRole('link', { name: 'Configurar o widget' }).getAttribute('href');
       assert.match(href, /^intent:\/\/convite\/[A-Za-z0-9_-]+#Intent;scheme=sobreavisado;package=br\.com\.angelo\.sobreavisado;end$/);
       await capturar(a, '11-ajustes');
     });
 
     await passo('"Trocar o token" confere o token novo, mantém a chave e leva ao convite', async () => {
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/sincronia`);
       await a.getByRole('button', { name: 'Trocar o token' }).click();
       const folha = a.locator('dialog.folha');
       await folha.getByLabel('Token novo do GitHub').fill('github_pat_ERRADO0123456789abcdefghij');
@@ -2606,7 +2606,7 @@ async function principal() {
     await passo('feriados, Ajustes: a lista do ano de agora é a que o domínio calcula, com o nome do botão único (o Carnaval tem dois dias); o seletor leva ao ano seguinte', async () => {
       const documento = await lerDoArmazem(a, 'documento');
       await vigiarAvisos(a);
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       const grupo = a.locator('section.secao', { has: a.getByRole('heading', { name: 'Feriados', exact: true }) });
       await grupo.waitFor();
       assert.equal(await grupo.locator(':scope > p.corpo-texto').innerText(), TEXTO_DOS_FERIADOS, 'o texto do grupo é o do plano');
@@ -2632,7 +2632,7 @@ async function principal() {
       // A escolha do ano vale até a rota mudar: uma visita nova a Ajustes começa no ano de agora.
       await a.getByRole('radio', { name: String(ANO + 1), exact: true }).check();
       await a.goto(`${base}#/mes`);
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await a.locator('.linha-feriado').first().waitFor();
       assert.equal(await a.getByRole('radio', { name: String(ANO), exact: true }).isChecked(), true, 'uma visita nova abre no ano de agora');
       assert.deepEqual(await linhasDeFeriados(a), esperadas);
@@ -2650,7 +2650,7 @@ async function principal() {
       const folhaDoDia = a.locator('dialog.folha');
       await conferirOsFeriadosEmMes(a, alvo.dia);
 
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await botaoDoFeriado(a, alvo).click();
       await avisoDe(a, `Feriado desligado: ${alvo.nome}. A sugestão da escala deixa de contá-lo.`).waitFor();
       // A edição redesenhou a lista e tirou do ar o botão tocado: o foco volta ao botão da mesma linha, e não cai no <body>.
@@ -2673,7 +2673,7 @@ async function principal() {
       await folhaDoDia.waitFor({ state: 'detached' });
 
       // "Marcar feriado" num dia com o embutido desligado manda ligá-lo na lista, e fechar a folha devolve o foco ao botão que a abriu.
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
       const folha = a.locator('dialog.folha');
       await folha.getByLabel('Dia', { exact: true }).fill(alvo.dia);
@@ -2721,7 +2721,7 @@ async function principal() {
       assert.ok(diaNovo, 'o mês tem um dia que não é feriado');
       feriados.diaNovo = diaNovo;
 
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
       const folha = a.locator('dialog.folha');
       await folha.getByRole('heading', { name: 'Marcar feriado' }).waitFor();
@@ -2821,7 +2821,7 @@ async function principal() {
       const docB = await lerDoArmazem(b, 'documento');
       assert.deepEqual({ nome: docB.feriados[diaNovo].nome, ativo: docB.feriados[diaNovo].ativo }, { nome: 'Ponto facultativo', ativo: true }, 'B recebeu o registro');
       await conferirOsFeriadosEmMes(b, diaNovo);
-      await b.goto(`${base}#/ajustes`);
+      await b.goto(`${base}#/ajustes/feriados`);
       await b.locator('.linha-feriado').first().waitFor();
       const linhasDeB = await linhasDeFeriados(b);
       assert.deepEqual(linhasDeB, linhasEsperadas(feriadosDoAno(docB, ANO)), 'a lista de B é a do domínio');
@@ -2837,7 +2837,7 @@ async function principal() {
       const marcado = lista.find((feriado) => feriado.dia === diaNovo);
       assert.equal(marcado.tipo, 'marcado', 'o que se remove é o marcado');
 
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await botaoDoFeriado(a, marcado).click();
       await avisoDe(a, 'Feriado removido: Ponto facultativo.').waitFor();
       // A linha saiu: o foco vai ao botão da linha que vem depois, ou a "Marcar feriado" quando não vem nenhuma.
@@ -2851,7 +2851,7 @@ async function principal() {
       // Um feriado do ano seguinte, no último dia dele: a lista passa a mostrar esse ano, e ele é a última linha.
       const ultimo = `${ANO + 1}-12-31`;
       const doFim = { dia: ultimo, nome: 'Fim de ano', embutido: false, ativo: true };
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/feriados`);
       await a.getByRole('button', { name: 'Marcar feriado', exact: true }).click();
       const folha = a.locator('dialog.folha');
       await folha.getByLabel('Dia', { exact: true }).fill(ultimo);
@@ -2877,9 +2877,7 @@ async function principal() {
       await conferirOsFeriadosEmMes(b, diaNovo);
     });
 
-    await passo('feriados, Ajustes: a hora e o começo da semana digitados e não salvos sobrevivem a ligar e desligar um feriado e são descartados ao sair; salvos, valem, e deixam de ser rascunho', async () => {
-      const { alvo } = feriados;
-      const desligado = { ...alvo, ativo: false };
+    await passo('escala, Ajustes: a hora e o começo da semana digitados e não salvos são descartados ao sair; salvos, valem, e deixam de ser rascunho', async () => {
       const original = ajustesDe(await lerDoArmazem(a, 'documento'));
       const rotuloDaSemana = (primeiroDia) => (primeiroDia === 1 ? 'Na segunda' : 'No domingo');
       const outroDia = original.primeiroDia === 1 ? 0 : 1;
@@ -2889,40 +2887,31 @@ async function principal() {
         a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }),
       ];
       const horaDigitada = '03:33';
-      // Ligar e desligar um feriado são duas edições, e cada uma redesenha Ajustes inteira (toda edição o faz).
-      const desligarELigar = async (conferir) => {
-        await botaoDoFeriado(a, alvo).click();
-        await avisoDe(a, `Feriado desligado: ${alvo.nome}. A sugestão da escala deixa de contá-lo.`).waitFor();
-        await conferir();
-        await botaoDoFeriado(a, desligado).click();
-        await avisoDe(a, `Feriado ligado: ${alvo.nome}.`).waitFor();
-        await conferir();
-      };
       const digitar = async () => {
         await hora.fill(horaDigitada);
         await semana(outroDia).check();
       };
-      // Uma visita nova: sair e voltar. Um goto à rota em que a página já está não muda a rota, e o rascunho e o ano da lista ficam.
+      // Uma visita nova: sair e voltar. Um goto à rota em que a página já está não muda a rota, e o rascunho fica.
       const visitarAjustes = async () => {
         await a.goto(`${base}#/mes`);
-        await a.goto(`${base}#/ajustes`);
+        await a.goto(`${base}#/ajustes/escala`);
         await hora.waitFor();
       };
       const conferirODigitado = async () => {
-        assert.equal(await hora.inputValue(), horaDigitada, 'a hora digitada continua lá depois do redesenho');
+        assert.equal(await hora.inputValue(), horaDigitada, 'a hora digitada continua lá');
         assert.equal(await semana(outroDia).isChecked(), true, 'e "A semana começa" também');
       };
 
       // Modo admin ativo em A e B neste passo para testar gravação direta da hora de passagem.
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Modo administrador').check();
-      await b.goto(`${base}#/ajustes`);
+      await b.goto(`${base}#/ajustes/aparelho`);
       await b.getByLabel('Modo administrador').check();
 
-      // Digitado e não salvo: sobrevive às edições do feriado, nada é gravado, e sair da tela descarta.
+      // Digitado e não salvo: nada é gravado, e sair da tela descarta.
       await visitarAjustes();
       await digitar();
-      await desligarELigar(conferirODigitado);
+      await conferirODigitado();
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original, 'sem salvar, nada é gravado');
       await visitarAjustes();
       assert.equal(await hora.inputValue(), original.horaPassagem, 'saindo e voltando, aparece a hora salva');
@@ -2930,16 +2919,15 @@ async function principal() {
 
       // Salvo, vale, e já não é rascunho.
       await digitar();
-      await desligarELigar(conferirODigitado);
       await salvarEscala.click();
       await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), { horaPassagem: horaDigitada, primeiroDia: outroDia }, 'salvar grava o que se digitou');
       await conferirODigitado();
 
-      // Sem sair da tela, outro aparelho muda a hora salva: o que A mostra depois de uma edição é a hora salva que chegou, e não o rascunho de antes.
+      // Sem sair da tela, outro aparelho muda a hora salva: A mantém o que estava exibindo até sair e voltar.
       await esperarSemPendencia(a, 'os ajustes subiram');
       await convergir('os dois aparelhos com os ajustes salvos por A');
-      await b.goto(`${base}#/ajustes`);
+      await b.goto(`${base}#/ajustes/escala`);
       await b.getByLabel('Hora da passagem do celular').fill('06:15');
       await b.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
       await avisoDe(b, 'Ajustes da escala salvos.').waitFor();
@@ -2949,9 +2937,6 @@ async function principal() {
         return ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem === '06:15';
       }, 'a hora de B chegou ao aparelho A', 20_000);
       assert.equal(await hora.inputValue(), horaDigitada, 'uma sincronia não redesenha Ajustes: a tela de A segue como estava');
-      await desligarELigar(async () => {
-        assert.equal(await hora.inputValue(), '06:15', 'depois de uma edição, a tela mostra a hora salva que chegou de B, e não o que A tinha digitado e salvo');
-      });
       await visitarAjustes();
       assert.equal(await hora.inputValue(), '06:15', 'saindo e voltando, aparece a hora salva');
 
@@ -2964,7 +2949,9 @@ async function principal() {
       await convergir('os dois aparelhos com os ajustes de antes');
       assert.deepEqual(ajustesDe(await lerDoArmazem(a, 'documento')), original);
       assert.deepEqual(ajustesDe(await lerDoArmazem(b, 'documento')), original, 'B também volta à hora e ao começo da semana de antes');
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Modo administrador').uncheck();
+      await b.goto(`${base}#/ajustes/aparelho`);
       await b.getByLabel('Modo administrador').uncheck();
     });
 
@@ -2973,7 +2960,7 @@ async function principal() {
       await a.getByText('A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.', { exact: true }).waitFor();
       assert.equal(await a.getByText('semana modelo').count(), 0, 'Pessoas não fala mais da semana modelo');
 
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/escala`);
       await vigiarAvisos(a);
       await a.locator('[data-campo="primeiroDia"] .campo-ajuda').getByText('Muda só o desenho da semana e do mês.', { exact: true }).waitFor();
       const original = ajustesDe(await lerDoArmazem(a, 'documento'));
@@ -3005,7 +2992,7 @@ async function principal() {
     });
 
     await passo('mudar a hora de passagem sem modo administrador cria proposta para os colegas aprovarem; admin aplica direto', async () => {
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/escala`);
       const original = ajustesDe(await lerDoArmazem(a, 'documento'));
       const novaHora = original.horaPassagem === '09:00' ? '10:00' : '09:00';
       await a.getByLabel('Hora da passagem do celular').fill(novaHora);
@@ -3016,7 +3003,7 @@ async function principal() {
       await convergir('B recebe a proposta de horário');
 
       await b.goto(`${base}#/`);
-      await b.goto(`${base}#/ajustes`);
+      await b.goto(`${base}#/ajustes/escala`);
       await b.getByText(`Ana propôs mudar a passagem das ${original.horaPassagem} para as ${novaHora}.`).waitFor();
       await b.getByRole('button', { name: 'Aprovar horário' }).click();
       await avisoDe(b, 'Mudança de horário aprovada.').waitFor();
@@ -3026,13 +3013,14 @@ async function principal() {
       assert.equal(ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem, novaHora);
 
       // Admin restaura a hora original diretamente, sem precisar de aprovação.
-      await a.goto(`${base}#/`);
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Modo administrador').check();
+      await a.goto(`${base}#/ajustes/escala`);
       await a.getByLabel('Hora da passagem do celular').fill(original.horaPassagem);
       await a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
       await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
       assert.equal(ajustesDe(await lerDoArmazem(a, 'documento')).horaPassagem, original.horaPassagem, 'admin muda a hora na hora');
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Modo administrador').uncheck();
       await esperarSemPendencia(a, 'a hora original voltou');
       await convergir('todos voltam à hora original');
@@ -3129,7 +3117,7 @@ async function principal() {
     await passo('múltiplas equipes (Eletrônica e Predial): tela inicial mostra quem está de sobreaviso nas duas, cada uma com sua planilha e arquivo no GitHub', async () => {
       const { mesA } = proposta;
       // Aparelho A: renomeia a equipe atual para Eletrônica e cria a Predial.
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/equipes`);
       await a.getByRole('button', { name: 'Renomear' }).first().click();
       await a.getByLabel('Nome da equipe').fill('Eletrônica');
       await a.getByRole('button', { name: 'Salvar nome' }).click();
@@ -3174,7 +3162,7 @@ async function principal() {
       await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).click();
       await a.getByRole('heading', { level: 1, name: `Proposta de ${nomeDoMes(mesA)}` }).waitFor();
 
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel(/Quem usa este aparelho/).selectOption({ label: 'Eva Costa' });
       await a.goto(`${base}#/proposta/${mesA}`);
       await a.getByRole('button', { name: `Aceitar a escala de ${nomeDoMes(mesA)}` }).click();
@@ -3203,7 +3191,7 @@ async function principal() {
       const { mesA } = proposta;
       const passado = mesAnterior(mesA);
       // Aparelho A: garante equipe Eletrônica selecionada e ativa o modo administrador.
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Equipe', { exact: true }).selectOption({ index: 0 });
       await a.getByLabel('Modo administrador').check();
       await a.getByText('Modo administrador ativado neste aparelho.').waitFor();
@@ -3231,14 +3219,14 @@ async function principal() {
       assert.equal(docA.dias[`${passado}-11`]?.p, idDe(docA, 'Bruno Reis'));
 
       // Aparelho B sincroniza na primeira equipe e vê o mês passado atualizado.
-      await b.goto(`${base}#/ajustes`);
+      await b.goto(`${base}#/ajustes/sincronia`);
       await b.getByRole('button', { name: 'Sincronizar agora' }).last().click();
       await b.getByText('Escala sincronizada.').waitFor();
       await b.goto(`${base}#/mes/${passado}`);
       await b.getByText('2 dias').first().waitFor();
 
       // Desliga o modo administrador em A: mês passado volta a ser só leitura.
-      await a.goto(`${base}#/ajustes`);
+      await a.goto(`${base}#/ajustes/aparelho`);
       await a.getByLabel('Modo administrador').uncheck();
       await a.getByText('Modo administrador desativado.').waitFor();
       await a.goto(`${base}#/mes/${passado}`);
@@ -3285,30 +3273,44 @@ async function principal() {
         await dRestrito.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
         await dRestrito.getByText('Só visualização').waitFor();
 
-        // Troca para Predial e confere modo só visualização e ausência de botões de cadastro/montagem.
+        // Troca para Predial e confere modo só visualização e bloqueio de seleção/personificação de usuário.
         await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
         await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
+        await dRestrito.goto(`${base}#/ajustes/aparelho`);
+        await dRestrito.getByText('Modo só visualização').waitFor();
+        assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'não permite escolher usuário em equipe só visualização');
+        await dRestrito.goto(`${base}#/pedidos`);
+        assert.equal(await dRestrito.getByLabel(/Quem/).count(), 0, 'não permite pedir em equipe só visualização');
         await dRestrito.goto(`${base}#/pessoas`);
         await dRestrito.getByText('Esta equipe está em modo só visualização neste aparelho.').waitFor();
         assert.equal(await dRestrito.getByRole('link', { name: 'Cadastrar pessoa' }).count(), 0);
         await dRestrito.goto(`${base}#/mes`);
         assert.equal(await dRestrito.getByRole('link', { name: 'Montar a escala do mês' }).count(), 0);
 
-        // Volta para Eletrônica: Ajustes e menu hambúrguer escondem categorias e Modo administrador.
+        // Volta para Eletrônica: #/ajustes redireciona para #/ajustes/aparelho, seletor de tema e cor de destaque funcionam, e menu hambúrguer esconde categorias.
         await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
         await dRestrito.goto(`${base}#/ajustes`);
         await dRestrito.getByText('Validado pelo convite pessoal.').waitFor();
+        assert.equal(new URL(dRestrito.url()).hash, '#/ajustes/aparelho', '#/ajustes normaliza para #/ajustes/aparelho');
         assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
         assert.equal(await dRestrito.getByLabel('Modo administrador').count(), 0, 'modo administrador não aparece sem permissão');
         assert.equal(await dRestrito.getByRole('heading', { level: 2, name: 'Sincronia · Eletrônica' }).count(), 0);
         assert.equal(await dRestrito.getByRole('heading', { level: 2, name: 'Feriados' }).count(), 0);
 
+        await dRestrito.getByLabel('Tema', { exact: true }).selectOption('escuro');
+        assert.equal(await dRestrito.evaluate(() => document.documentElement.dataset.theme), 'escuro');
+        await dRestrito.getByLabel('Tema', { exact: true }).selectOption('sistema');
+        await dRestrito.getByRole('radio', { name: 'Azul', exact: true }).click();
+        assert.equal(await dRestrito.evaluate(() => document.documentElement.dataset.acento), 'azul');
+
         await dRestrito.getByRole('button', { name: 'Menu de ajustes', exact: true }).click();
         const gavetaD = dRestrito.locator('#gaveta-ajustes');
         await gavetaD.getByRole('link', { name: 'Este aparelho', exact: true }).waitFor();
-        for (const proibido of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Convidar colegas', 'Entrar com convite']) {
+        for (const proibido of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Convidar colegas', 'Entrar com convite', 'Todos os ajustes']) {
           assert.equal(await gavetaD.getByRole('link', { name: proibido, exact: true }).count(), 0, `${proibido} invisível no menu`);
         }
+        await dRestrito.keyboard.press('Escape');
+        assert.equal(await dRestrito.locator('nav.nav').isVisible(), true, 'botões inferiores ficam visíveis após fechar o menu');
 
         // Rotas diretas não autorizadas ficam bloqueadas mesmo tentando forçar localStorage admin.
         await dRestrito.evaluate(() => localStorage.setItem('sobreavisado:admin', '1'));
@@ -3325,7 +3327,7 @@ async function principal() {
       try {
         await dAdmin.goto(achadoAdmin[0]);
         await dAdmin.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
-        await dAdmin.goto(`${base}#/ajustes`);
+        await dAdmin.goto(`${base}#/ajustes/aparelho`);
         await dAdmin.getByLabel('Modo administrador').check();
         await dAdmin.getByLabel('Quem usa este aparelho').waitFor();
         assert.equal(await dAdmin.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
@@ -3353,25 +3355,29 @@ async function principal() {
       await botaoMenu.click();
       const gaveta = a.locator('#gaveta-ajustes');
       await gaveta.locator('a', { hasText: 'Escala' }).waitFor();
-      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Widget e versão', 'Todos os ajustes']) {
+      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Widget e versão']) {
         await gaveta.getByRole('link', { name: titulo, exact: true }).waitFor();
       }
+      assert.equal(await gaveta.getByRole('link', { name: 'Todos os ajustes', exact: true }).count(), 0, 'menu não tem mais Todos os ajustes');
       await capturar(a, '19-menu-hamburguer');
 
       await gaveta.getByRole('link', { name: 'Escala', exact: true }).click();
       await a.getByRole('heading', { level: 1, name: 'Escala', exact: true }).waitFor();
       assert.equal(new URL(a.url()).hash, '#/ajustes/escala');
       assert.equal(await gaveta.evaluate((el) => el.classList.contains('aberta')), false, 'gaveta fecha ao navegar');
-      await a.locator('.trilha').getByRole('link', { name: 'Ajustes', exact: true }).waitFor();
+      assert.equal(await a.locator('nav.nav').isVisible(), true, 'barra inferior continua visível');
+      await a.locator('.trilha').getByText('Ajustes', { exact: true }).waitFor();
       assert.equal(await a.getByRole('heading', { name: 'Feriados', exact: true }).count(), 0, 'categoria isolada não mistura outras seções');
 
       await botaoMenu.click();
       await a.keyboard.press('Escape');
       assert.equal(await gaveta.evaluate((el) => el.classList.contains('aberta')), false, 'Escape fecha a gaveta');
+      assert.equal(await a.locator('nav.nav').isVisible(), true, 'barra inferior continua visível após Escape');
       assert.equal(await a.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Menu de ajustes', 'foco volta ao botão do menu');
 
       await a.goto(`${base}#/ajustes`);
-      await a.getByRole('heading', { level: 1, name: 'Ajustes', exact: true }).waitFor();
+      await a.getByRole('heading', { level: 1, name: 'Este aparelho', exact: true }).waitFor();
+      assert.equal(new URL(a.url()).hash, '#/ajustes/aparelho', '#/ajustes normaliza para #/ajustes/aparelho');
       assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Ajustes');
     });
 

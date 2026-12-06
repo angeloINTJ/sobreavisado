@@ -110,3 +110,15 @@ test('service worker: a página de prova (prova/) fica fora do app: fora do cach
   assert.match(sw, /^const FORA_DO_APP = \["prova\/"\];$/m);
   assert.match(sw, /if \(foraDoApp\(url\.pathname\)\) return;/);
 });
+
+test('ângulo: aparencia.css passa no portão e rejeita hex fora dos tokens de destaque', () => {
+  const aparencia = readFileSync('app/css/aparencia.css', 'utf8');
+  assert.deepEqual(conferirCss('app/css/aparencia.css', aparencia, { aparencia: true }), []);
+  const achados = conferirCss(
+    'app/css/aparencia.css',
+    `${aparencia}\n[data-acento="verde"] { --fundo: #123456; }`,
+    { aparencia: true },
+  );
+  assert.equal(achados.length, 1);
+  assert.match(achados[0], /cor/);
+});

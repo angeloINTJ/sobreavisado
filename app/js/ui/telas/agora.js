@@ -131,12 +131,13 @@ export function faixaDaSemana(ctx, chave) {
 
 /** Os próximos dias de quem usa este aparelho. */
 function meusDias(ctx) {
+  if (!podeEditarEquipe(ctx)) return null;
   const { estado, agora } = ctx;
   const eu = estado.aparelho.eu;
   const documento = estado.documento;
   if (!eu || !documento.pessoas[eu] || documento.pessoas[eu].removida) {
     return h('p', { class: 'apoio-texto' }, 'Diga em Ajustes quem usa este aparelho para ver aqui os seus próximos dias. ',
-      h('a', { href: '#/ajustes' }, 'Abrir Ajustes'));
+      h('a', { href: '#/ajustes/aparelho' }, 'Abrir Ajustes'));
   }
   const blocos = proximosPlantoes(documento, eu, chaveDe(agora));
   return secao(`Próximos dias de ${primeiroNome(nomeDe(documento, eu))}`,

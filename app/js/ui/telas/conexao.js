@@ -59,6 +59,8 @@ export function telaConectar(ctx) {
   const caminhoPadrao = equipes ? arquivoSugerido(equipes.ativa.nome) : 'escala.json';
   const caminho = h('input', { type: 'text', name: 'caminho', value: caminhoPadrao, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const token = h('input', { type: 'password', name: 'token', value: referencia?.token ?? '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const destinoVoltar = podeVer(ctx, 'sincronia') ? '#/ajustes/sincronia' : '#/';
+  const rotuloVoltar = podeVer(ctx, 'sincronia') ? 'Sincronia' : 'Agora';
   const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const enviar = botao({ rotulo: 'Ligar ao GitHub', peso: 'primario', icone: 'nuvem', tipo: 'submit' });
 
@@ -75,7 +77,7 @@ export function telaConectar(ctx) {
     campo({ id: 'conectar-repo', rotulo: 'Repositório', controle: repo }),
     campo({ id: 'conectar-caminho', rotulo: 'Arquivo da escala', controle: caminho, ajuda: 'O caminho do arquivo dentro do repositório. Ele é criado se não existir.' }),
     campo({ id: 'conectar-token', rotulo: 'Token do GitHub', controle: token, ajuda: 'Fica só neste aparelho e vai no convite dos colegas, para eles também gravarem a escala.' }),
-    h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: '#/ajustes' }))),
+    h('div', {}, resultado, h('div', { class: 'acoes' }, enviar, botao({ rotulo: 'Cancelar', peso: 'discreto', href: destinoVoltar }))),
   );
 
   formulario.addEventListener('submit', async (evento) => {
@@ -97,7 +99,7 @@ export function telaConectar(ctx) {
   return {
     titulo,
     formulario: true,
-    conteudo: [cabecalho({ titulo, voltar: { href: '#/ajustes', rotulo: 'Ajustes' } }), formulario],
+    conteudo: [cabecalho({ titulo, voltar: { href: destinoVoltar, rotulo: rotuloVoltar } }), formulario],
   };
 }
 
@@ -106,11 +108,11 @@ export function telaConectar(ctx) {
  * @param {object} ctx
  */
 export function telaConvite(ctx) {
-  if (!podeVer(ctx, 'convidar')) return acessoIndisponivel('Convidar colegas', { href: '#/ajustes', rotulo: 'Ajustes' });
+  if (!podeVer(ctx, 'convidar')) return acessoIndisponivel('Convidar colegas', { href: '#/', rotulo: 'Agora' });
   const { estado, equipes } = ctx;
   const nomeEquipe = equipes && equipes.todas.length > 1 ? equipes.ativa.nome : null;
   const titulo = nomeEquipe ? `Convidar colegas · ${nomeEquipe}` : 'Convidar colegas';
-  const cabeca = cabecalho({ titulo, voltar: { href: '#/ajustes', rotulo: 'Ajustes' } });
+  const cabeca = cabecalho({ titulo, voltar: podeVer(ctx, 'sincronia') ? { href: '#/ajustes/sincronia', rotulo: 'Sincronia' } : { href: '#/', rotulo: 'Agora' } });
   if (!estado.ligada) {
     return {
       titulo, formulario: true,

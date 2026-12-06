@@ -243,10 +243,11 @@ export class Equipes extends EventTarget {
     const nomeInformado = limparNomeDaEquipe(nome);
     const nomeDoConvite = nomeInformado || limparNomeDaEquipe(convite.equipe);
     const permissoesNorm = normalizarPermissoes(permissoes);
+    const conviteEfetivo = { ...convite, somenteLeitura };
     const existente = this.todas.find(({ estado }) => estado.conexao
       && ['dono', 'repo', 'caminho'].every((campo) => estado.conexao[campo] === convite[campo]));
     if (existente) {
-      await existente.estado.entrarComConvite(convite);
+      await existente.estado.entrarComConvite(conviteEfetivo);
       const item = this.lista.find((entrada) => entrada.id === existente.id);
       if (nomeInformado) item.nome = nomeInformado;
       item.somenteLeitura = somenteLeitura;
@@ -262,7 +263,7 @@ export class Equipes extends EventTarget {
       const doc = unica.estado.documento;
       const vazia = !unica.estado.ligada && pessoasAtivas(doc).length === 0 && Object.keys(doc.dias).length === 0;
       if (vazia) {
-        await unica.estado.entrarComConvite(convite);
+        await unica.estado.entrarComConvite(conviteEfetivo);
         const item = this.lista[0];
         item.somenteLeitura = somenteLeitura;
         item.permissoes = permissoesNorm;
@@ -286,7 +287,7 @@ export class Equipes extends EventTarget {
     const estado = new Estado({ ...this.opcoes, prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
     try {
-      await estado.entrarComConvite(convite);
+      await estado.entrarComConvite(conviteEfetivo);
     } catch (erro) {
       await Promise.all(['documento', 'conexao', 'sincronia', 'eu'].map((chave) => this.armazem.apagar(`${prefixo}${chave}`)));
       throw erro;

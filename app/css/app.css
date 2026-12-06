@@ -170,7 +170,7 @@ a:hover { color: var(--acento-forte); }
 
 /* A navegação: três atalhos rápidos fixos na parte inferior, ícone e nome. */
 .nav {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   background: var(--superficie); border-top: 1px solid var(--linha);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -235,9 +235,19 @@ a:hover { color: var(--acento-forte); }
 .botao-destrutivo { background: var(--perigo); color: var(--perigo-tinta); }
 .botao-destrutivo:hover { opacity: 0.9; color: var(--perigo-tinta); }
 .botao:disabled, .botao[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
-.botao-largo { width: 100%; }
+.botao-largo { width: 100%; flex: 1 1 100%; }
 
-.acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-3); }
+.acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
+@media (max-width: 599px) {
+  .acoes > .botao { flex: 1 1 160px; }
+  .acoes > .selo { flex: 0 0 auto; }
+}
+@media (min-width: 600px) {
+  .acoes > .botao { min-width: 148px; }
+}
+.equipe-linha .acoes > .botao,
+.agora-equipe-acoes > .botao,
+.linha-feriado .botao { flex: 0 0 auto; min-width: 0; }
 
 /* ---------- selos (§4.3): um estado numa palavra ---------- */
 
@@ -373,6 +383,11 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 /* Grupo de opções: rádios desenhados como linhas de 44 px, a linha inteira é o alvo. */
 .opcoes { display: grid; gap: var(--espaco-2); }
 .opcoes-lado { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.opcoes-cores { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.amostra-de-cor {
+  flex: none; width: 20px; height: 20px; border-radius: var(--raio-total);
+  background: var(--acento); border: 1px solid var(--linha);
+}
 .opcao {
   display: flex; align-items: center; gap: var(--espaco-3);
   min-height: var(--alvo-toque); padding: var(--espaco-2) var(--espaco-3); cursor: pointer;
