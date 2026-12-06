@@ -67,7 +67,7 @@ function definirInerte(painel, inerte) {
  * @param {(estado: {fase: 'inicio'|'mover'|'reciclar'|'animar'|'fim', dx?: number, passo?: number, alvo?: string, passoTotal?: number}) => void} [opcoes.aoEspelhar]
  * @returns {{elemento: HTMLElement, irPara: (passo: number, painelAlvo?: HTMLElement) => void, espelhar: (estado: object) => void}}
  */
-export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoContinuo, aoConfirmar, aoEspelhar }) {
+export function criarCarrosselHorizontal({ indiceInicial = 0, painelAtual, criarVizinho, aoPassoContinuo, aoConfirmar, aoEspelhar }) {
   const carrossel = document.createElement('div');
   carrossel.className = 'carrossel deslizavel';
   const trilho = document.createElement('div');
@@ -78,7 +78,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
 
   let painelAnt = null;
   let painelProx = null;
-  let deslocamentoBase = 0;
+  let deslocamentoBase = indiceInicial;
   let deslocamentoCont = 0;
   let ultimoPointerDown = 0;
   let suprimirProximoClique = false;
@@ -138,7 +138,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     trilho.replaceChildren(painelCentro);
     if (passoTotal !== 0) {
       deslocamentoBase += passoTotal;
-      if (notificar) aoConfirmar?.(passoTotal, painelCentro.firstElementChild);
+      if (notificar) aoConfirmar?.(passoTotal, painelCentro.firstElementChild, deslocamentoBase);
     }
     deslocamentoCont = 0;
   }
@@ -240,14 +240,14 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
         reciclar(1);
         xRef -= larguraCache;
         dx += larguraCache;
-        aoPassoContinuo?.(deslocamentoCont);
+        aoPassoContinuo?.(deslocamentoBase + deslocamentoCont);
         aoEspelhar?.({ fase: 'reciclar', passo: 1 });
       }
       while (dx >= larguraCache) {
         reciclar(-1);
         xRef += larguraCache;
         dx -= larguraCache;
-        aoPassoContinuo?.(deslocamentoCont);
+        aoPassoContinuo?.(deslocamentoBase + deslocamentoCont);
         aoEspelhar?.({ fase: 'reciclar', passo: -1 });
       }
 
@@ -257,12 +257,13 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
     function cancelar() {
       if (!ativo) return;
       const haviaTravado = travado;
+      const passosReciclados = deslocamentoCont;
       limpar();
       if (!haviaTravado) return;
       aoEspelhar?.({ fase: 'animar', alvo: 'translate3d(-100%, 0, 0)' });
       animarPara('translate3d(-100%, 0, 0)', () => {
-        promover(painelCentro, deslocamentoCont);
-        aoEspelhar?.({ fase: 'fim', passoTotal: 0 });
+        promover(painelCentro, passosReciclados);
+        aoEspelhar?.({ fase: 'fim', passoFinal: 0, passoTotal: passosReciclados });
       });
     }
 
@@ -296,7 +297,7 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
       aoEspelhar?.({ fase: 'animar', alvo });
       animarPara(alvo, () => {
         promover(vencedor, passoTotal);
-        aoEspelhar?.({ fase: 'fim', passoTotal });
+        aoEspelhar?.({ fase: 'fim', passoFinal, passoTotal });
       });
     }
 
@@ -422,9 +423,10 @@ export function criarCarrosselHorizontal({ painelAtual, criarVizinho, aoPassoCon
       animarPara(estado.alvo, () => {});
     } else if (estado.fase === 'fim') {
       finalizarAnimacaoPendente();
-      const passo = estado.passoTotal ?? 0;
-      const vencedor = passo > 0 && painelProx ? painelProx : passo < 0 && painelAnt ? painelAnt : painelCentro;
-      promover(vencedor, passo, { notificar: false });
+      const passoFinal = estado.passoFinal ?? 0;
+      const passoTotal = estado.passoTotal ?? 0;
+      const vencedor = passoFinal > 0 && painelProx ? painelProx : passoFinal < 0 && painelAnt ? painelAnt : painelCentro;
+      promover(vencedor, passoTotal, { notificar: false });
     }
   }
 

@@ -249,13 +249,14 @@ function secaoDaSemana(ctx, { estado, equipeId = null, nomeEquipe = null, grupo 
   atualizarCabeca(deslocamentoSemana);
 
   const carrossel = criarCarrosselHorizontal({
+    indiceInicial: deslocamentoSemana,
     painelAtual: criarFaixa(deslocamentoSemana),
-    criarVizinho: (relativo) => criarFaixa(deslocamentoSemana + relativo),
-    aoPassoContinuo: (deslocCont) => {
-      for (const item of grupo) item.atualizarCabeca(deslocamentoSemana + deslocCont);
+    criarVizinho: (indice) => criarFaixa(indice),
+    aoPassoContinuo: (indiceAtual) => {
+      for (const item of grupo) item.atualizarCabeca(indiceAtual);
     },
-    aoConfirmar: (passoTotal) => {
-      deslocamentoSemana += passoTotal;
+    aoConfirmar: (_passoTotal, _painel, indiceFinal) => {
+      deslocamentoSemana = indiceFinal;
       for (const item of grupo) item.atualizarCabeca(deslocamentoSemana);
     },
     aoEspelhar: (estadoEspelho) => {

@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.4.6 — 2026-12-06
+
+Preserva a referência do dia de "hoje" ao deslizar o calendário semanal e oculta o seletor de equipes nas páginas em que trocar a equipe ativa não tem efeito prático.
+
+O que muda:
+
+- **Referência de "hoje" no carrossel semanal (`app/js/ui/gesto.js`, `app/js/ui/telas/agora.js`).** `criarCarrosselHorizontal` passa a usar `indiceInicial` como fonte única de verdade do índice absoluto (eliminando a soma dupla de `deslocamentoSemana` ao deslizar múltiplas semanas) e sincroniza `passoFinal`/`passoTotal` em `espelhar` e `cancelar`.
+- **Seletor de equipes apenas onde tem efeito (`app/js/ui/menu.js`, `app/js/app.js`).** Adicionada `rotaUsaSeletorDeEquipe`: o seletor `.topo-equipe` fica oculto na tela inicial (`#/`), em telas globais (`#/ajustes/equipes`, `#/ajustes/app`, `#/ajustes/licenca`, `#/entrar`, `#/ajustes/permissoes` no Super admin) e em rotas presas a um registro (`#/pedido/:id`, `#/pessoas/:id`, `#/ausencias/:id`), aparecendo apenas nas telas que operam sobre a equipe ativa (`tests/menu.test.mjs`).
+
+O que foi medido em 2026-12-06 na versão 0.4.6 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 624 testes em 27 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 63 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.324 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.4.6` (`versionCode 92`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.5 — 2026-12-06
 
 Aplica ao calendário semanal da tela inicial (`#/`) os mesmos ajustes de estabilidade visual do calendário mensal: remove as setas de seleção de semana e fixa a altura e largura das colunas da faixa semanal.

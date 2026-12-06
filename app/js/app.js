@@ -29,7 +29,7 @@ import { Equipes } from './equipes.js';
 import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
-import { gavetaDeAjustes } from './ui/menu.js';
+import { gavetaDeAjustes, rotaUsaSeletorDeEquipe } from './ui/menu.js';
 import { definirModoAdmin, iniciarTema } from './ui/preferencias.js';
 import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
@@ -303,7 +303,7 @@ async function iniciar() {
     const mesmoMes = segmentos[0] === 'mes' && (rotaDesenhada === '#/mes' || rotaDesenhada?.startsWith('#/mes/'));
     const rolagem = (mesmaRota || mesmoMes) ? window.scrollY : 0;
     const foco = mesmaRota ? marcaDoFoco() : null;
-    const seletorDeEquipe = equipes.todas.length > 1 && h('select', {
+    const seletorDeEquipe = rota && rotaUsaSeletorDeEquipe(segmentos, equipes) && h('select', {
       class: 'topo-equipe',
       'aria-label': 'Equipe',
       onchange: (evento) => { equipes.selecionar(evento.target.value); },

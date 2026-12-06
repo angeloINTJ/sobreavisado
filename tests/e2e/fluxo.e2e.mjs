@@ -3194,9 +3194,10 @@ async function principal() {
       await b.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
       await b.getByRole('heading', { level: 2, name: 'Predial', exact: true }).waitFor();
       assert.equal(await b.locator('.agora-equipe-nome').count(), 2, 'B vê os cartões das duas equipes');
-      // Alterna para a primeira equipe e confere que a planilha de Pessoas voltou para Ana/Bruno.
-      await b.getByLabel('Equipe', { exact: true }).selectOption({ index: 0 });
+      // Em Agora, o seletor de equipes fica oculto; ao abrir Pessoas, alterna para a primeira equipe e vê Ana/Bruno.
+      assert.equal(await b.locator('.topo-equipe').count(), 0, 'Agora não mostra seletor de equipe');
       await b.goto(`${base}#/pessoas`);
+      await b.getByLabel('Equipe', { exact: true }).selectOption({ index: 0 });
       await b.getByText('Ana Lima').waitFor();
       assert.equal(await b.getByText('Diego Alves').count(), 0);
     });
@@ -3305,10 +3306,11 @@ async function principal() {
         await dRestrito.getByRole('heading', { level: 2, name: 'Próximos dias de Bruno' }).waitFor();
         assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'não mostra avisos de modo só visualização');
 
-        // Troca para Predial e confere ausência de avisos de só visualização, bloqueio de seleção/personificação e tela Permissões.
+        // Em Agora o seletor de equipes fica oculto; troca para Predial em Ajustes e confere ausência de avisos de só visualização, bloqueio e Permissões.
+        assert.equal(await dRestrito.locator('.topo-equipe').count(), 0, 'Agora não mostra seletor de equipe');
+        await dRestrito.goto(`${base}#/ajustes/aparelho`);
         await dRestrito.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
         assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'sem faixa de só visualização em Agora');
-        await dRestrito.goto(`${base}#/ajustes/aparelho`);
         assert.equal(await dRestrito.getByText(/só visualização/i).count(), 0, 'sem texto de modo só visualização em Ajustes');
         assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'não permite escolher usuário em equipe sem edição');
         await dRestrito.goto(`${base}#/ajustes/permissoes`);
@@ -3603,10 +3605,8 @@ async function principal() {
         [...document.querySelectorAll('.semana-dia-pessoa')].some((el) => el.textContent === 'Bruno' && el.scrollWidth > el.clientWidth + 1));
       assert.equal(brunoTruncado, false, 'celular: "Bruno" cabe inteiro na faixa da semana');
 
-      // Trocar pelo seletor de equipe da barra superior mantém altura dos cartões idêntica.
-      await a.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
-      const mobDepois = await medirCartoesAgora();
-      assert.deepEqual(mobDepois.cartoes.map((c) => c.height), mobAntes.cartoes.map((c) => c.height), 'celular: altura dos cartões não muda ao trocar equipe no topo');
+      // Em Agora, o seletor de equipes não aparece; ele aparece apenas nas páginas que operam sobre a equipe ativa.
+      assert.equal(await a.locator('.topo-equipe').count(), 0, 'celular: Agora não exibe seletor de equipe');
 
       // 2) Em tela grande (1280x800), painéis usam grade de computador, detalhes abrem na caixa sobreposta e sem colisão.
       await a.setViewportSize({ width: 1280, height: 800 });
@@ -3614,15 +3614,23 @@ async function principal() {
         await a.goto(`${base}#/`);
         await a.locator('.agora-equipes > .cartao.agora-destaque').nth(1).waitFor();
         assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Agora');
+        assert.equal(await a.locator('.topo-equipe').count(), 0, 'desktop: Agora não exibe seletor de equipe');
         const deskAntes = await medirCartoesAgora();
         assert.equal(deskAntes.cartoes.length, 2);
         assert.ok(Math.abs(deskAntes.cartoes[0].y - deskAntes.cartoes[1].y) <= 1, 'desktop: cartões das equipes ficam lado a lado');
         assert.ok(deskAntes.cartoes[1].x > deskAntes.cartoes[0].x, 'desktop: segundo cartão fica à direita do primeiro');
         assert.ok(Math.abs(deskAntes.cartoes[0].height - deskAntes.cartoes[1].height) <= 1, 'desktop: cartões irmãos têm a mesma altura');
 
-        await a.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
-        const deskDepois = await medirCartoesAgora();
-        assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe no topo');
+        for (const rotaSemSeletor of ['#/ajustes/equipes', '#/ajustes/app', '#/ajustes/licenca', '#/entrar']) {
+          await a.goto(`${base}${rotaSemSeletor}`);
+          assert.equal(await a.locator('.topo-equipe').count(), 0, `${rotaSemSeletor} não exibe seletor de equipe`);
+        }
+        for (const rotaComSeletor of ['#/mes', '#/pessoas', '#/ajustes/aparelho', '#/convite']) {
+          await a.goto(`${base}${rotaComSeletor}`);
+          assert.equal(await a.locator('.topo-equipe').count(), 1, `${rotaComSeletor} exibe seletor de equipe`);
+        }
+        await a.goto(`${base}#/`);
+        await a.locator('.agora-equipes > .cartao.agora-destaque').nth(1).waitFor();
         await semColisao('.agora-destaque-cabeca, .agora-destaque-equipe, .acoes, .nav ul', 'Agora (desktop)');
         const cabecaAcimaDesk = await a.evaluate(() => [...document.querySelectorAll('.agora-equipes > .cartao.agora-destaque')].every((el) => {
           const cab = el.querySelector('.agora-destaque-cabeca')?.getBoundingClientRect();
@@ -3791,27 +3799,56 @@ async function principal() {
       const diasProxima = await a.locator('.semana').first().locator('.semana-dia-numero').allInnerTexts();
       assert.deepEqual(diasProxima, ['7', '8', '9', '10', '11', '12', '13']);
 
-      // Continua sem fim para +2 semanas.
+      // Continua sem fim para +2 semanas, mantendo referência nas duas equipes ao voltar passo a passo e por Hoje.
+      const conferirSemanas = async (numerosEsperados, indiceHoje) => {
+        await a.waitForFunction(() => [...document.querySelectorAll('.carrossel')].every((c) => c.querySelectorAll('.carrossel-painel').length === 1));
+        const faixas = await a.locator('.semana').evaluateAll((els) => els.map((el) => ({
+          numeros: [...el.querySelectorAll('.semana-dia-numero')].map((n) => n.textContent),
+          hoje: [...el.querySelectorAll('.semana-dia')].map((b) => b.getAttribute('aria-current')),
+        })));
+        assert.ok(faixas.length >= 2, 'duas equipes visíveis');
+        for (const f of faixas) {
+          assert.deepEqual(f.numeros, numerosEsperados);
+          const esperados = numerosEsperados.map((_, i) => (i === indiceHoje ? 'date' : null));
+          assert.deepEqual(f.hoje, esperados);
+        }
+      };
+
+      await conferirSemanas(['7', '8', '9', '10', '11', '12', '13'], -1);
+
       await deslizar(a, '.semana', -140, 0);
       await a.getByRole('heading', { level: 2, name: /^Em 2 semanas/ }).first().waitFor();
       const sem2 = await medirSemana();
       assert.ok(Math.abs(sem2.y - ySemana0) <= 1 && Math.abs(sem2.height - sem0.height) <= 1 && Math.abs(sem2.width - sem0.width) <= 1, 'semana +2 mantém y, altura e largura fixos');
       assert.deepEqual(sem2.cols, sem0.cols, 'semana +2 mantém largura das 7 colunas');
+      await conferirSemanas(['14', '15', '16', '17', '18', '19', '20'], -1);
 
-      // Volta direto para esta semana pelo botão Hoje.
+      // Volta um passo por deslize (+2 -> +1) e mais um (+1 -> 0): "hoje" reaparece exatamente no índice 3.
+      await deslizar(a, '.semana', 140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Próxima semana/ }).first().waitFor();
+      await conferirSemanas(['7', '8', '9', '10', '11', '12', '13'], -1);
+
+      await deslizar(a, '.semana', 140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
+      await conferirSemanas(['30', '1', '2', '3', '4', '5', '6'], 3);
+
+      // Avança +1 e volta por Hoje (passo === -1): mantém referência.
+      await deslizar(a, '.semana', -140, 0);
+      await a.getByRole('heading', { level: 2, name: /^Próxima semana/ }).first().waitFor();
       await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
-      const diasAtuais = await a.locator('.semana').first().locator('.semana-dia').evaluateAll((els) => els.map((el) => el.getAttribute('aria-current')));
-      assert.equal(diasAtuais[3], 'date', 'ao voltar para esta semana, hoje segue no índice 3');
+      await conferirSemanas(['30', '1', '2', '3', '4', '5', '6'], 3);
 
       await deslizar(a, '.semana', 140, 0);
       await a.getByRole('heading', { level: 2, name: /^Semana passada/ }).first().waitFor();
       const semMenos1 = await medirSemana();
       assert.ok(Math.abs(semMenos1.y - ySemana0) <= 1 && Math.abs(semMenos1.height - sem0.height) <= 1 && Math.abs(semMenos1.width - sem0.width) <= 1, 'semana -1 mantém y, altura e largura fixos');
       assert.deepEqual(semMenos1.cols, sem0.cols, 'semana -1 mantém largura das 7 colunas');
+      await conferirSemanas(['23', '24', '25', '26', '27', '28', '29'], -1);
 
       await a.getByRole('button', { name: 'Voltar para esta semana' }).first().click();
       await a.getByRole('heading', { level: 2, name: /^Esta semana/ }).first().waitFor();
+      await conferirSemanas(['30', '1', '2', '3', '4', '5', '6'], 3);
 
       // Arrasto vertical na semana não troca de semana.
       await deslizar(a, '.semana', 0, -100);

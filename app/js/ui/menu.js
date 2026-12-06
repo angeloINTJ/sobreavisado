@@ -6,7 +6,7 @@ import { h, icone } from './dom.js';
 import { podeVer } from './permissoes.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.4.5';
+export const VERSAO = '0.4.6';
 
 /** As categorias da tela de Ajustes, na ordem de apresentação. */
 export const CATEGORIAS_DE_AJUSTES = [
@@ -19,6 +19,32 @@ export const CATEGORIAS_DE_AJUSTES = [
   { id: 'app', grupo: 'Sistema', titulo: 'Widget e versão', icone: 'widget', permissao: 'widget' },
   { id: 'licenca', grupo: 'Rodape', titulo: 'Licença', icone: 'licenca', permissao: null },
 ];
+
+const ROTAS_COM_EQUIPE = new Set(['mes', 'montar', 'modelo', 'proposta', 'passar', 'pedidos', 'conectar', 'convite']);
+const AJUSTES_COM_EQUIPE = new Set(['escala', 'feriados', 'sincronia', 'aparelho']);
+
+/**
+ * Diz se a rota atual tem efeito prático ao trocar a equipe no seletor do topo.
+ * Fica oculto em telas globais ou que já exibem todas as equipes (Agora, Equipes,
+ * Widget e versão, Licença, Entrar) e em telas presas a um registro específico
+ * (pedido/:id, pessoas/:id, ausencias/:id).
+ *
+ * @param {string[]} segmentos
+ * @param {{todas: unknown[], ehSuperAdmin?: boolean}|null} equipes
+ * @returns {boolean}
+ */
+export function rotaUsaSeletorDeEquipe(segmentos, equipes) {
+  if (!equipes || equipes.todas.length <= 1 || !Array.isArray(segmentos) || segmentos.length === 0) return false;
+  const [raiz, segundo] = segmentos;
+  if (ROTAS_COM_EQUIPE.has(raiz)) return true;
+  if (raiz === 'pessoas' || raiz === 'ausencias') return !segundo || segundo === 'nova';
+  if (raiz === 'ajustes') {
+    const categoria = segundo || 'aparelho';
+    if (categoria === 'permissoes') return !equipes.ehSuperAdmin;
+    return AJUSTES_COM_EQUIPE.has(categoria);
+  }
+  return false;
+}
 
 /**
  * Monta o fundo escurecido e a gaveta lateral de Ajustes.
