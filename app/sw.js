@@ -21,7 +21,7 @@
  * inclusive a navegação, vai à rede. */
 
 /* carimbo:inicio */
-const VERSAO = "2abbf967824d03e3";
+const VERSAO = "d2ec4421e14f6efe";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",
@@ -66,6 +66,7 @@ const ARQUIVOS = [
   "js/ui/feriado.js",
   "js/ui/hora.js",
   "js/ui/justica.js",
+  "js/ui/menu.js",
   "js/ui/pedido.js",
   "js/ui/pessoa.js",
   "js/ui/preferencias.js",

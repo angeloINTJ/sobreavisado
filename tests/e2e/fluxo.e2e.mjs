@@ -3300,6 +3300,42 @@ async function principal() {
       }
     });
 
+    await passo('menu hambúrguer e categorias de Ajustes: navegação com 3 abas, gaveta dividida por categorias, foco por Escape e sem rolagem horizontal', async () => {
+      await a.goto(`${base}#/`);
+      await a.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      assert.deepEqual(
+        await a.locator('nav.nav a').allInnerTexts(),
+        ['Agora', 'Mês', 'Pessoas'],
+        'barra inferior tem só os três destinos principais',
+      );
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Agora');
+
+      const botaoMenu = a.getByRole('button', { name: 'Menu de ajustes', exact: true });
+      await botaoMenu.click();
+      const gaveta = a.locator('#gaveta-ajustes');
+      await gaveta.locator('a', { hasText: 'Escala' }).waitFor();
+      for (const titulo of ['Equipes', 'Escala', 'Feriados', 'Sincronia e GitHub', 'Este aparelho', 'Widget e versão', 'Todos os ajustes']) {
+        await gaveta.getByRole('link', { name: titulo, exact: true }).waitFor();
+      }
+      await capturar(a, '19-menu-hamburguer');
+
+      await gaveta.getByRole('link', { name: 'Escala', exact: true }).click();
+      await a.getByRole('heading', { level: 1, name: 'Escala', exact: true }).waitFor();
+      assert.equal(new URL(a.url()).hash, '#/ajustes/escala');
+      assert.equal(await gaveta.evaluate((el) => el.classList.contains('aberta')), false, 'gaveta fecha ao navegar');
+      await a.locator('.trilha').getByRole('link', { name: 'Ajustes', exact: true }).waitFor();
+      assert.equal(await a.getByRole('heading', { name: 'Feriados', exact: true }).count(), 0, 'categoria isolada não mistura outras seções');
+
+      await botaoMenu.click();
+      await a.keyboard.press('Escape');
+      assert.equal(await gaveta.evaluate((el) => el.classList.contains('aberta')), false, 'Escape fecha a gaveta');
+      assert.equal(await a.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Menu de ajustes', 'foco volta ao botão do menu');
+
+      await a.goto(`${base}#/ajustes`);
+      await a.getByRole('heading', { level: 1, name: 'Ajustes', exact: true }).waitFor();
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Ajustes');
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não

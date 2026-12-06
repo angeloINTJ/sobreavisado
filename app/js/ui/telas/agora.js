@@ -160,10 +160,12 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
 
   const cabeca = h('div', { class: 'agora-equipe-cabeca' },
     h('h2', { class: 'agora-equipe-nome' }, nome),
-    somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
-    ativa
-      ? h('span', { class: 'selo selo-positivo' }, 'Em exibição')
-      : botao({ rotulo: 'Ver semana', peso: 'discreto', aoClicar: () => equipes.selecionar(id) }),
+    h('div', { class: 'agora-equipe-acoes' },
+      somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
+      ativa
+        ? h('span', { class: 'selo selo-positivo' }, 'Em exibição')
+        : botao({ rotulo: 'Ver semana', peso: 'discreto', aoClicar: () => equipes.selecionar(id) }),
+    ),
   );
 
   if (pessoasAtivas(documento).length === 0) {

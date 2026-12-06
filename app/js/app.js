@@ -29,6 +29,7 @@ import { Equipes } from './equipes.js';
 import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
+import { gavetaDeAjustes } from './ui/menu.js';
 import { iniciarTema } from './ui/preferencias.js';
 import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
@@ -41,12 +42,11 @@ import { telaPedido, telaPedidos } from './ui/telas/pedido.js';
 import { telaPessoa, telaPessoas } from './ui/telas/pessoas.js';
 import { telaProposta } from './ui/telas/proposta.js';
 
-/** Os quatro destinos da navegação. `raiz` é o primeiro segmento da rota. */
+/** Os três destinos principais da navegação inferior. Ajustes fica no menu hambúrguer. */
 const DESTINOS = [
   { raiz: '', rotulo: 'Agora', icone: 'agora', href: '#/' },
   { raiz: 'mes', rotulo: 'Mês', icone: 'mes', href: '#/mes' },
   { raiz: 'pessoas', rotulo: 'Pessoas', icone: 'pessoas', href: '#/pessoas' },
-  { raiz: 'ajustes', rotulo: 'Ajustes', icone: 'ajustes', href: '#/ajustes' },
 ];
 
 /** Telas que pertencem a um destino sem começar com o nome dele. */
@@ -76,6 +76,7 @@ const ROTAS = [
   ['ausencias/nova', (ctx) => telaAusencia(ctx)],
   ['ausencias/:id', (ctx, id) => telaAusencia(ctx, id)],
   ['ajustes', (ctx) => telaAjustes(ctx)],
+  ['ajustes/:categoria', (ctx, categoria) => telaAjustes(ctx, categoria)],
   ['conectar', (ctx) => telaConectar(ctx)],
   ['convite', (ctx) => telaConvite(ctx)],
   ['entrar', (ctx) => telaEntrar(ctx)],
@@ -183,6 +184,29 @@ async function iniciar() {
   let mudouDuranteFormulario = false;
   /** Verdadeiro enquanto um link #convite=... está entrando automaticamente. */
   let entrandoPorConvite = false;
+  /** Verdadeiro quando a gaveta lateral de ajustes está aberta. */
+  let menuAberto = false;
+
+  function alternarMenu(abrir = !menuAberto) {
+    menuAberto = Boolean(abrir);
+    const gaveta = document.getElementById('gaveta-ajustes');
+    const fundo = document.querySelector('.gaveta-fundo');
+    const botaoMenu = document.querySelector('.hamburger');
+    gaveta?.classList.toggle('aberta', menuAberto);
+    gaveta?.setAttribute('aria-hidden', menuAberto ? 'false' : 'true');
+    fundo?.classList.toggle('aberta', menuAberto);
+    botaoMenu?.setAttribute('aria-expanded', menuAberto ? 'true' : 'false');
+    document.body.style.overflow = menuAberto ? 'hidden' : '';
+    if (menuAberto) {
+      gaveta?.querySelector('nav a')?.focus();
+    } else if (botaoMenu && gaveta?.contains(document.activeElement)) {
+      botaoMenu.focus();
+    }
+  }
+
+  document.addEventListener('keydown', (evento) => {
+    if (evento.key === 'Escape' && menuAberto) alternarMenu(false);
+  });
 
   const ctx = {
     equipes,
@@ -249,6 +273,8 @@ async function iniciar() {
     const chaveDaRota = location.hash;
     if (chaveDaRota !== rotaDesenhada) {
       fecharFlutuantes();
+      menuAberto = false;
+      document.body.style.overflow = '';
       if (ctx.troca && segmentos[0] !== 'mes') ctx.troca = null;
       mudouDuranteFormulario = false;
     }
@@ -275,13 +301,31 @@ async function iniciar() {
 
     preencher(raizDoApp, h('div', { class: 'casca casca-com-nav' },
       h('header', { class: 'topo' }, h('div', { class: 'topo-moldura' },
-        h('a', { class: 'marca', href: '#/' }, 'Sobreavisado'),
-        seletorDeEquipe,
-        equipes.algumaLigada && h('button', {
-          class: 'botao-icone', type: 'button', 'aria-label': 'Sincronizar agora', title: 'Sincronizar agora',
-          onclick: () => equipes.sincronizarTodas(),
-        }, icone('sincronizar')),
+        h('div', { class: 'topo-esquerda' },
+          h('button', {
+            class: 'hamburger',
+            type: 'button',
+            'aria-label': 'Menu de ajustes',
+            title: 'Menu de ajustes',
+            'aria-expanded': menuAberto ? 'true' : 'false',
+            'aria-controls': 'gaveta-ajustes',
+            onclick: () => alternarMenu(),
+          }, icone('menu', 24)),
+          h('a', { class: 'marca', href: '#/' }, 'Sobreavisado'),
+        ),
+        h('div', { class: 'topo-direita' },
+          seletorDeEquipe,
+          equipes.algumaLigada && h('button', {
+            class: 'botao-icone', type: 'button', 'aria-label': 'Sincronizar agora', title: 'Sincronizar agora',
+            onclick: () => equipes.sincronizarTodas(),
+          }, icone('sincronizar')),
+        ),
       )),
+      gavetaDeAjustes(ctx, {
+        aberta: menuAberto,
+        fechar: () => alternarMenu(false),
+        aoTrocarTema: () => desenhar(),
+      }),
       navegacao(segmentos),
       h('main', { id: 'conteudo', class: 'conteudo' },
         atualizacaoPendente && faixa(h('div', { class: 'pilha-curta' },

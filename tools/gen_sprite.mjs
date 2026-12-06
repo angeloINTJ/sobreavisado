@@ -76,6 +76,7 @@ const ICONES = {
   entrar: 'log-in',
   ausencia: 'calendar-x',
   fixo: 'pin',
+  menu: 'menu',
 };
 
 /**

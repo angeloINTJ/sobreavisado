@@ -34,19 +34,19 @@ import { ehHora } from '../../dominio/datas.js';
 import { linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import { quandoSincronizou } from '../../dominio/textos.js';
 import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } from '../atualizacao.js';
-import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
+import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
 import { faixaDaHora, faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
+import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
 import { TEMAS, definirModoAdmin, escolherTema, modoAdmin, temaEscolhido } from '../preferencias.js';
+
+export { VERSAO };
 
 const ROTULO_DE_SALVAR = 'Salvar ajustes da escala';
 const FALHA_AO_GUARDAR = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 /** O id de "Salvar ajustes da escala": o foco volta a ele depois de salvar, e depois da falha. */
 const ID_DE_SALVAR_A_ESCALA = 'ajustes-salvar-escala';
-
-/** A versão mostrada em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.3.0';
 
 /** O nome do APK do widget publicado junto com o app (app/widget/). */
 const APK_DO_WIDGET = 'widget/sobreavisado-widget.apk';
@@ -465,23 +465,68 @@ function grupoDaVersao() {
   );
 }
 
+/** Aplica o estilo de cartão do simut-pro a uma seção de Ajustes mantendo `section.secao`. */
+function cartaoSecao(elemento) {
+  elemento?.classList.add('secao-cartao');
+  return elemento;
+}
+
 /**
  * @param {object} ctx
+ * @param {string|null} [categoria]
  * @returns {{titulo: string, conteudo: Node[], formulario: true}}
  */
-export function telaAjustes(ctx) {
+export function telaAjustes(ctx, categoria = null) {
+  const podeEditar = podeEditarEquipe(ctx);
+  const grupos = {
+    equipes: () => [cartaoSecao(grupoDasEquipes(ctx))],
+    escala: () => [cartaoSecao(grupoDaEscala(ctx))],
+    feriados: () => (podeEditar ? [cartaoSecao(grupoDosFeriados(ctx))] : [faixaSomenteLeitura(ctx)]),
+    sincronia: () => [cartaoSecao(grupoDaSincronia(ctx))],
+    aparelho: () => [cartaoSecao(grupoDoAparelho(ctx))],
+    app: () => [cartaoSecao(grupoDoWidget(ctx)), cartaoSecao(grupoDaVersao())],
+  };
+
+  if (categoria) {
+    const info = CATEGORIAS_DE_AJUSTES.find((item) => item.id === categoria);
+    if (!info || !Object.hasOwn(grupos, categoria)) {
+      return {
+        titulo: 'Categoria não encontrada',
+        conteudo: [
+          cabecalho({ titulo: 'Categoria não encontrada', voltar: { href: '#/ajustes', rotulo: 'Ajustes' } }),
+          estadoVazio('Esta categoria de ajustes não existe.',
+            botao({ rotulo: 'Ver todos os ajustes', href: '#/ajustes' })),
+        ],
+      };
+    }
+    return {
+      titulo: `${info.titulo} · Ajustes`,
+      formulario: true,
+      conteudo: [
+        h('div', { class: 'trilha', 'aria-label': 'Caminho' },
+          h('a', { href: '#/ajustes' }, 'Ajustes'),
+          h('span', { 'aria-hidden': 'true' }, '›'),
+          h('span', { class: 'trilha-atual' }, info.titulo)),
+        cabecalho({ titulo: info.titulo, voltar: { href: '#/ajustes', rotulo: 'Todos os ajustes' } }),
+        ...grupos[categoria](),
+      ],
+    };
+  }
+
+  const atalhos = CATEGORIAS_DE_AJUSTES.filter((item) => !item.requerEdicao || podeEditar);
   return {
     titulo: 'Ajustes',
     formulario: true,
     conteudo: [
-      cabecalho({ titulo: 'Ajustes' }),
-      grupoDasEquipes(ctx),
-      grupoDaEscala(ctx),
-      podeEditarEquipe(ctx) && grupoDosFeriados(ctx),
-      grupoDoAparelho(ctx),
-      grupoDaSincronia(ctx),
-      grupoDoWidget(ctx),
-      grupoDaVersao(),
+      cabecalho({ titulo: 'Ajustes', apoio: 'Escolha uma categoria pelo menu ou navegue abaixo.' }),
+      h('nav', { class: 'chips', 'aria-label': 'Categorias de ajustes' },
+        atalhos.map((item) => h('a', { class: 'chip', href: `#/ajustes/${item.id}` }, item.titulo))),
+      ...grupos.equipes(),
+      ...grupos.escala(),
+      ...(podeEditar ? grupos.feriados() : []),
+      ...grupos.aparelho(),
+      ...grupos.sincronia(),
+      ...grupos.app(),
     ],
   };
 }
