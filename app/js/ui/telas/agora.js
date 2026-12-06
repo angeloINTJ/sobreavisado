@@ -140,14 +140,16 @@ function meusDias(ctx) {
       h('a', { href: '#/ajustes/aparelho' }, 'Abrir Ajustes'));
   }
   const blocos = proximosPlantoes(documento, eu, chaveDe(agora));
-  return secao(`Próximos dias de ${primeiroNome(nomeDe(documento, eu))}`,
+  const bloco = secao(`Próximos dias de ${primeiroNome(nomeDe(documento, eu))}`,
     blocos.length
-      ? h('ul', { class: 'lista-simples' }, blocos.map((bloco) => h('li', { class: 'linha-bloco' },
-        h('span', {}, maiuscula(intervaloDeDias(bloco.inicio, bloco.fim))),
-        h('span', { class: 'apoio-texto' }, bloco.dias === 1 ? '1 dia' : `${bloco.dias} dias`),
+      ? h('ul', { class: 'lista-simples' }, blocos.map((item) => h('li', { class: 'linha-bloco' },
+        h('span', {}, maiuscula(intervaloDeDias(item.inicio, item.fim))),
+        h('span', { class: 'apoio-texto' }, item.dias === 1 ? '1 dia' : `${item.dias} dias`),
       )))
       : h('p', { class: 'apoio-texto' }, 'Nenhum dia nos próximos dois meses.'),
   );
+  bloco.classList.add('secao-cartao');
+  return bloco;
 }
 
 /** O cartão de sobreaviso de uma equipe quando há múltiplas equipes no aparelho. */
@@ -274,9 +276,16 @@ export function telaAgora(ctx) {
       conteudo.push(
         faixaDaHora(ctx),
         faixasDasPropostas(ctx),
-        secao(`Esta semana · ${ativa.nome}`, faixaDaSemana(ctx, chaveDe(agora))),
-        avisoDeConflito(ctx),
-        h('div', { class: 'agora-complemento' }, esperandoVoce(ctx), meusDias(ctx)),
+        h('div', { class: 'grade-painel' },
+          h('div', { class: 'painel-principal' },
+            secao(`Esta semana · ${ativa.nome}`, faixaDaSemana(ctx, chaveDe(agora))),
+            avisoDeConflito(ctx),
+          ),
+          h('div', { class: 'painel-lateral' },
+            esperandoVoce(ctx),
+            meusDias(ctx),
+          ),
+        ),
       );
     }
     conteudo.push(linhaDeSincronia(ctx));

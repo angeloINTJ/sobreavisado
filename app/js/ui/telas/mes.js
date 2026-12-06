@@ -231,10 +231,12 @@ function resumo(ctx, ano, mes) {
       h('span', { class: 'linha-resumo-nome' }, nomeDe(documento, id)),
       h('span', { class: 'dado-texto' }, dias === 1 ? '1 dia' : `${dias} dias`));
   });
-  return secao(`Dias de cada um em ${nomeDoMes}`,
+  const bloco = secao(`Dias de cada um em ${nomeDoMes}`,
     h('ul', { class: 'lista-simples' }, linhas),
     semNinguem > 0 && h('p', {}, selo(semNinguem === 1 ? '1 dia sem ninguém' : `${semNinguem} dias sem ninguém`, 'alerta')),
   );
+  bloco.classList.add('secao-cartao');
+  return bloco;
 }
 
 /**

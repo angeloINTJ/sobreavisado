@@ -3481,6 +3481,28 @@ async function principal() {
     });
 
     await passo('responsividade em computador (1280x800) e altura invariável dos cartões ao trocar de equipe', async () => {
+      const semColisao = async (seletor, descricao) => {
+        const colisoes = await a.evaluate((sel) => {
+          const achados = [];
+          for (const container of document.querySelectorAll(sel)) {
+            const filhos = [...container.children].filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            });
+            for (let i = 0; i < filhos.length; i++) {
+              for (let j = i + 1; j < filhos.length; j++) {
+                const a = filhos[i].getBoundingClientRect();
+                const b = filhos[j].getBoundingClientRect();
+                const sobrepoe = a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+                if (sobrepoe) achados.push(`${filhos[i].textContent?.trim()} <-> ${filhos[j].textContent?.trim()}`);
+              }
+            }
+          }
+          return achados;
+        }, seletor);
+        assert.deepEqual(colisoes, [], `sem colisão em ${descricao}`);
+      };
+
       const medirCartoesAgora = () => a.evaluate(() => ({
         cartoes: [...document.querySelectorAll('.agora-equipes > .cartao.agora')].map((el) => {
           const r = el.getBoundingClientRect();
@@ -3492,17 +3514,22 @@ async function principal() {
         }),
       }));
 
-      // 1) No celular (390x844), trocar de equipe mantém a altura dos cartões e cabeçalhos exatamente igual.
+      // 1) No celular (390x844), trocar de equipe mantém a altura dos cartões e cabeçalhos exatamente igual e nomes curtos cabem na semana.
       await a.goto(`${base}#/`);
       await a.locator('.agora-equipes > .cartao.agora').nth(1).waitFor();
       const mobAntes = await medirCartoesAgora();
+      await semColisao('.agora-equipe-cabeca, .agora-depois, .acoes, .nav ul', 'Agora (celular)');
+      const brunoTruncado = await a.evaluate(() =>
+        [...document.querySelectorAll('.semana-dia-pessoa')].some((el) => el.textContent === 'Bruno' && el.scrollWidth > el.clientWidth + 1));
+      assert.equal(brunoTruncado, false, 'celular: "Bruno" cabe inteiro na faixa da semana');
+
       await a.locator('.agora-equipes').getByRole('button', { name: 'Ver semana', exact: true }).click();
       await a.locator('.agora-equipes > .cartao.agora[data-ativa="true"] .agora-equipe-nome', { hasText: 'Predial' }).waitFor();
       const mobDepois = await medirCartoesAgora();
       assert.deepEqual(mobDepois.cabecas, mobAntes.cabecas, 'celular: altura do cabeçalho dos cartões não muda ao trocar equipe');
       assert.deepEqual(mobDepois.cartoes.map((c) => c.height), mobAntes.cartoes.map((c) => c.height), 'celular: altura dos cartões não muda ao trocar equipe');
 
-      // 2) Em tela grande (1280x800), painéis usam grade de computador sem quebrar leitura nem vazar largura.
+      // 2) Em tela grande (1280x800), painéis usam grade de computador sem quebra indevida nem colisão.
       await a.setViewportSize({ width: 1280, height: 800 });
       try {
         await a.goto(`${base}#/`);
@@ -3519,17 +3546,28 @@ async function principal() {
         const deskDepois = await medirCartoesAgora();
         assert.deepEqual(deskDepois.cabecas, deskAntes.cabecas, 'desktop: altura do cabeçalho dos cartões não muda ao trocar equipe');
         assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe');
+        await semColisao('.agora-equipe-cabeca, .agora-depois, .acoes, .nav ul', 'Agora (desktop)');
+        const agoraPaineis = await a.evaluate(() => {
+          const pri = document.querySelector('.grade-painel > .painel-principal')?.getBoundingClientRect();
+          const lat = document.querySelector('.grade-painel > .painel-lateral')?.getBoundingClientRect();
+          return { priX: pri?.x ?? 0, latX: lat?.x ?? 0, latW: Math.round(lat?.width ?? 0) };
+        });
+        assert.ok(agoraPaineis.latX > agoraPaineis.priX, 'desktop: Próximos dias fica ao lado da semana');
+        assert.ok(agoraPaineis.latW <= 360, `desktop: painel lateral compacto (<= 360px), deu ${agoraPaineis.latW}`);
         await capturar(a, '20-desktop-agora');
 
         await a.goto(`${base}#/mes`);
         await a.locator('.calendario').waitFor();
         assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Mês');
+        await semColisao('.painel-principal .acoes', 'Mês ações (desktop)');
         const mesLayout = await a.evaluate(() => {
           const cal = document.querySelector('.calendario')?.getBoundingClientRect();
           const lat = document.querySelector('.painel-lateral')?.getBoundingClientRect();
-          return { calX: cal?.x ?? 0, latX: lat?.x ?? 0 };
+          const botoes = [...document.querySelectorAll('.painel-principal .acoes > .botao')].map((el) => Math.round(el.getBoundingClientRect().y));
+          return { calX: cal?.x ?? 0, latX: lat?.x ?? 0, botoes };
         });
         assert.ok(mesLayout.latX > mesLayout.calX, 'desktop: resumo/pedidos de Mês ficam na coluna lateral');
+        assert.ok(Math.max(...mesLayout.botoes) - Math.min(...mesLayout.botoes) <= 2, 'desktop: botões de ação de Mês ficam em 1 única linha');
         await capturar(a, '21-desktop-mes');
 
         await a.goto(`${base}#/pessoas`);
@@ -3547,13 +3585,39 @@ async function principal() {
         assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Ajustes');
         const larguraAjustes = await a.evaluate(() => Math.round(document.querySelector('.secao-cartao').getBoundingClientRect().width));
         assert.ok(larguraAjustes <= 720, `desktop: Ajustes mantém largura legível (<= 720px), deu ${larguraAjustes}`);
+        await semColisao('.opcoes-cores', 'cores (desktop)');
+        const coresLinha = await a.evaluate(() =>
+          [...document.querySelectorAll('.opcoes-cores .opcao')].map((el) => Math.round(el.getBoundingClientRect().y)));
+        assert.equal(coresLinha.length, 5);
+        assert.ok(Math.max(...coresLinha) - Math.min(...coresLinha) <= 2, 'desktop: as 5 cores ficam em uma única linha');
+
+        await a.goto(`${base}#/ajustes/equipes`);
+        await a.locator('.equipe-linha').first().waitFor();
+        await semColisao('.equipe-linha, .equipe-linha .acoes', 'Equipes (desktop)');
+        const equipeMesmaLinha = await a.evaluate(() => {
+          const linha = document.querySelector('.equipe-linha');
+          const info = linha?.querySelector('.equipe-info')?.getBoundingClientRect();
+          const acoes = linha?.querySelector('.acoes')?.getBoundingClientRect();
+          const botoes = [...(linha?.querySelectorAll('.acoes > .botao') ?? [])].map((el) => Math.round(el.getBoundingClientRect().y));
+          return { mesmaLinha: Boolean(info && acoes && acoes.top < info.bottom), botoes };
+        });
+        assert.equal(equipeMesmaLinha.mesmaLinha, true, 'desktop: ações da equipe ficam na mesma linha que o nome');
+        assert.ok(Math.max(...equipeMesmaLinha.botoes) - Math.min(...equipeMesmaLinha.botoes) <= 2, 'desktop: botões da linha de equipe em 1 linha');
 
         await a.goto(`${base}#/convite`);
         await a.locator('.opcoes-grade .caixa').first().waitFor();
         assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Convidar');
-        const largurasCaixas = await a.evaluate(() =>
-          [...document.querySelectorAll('.opcoes-grade .caixa')].map((el) => Math.round(el.getBoundingClientRect().width)));
-        assert.ok(Math.max(...largurasCaixas) - Math.min(...largurasCaixas) <= 2, 'desktop: caixas de permissão alinhadas com largura uniforme');
+        await semColisao('.opcoes-grade, .acoes', 'Convidar (desktop)');
+        const conviteLayout = await a.evaluate(() => {
+          const caixas = [...document.querySelectorAll('.opcoes-grade')].at(-1)?.querySelectorAll('.caixa') ?? [];
+          const rects = [...caixas].map((el) => ({ x: Math.round(el.getBoundingClientRect().x), y: Math.round(el.getBoundingClientRect().y), width: Math.round(el.getBoundingClientRect().width) }));
+          const primeiraLinha = rects.filter((r) => Math.abs(r.y - rects[0].y) <= 2);
+          const perfis = [...document.querySelectorAll('fieldset .acoes > .botao')].map((el) => Math.round(el.getBoundingClientRect().y));
+          return { larguras: rects.map((r) => r.width), colunasPrimeiraLinha: primeiraLinha.length, perfis };
+        });
+        assert.ok(Math.max(...conviteLayout.larguras) - Math.min(...conviteLayout.larguras) <= 2, 'desktop: caixas de permissão alinhadas com largura uniforme');
+        assert.equal(conviteLayout.colunasPrimeiraLinha, 3, 'desktop: grade de 9 permissões distribui 3 colunas na primeira linha');
+        assert.ok(Math.max(...conviteLayout.perfis) - Math.min(...conviteLayout.perfis) <= 2, 'desktop: botões de perfil em 1 linha');
         await capturar(a, '22-desktop-convite');
       } finally {
         await a.setViewportSize({ width: 390, height: 844 });
