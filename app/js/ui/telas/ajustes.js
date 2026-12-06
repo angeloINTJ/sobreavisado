@@ -127,7 +127,7 @@ function grupoDasEquipes(ctx) {
       const detalhe = item.estado.ligada
         ? `${item.estado.conexao.dono}/${item.estado.conexao.repo} · ${item.estado.conexao.caminho}`
         : 'Só neste aparelho';
-      return h('li', { class: 'equipe-linha' },
+      return h('li', { class: 'equipe-linha', dataset: { ativa: ehAtiva ? 'true' : null } },
         h('div', { class: 'equipe-info' },
           h('strong', { class: 'item-titulo' }, item.nome),
           h('span', { class: 'apoio-texto' }, detalhe),

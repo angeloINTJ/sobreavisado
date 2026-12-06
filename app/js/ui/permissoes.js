@@ -2,6 +2,7 @@
  * permissoes.js — leitura e verificação das permissões concedidas no convite
  * (e bloqueio de rotas/ações fora do que foi liberado).
  */
+import { PERMISSOES_DO_CONVITE } from '../dominio/convite.js';
 import { botao, cabecalho, estadoVazio } from './componentes.js';
 import { modoAdmin } from './preferencias.js';
 
@@ -31,6 +32,33 @@ export function temPermissao(ctx, permissao, equipeId = ctx.equipes?.ativa.id) {
 /** Verdadeiro se este convite autoriza o uso do modo administrador na equipe. */
 export function podeUsarAdmin(ctx, equipeId = ctx.equipes?.ativa.id) {
   return temPermissao(ctx, 'admin', equipeId);
+}
+
+/** Lista de permissões que este aparelho pode conceder em convites da equipe. */
+export function permissoesQuePodeConceder(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (!podeVer(ctx, 'convidar', equipeId)) return [];
+  const proprias = ctx.equipes?.permissoes?.(equipeId) ?? null;
+  if (proprias === null) return [...PERMISSOES_DO_CONVITE];
+  return PERMISSOES_DO_CONVITE.filter((id) => proprias.includes(id));
+}
+
+/** Verdadeiro se este aparelho tem acesso irrestrito/completo na equipe. */
+export function temAcessoTotalNaEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSomenteLeitura?.(equipeId)) return false;
+  const proprias = ctx.equipes?.permissoes?.(equipeId) ?? null;
+  return proprias === null || PERMISSOES_DO_CONVITE.every((id) => proprias.includes(id));
+}
+
+/** Verdadeiro se este aparelho pode gerar convite de Super administrador. */
+export function podeCriarSuperAdmin(ctx) {
+  return Boolean(podeVer(ctx, 'convidar') && temAcessoTotalNaEquipe(ctx, ctx.equipes?.ativa.id));
+}
+
+/** Equipes extras conectadas em que este aparelho tem acesso total para elevar no Super admin. */
+export function equipesParaSuperAdmin(ctx) {
+  const ativaId = ctx.equipes?.ativa.id;
+  return (ctx.equipes?.todas ?? [])
+    .filter((entrada) => entrada.id !== ativaId && entrada.estado.ligada && temAcessoTotalNaEquipe(ctx, entrada.id));
 }
 
 /** Verdadeiro quando o modo administrador está ligado E permitido pelo convite. */

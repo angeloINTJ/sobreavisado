@@ -160,9 +160,11 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
   const { horaPassagem } = ajustesDe(documento);
 
   const cabeca = h('div', { class: 'agora-equipe-cabeca' },
-    h('h2', { class: 'agora-equipe-nome' }, nome),
-    h('div', { class: 'agora-equipe-acoes' },
+    h('div', { class: 'agora-equipe-identidade' },
+      h('h2', { class: 'agora-equipe-nome' }, nome),
       somenteLeitura && h('span', { class: 'selo' }, 'Só visualização'),
+    ),
+    h('div', { class: 'agora-equipe-acoes' },
       ativa
         ? h('span', { class: 'selo selo-positivo' }, 'Em exibição')
         : botao({ rotulo: 'Ver semana', peso: 'discreto', aoClicar: () => equipes.selecionar(id) }),
@@ -170,16 +172,17 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
   );
 
   if (pessoasAtivas(documento).length === 0) {
-    return h('section', { class: 'cartao agora' },
+    const cadastrar = !somenteLeitura && podeVer(ctx, 'pessoas', id) && botao({
+      rotulo: 'Cadastrar pessoa', peso: ativa ? 'primario' : 'secundario', icone: 'mais', largo: true,
+      aoClicar: async () => {
+        await equipes.selecionar(id);
+        ctx.navegar('#/pessoas/nova');
+      },
+    });
+    return h('section', { class: 'cartao agora', dataset: { ativa: ativa ? 'true' : null } },
       cabeca,
       h('p', { class: 'apoio-texto' }, 'Ninguém no revezamento ainda.'),
-      !somenteLeitura && podeVer(ctx, 'pessoas', id) && botao({
-        rotulo: 'Cadastrar pessoa', peso: ativa ? 'primario' : 'secundario', icone: 'mais', largo: true,
-        aoClicar: async () => {
-          await equipes.selecionar(id);
-          ctx.navegar('#/pessoas/nova');
-        },
-      }),
+      cadastrar && h('div', { class: 'agora-equipe-rodape' }, cadastrar),
     );
   }
 
@@ -228,7 +231,13 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
     });
   }
 
-  return h('section', { class: 'cartao agora' },
+  const depois = pessoa && plantao.ate && h('div', { class: 'agora-depois' },
+    h('span', { class: 'rotulo-texto' }, 'Depois'),
+    avatar(proxima, 32),
+    h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
+  );
+
+  return h('section', { class: 'cartao agora', dataset: { ativa: ativa ? 'true' : null } },
     cabeca,
     h('div', { class: 'agora-pessoa' },
       foto,
@@ -237,18 +246,13 @@ function cartaoDaEquipe(ctx, entrada, ativaId) {
         prazo,
       ),
     ),
-    acao,
-    pessoa && plantao.ate && h('div', { class: 'agora-depois' },
-      h('span', { class: 'rotulo-texto' }, 'Depois'),
-      avatar(proxima, 32),
-      h('span', { class: 'agora-depois-nome' }, proxima ? proxima.nome : 'Ninguém'),
-    ),
+    (acao || depois) && h('div', { class: 'agora-equipe-rodape' }, acao, depois),
   );
 }
 
 /**
  * @param {object} ctx
- * @returns {{titulo: string, conteudo: Node}}
+ * @returns {{titulo: string, conteudo: Node, ampla?: boolean}}
  */
 export function telaAgora(ctx) {
   const { equipes, estado, agora } = ctx;
@@ -270,14 +274,13 @@ export function telaAgora(ctx) {
       conteudo.push(
         faixaDaHora(ctx),
         faixasDasPropostas(ctx),
-        esperandoVoce(ctx),
         secao(`Esta semana · ${ativa.nome}`, faixaDaSemana(ctx, chaveDe(agora))),
         avisoDeConflito(ctx),
-        meusDias(ctx),
+        h('div', { class: 'agora-complemento' }, esperandoVoce(ctx), meusDias(ctx)),
       );
     }
     conteudo.push(linhaDeSincronia(ctx));
-    return { titulo: 'De sobreaviso agora', conteudo };
+    return { titulo: 'De sobreaviso agora', ampla: true, conteudo };
   }
 
   const documento = estado.documento;
@@ -301,15 +304,22 @@ export function telaAgora(ctx) {
   const pessoa = pessoaDe(documento, plantaoAgora(documento, agora, { horaPassagem: ajustesDe(documento).horaPassagem }).pessoa);
   return {
     titulo: pessoa ? `${pessoa.nome} está de sobreaviso` : 'Sobreavisado',
+    ampla: true,
     conteudo: [
-      cartaoDeAgora(ctx),
-      faixaSomenteLeitura(ctx),
-      faixaDaHora(ctx),
-      faixasDasPropostas(ctx),
-      esperandoVoce(ctx),
+      h('div', { class: 'grade-painel' },
+        h('div', { class: 'painel-principal' },
+          cartaoDeAgora(ctx),
+          faixaSomenteLeitura(ctx),
+          faixaDaHora(ctx),
+          faixasDasPropostas(ctx),
+          avisoDeConflito(ctx),
+        ),
+        h('div', { class: 'painel-lateral' },
+          esperandoVoce(ctx),
+          meusDias(ctx),
+        ),
+      ),
       secao('Esta semana', faixaDaSemana(ctx, chaveDe(agora))),
-      avisoDeConflito(ctx),
-      meusDias(ctx),
       linhaDeSincronia(ctx),
     ],
   };

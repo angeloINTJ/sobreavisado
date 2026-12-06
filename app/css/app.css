@@ -23,6 +23,7 @@ html { -webkit-text-size-adjust: 100%; }
      controles, como os 40 px do botão no guia. */
   --altura-nav: 56px;
   --largura-conteudo: 720px;
+  --largura-ampla: 1120px;
 }
 
 [hidden] { display: none !important; }
@@ -384,6 +385,10 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 .opcoes { display: grid; gap: var(--espaco-2); }
 .opcoes-lado { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
 .opcoes-cores { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.opcoes-grade { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 600px) {
+  .opcoes-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .amostra-de-cor {
   flex: none; width: 20px; height: 20px; border-radius: var(--raio-total);
   background: var(--acento); border: 1px solid var(--linha);
@@ -718,9 +723,24 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
   font: 600 13px/16px var(--font-texto);
 }
 @media (max-width: 479px) { .topo-equipe { max-width: 136px; } }
-.agora-equipes { display: grid; gap: var(--espaco-4); }
-.agora-equipe-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
-.agora-equipe-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.agora-equipes { display: grid; gap: var(--espaco-4); align-items: stretch; }
+.agora-equipes > .cartao.agora { display: flex; flex-direction: column; gap: var(--espaco-4); height: 100%; }
+.agora-equipes > .cartao.agora[data-ativa="true"] { border-color: var(--acento); }
+.agora-equipes .agora-pessoa { flex: 1 0 auto; }
+.agora-equipe-rodape { margin-top: auto; display: grid; gap: var(--espaco-3); }
+.agora-equipe-cabeca {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--espaco-2); min-height: var(--alvo-toque);
+}
+.agora-equipe-identidade {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2);
+  min-width: 0; flex: 1 1 auto;
+}
+.agora-equipe-acoes {
+  flex: none; min-height: var(--alvo-toque); min-width: 112px;
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--espaco-2);
+}
+.agora-equipe-acoes > .botao { flex: 0 0 auto; min-width: 0; padding: var(--espaco-2) var(--espaco-3); white-space: nowrap; }
 .agora-equipe-nome { font: 600 18px/24px var(--font-display); letter-spacing: -0.005em; }
 .agora-nome-equipe { font: 600 24px/30px var(--font-display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .equipe-linha {
@@ -728,7 +748,34 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
   gap: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4);
   background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--raio-controle);
 }
+.equipe-linha[data-ativa="true"] { border-color: var(--acento); }
+.equipe-linha .acoes { min-height: var(--alvo-toque); }
 .equipe-info { display: grid; gap: var(--espaco-1); min-width: 0; }
+
+/* ---------- layout responsivo em telas largas (padrão simut-pro) ---------- */
+
+.grade-painel { display: grid; gap: var(--espaco-5); align-items: start; min-width: 0; }
+.painel-principal, .painel-lateral { display: grid; gap: var(--espaco-4); min-width: 0; align-content: start; }
+.painel-lateral:empty, .agora-complemento:empty { display: none; }
+.agora-complemento { display: grid; gap: var(--espaco-5); min-width: 0; }
+
+@media (min-width: 760px) {
+  .agora-equipes { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+}
+
+@media (min-width: 960px) {
+  .topo-moldura { max-width: var(--largura-ampla); padding: var(--espaco-2) var(--espaco-6); }
+  .conteudo { max-width: var(--largura-ampla); padding: var(--espaco-6); gap: var(--espaco-6); }
+  .casca-com-nav .conteudo { padding-bottom: calc(var(--espaco-7) + var(--espaco-7) + var(--espaco-7)); }
+  .conteudo:not(.conteudo-amplo) > * { width: 100%; max-width: var(--largura-conteudo); justify-self: center; }
+  .nav ul { max-width: var(--largura-ampla); padding: 0 var(--espaco-6); justify-content: center; gap: var(--espaco-2); }
+  .nav li { max-width: 220px; }
+  .grade-painel:has(> .painel-lateral:not(:empty)) { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--espaco-6); }
+  .painel-lateral { position: sticky; top: calc(var(--espaco-7) + var(--espaco-5)); }
+  .agora-complemento:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--espaco-6); }
+  .calendario-dia { min-height: 84px; padding: var(--espaco-2); }
+  .semana-dia { min-height: 112px; padding: var(--espaco-3) var(--espaco-2); }
+}
 
 /* ---------- toque e movimento ---------- */
 

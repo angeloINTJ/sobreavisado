@@ -183,7 +183,7 @@ import { criarGitHubFalso } from '../apoio/github_falso.mjs';
 import { decifrar } from '../../app/js/dados/cripto.js';
 import { deBase64Url } from '../../app/js/dominio/base64.js';
 import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
-import { linkDoConvite } from '../../app/js/dominio/convite.js';
+import { lerConvite, linkDoConvite } from '../../app/js/dominio/convite.js';
 import { chaveDe, diasDoMes, gradeDoMes, somarDias } from '../../app/js/dominio/datas.js';
 import { proximoCarimbo } from '../../app/js/dominio/edicao.js';
 import { ajustesDe, maiorCarimbo } from '../../app/js/dominio/escala.js';
@@ -3394,6 +3394,50 @@ async function principal() {
       } finally {
         await ctxAdmin.close();
       }
+
+      // 4) Teto de permissões ao convidar: quem só tem Escala + Convidar + Widget não vê nem concede permissões acima.
+      await a.goto(`${base}#/convite`);
+      await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
+      await a.getByLabel('Ajustes da escala').check();
+      await a.getByLabel('Convidar colegas').check();
+      await a.evaluate(() => {
+        window.__copiadoTeto = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoTeto = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkTeto = await a.evaluate(() => window.__copiadoTeto);
+      assert.match(linkTeto, /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'link com teto de permissões copiado');
+
+      const { contexto: ctxTeto, pagina: dConvidar } = await abrirContextoD();
+      try {
+        await dConvidar.goto(linkTeto);
+        await dConvidar.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await dConvidar.goto(`${base}#/convite`);
+        await dConvidar.getByLabel('Ajustes da escala').waitFor();
+        await dConvidar.getByLabel('Convidar colegas').waitFor();
+        await dConvidar.getByLabel('Widget na tela inicial').waitFor();
+        for (const proibida of ['Modo administrador', 'Feriados', 'Equipes e conexões', 'Cadastro de pessoas', 'Montar escalas', 'Sincronia e GitHub', 'Super administrador (acesso total em todas as equipes)']) {
+          assert.equal(await dConvidar.getByLabel(proibida).count(), 0, `teto de convite oculta "${proibida}"`);
+        }
+        await dConvidar.getByRole('button', { name: 'Mesmas que tenho', exact: true }).click();
+        await dConvidar.evaluate(() => {
+          window.__copiadoSub = null;
+          Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: async (texto) => { window.__copiadoSub = texto; } },
+            configurable: true,
+          });
+        });
+        await dConvidar.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+        const subLink = await dConvidar.evaluate(() => window.__copiadoSub);
+        const subConvite = lerConvite(subLink);
+        assert.deepEqual(subConvite.perms, ['escala', 'convidar', 'widget'], 'sub-convite não ultrapassa as permissões próprias');
+        assert.equal(Object.hasOwn(subConvite, 'superAdmin'), false, 'sub-convite não gera Super admin');
+      } finally {
+        await ctxTeto.close();
+      }
     });
 
     await passo('menu hambúrguer e categorias de Ajustes: navegação com 3 abas, gaveta dividida por categorias, foco por Escape e sem rolagem horizontal', async () => {
@@ -3434,6 +3478,86 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: 'Este aparelho', exact: true }).waitFor();
       assert.equal(new URL(a.url()).hash, '#/ajustes/aparelho', '#/ajustes normaliza para #/ajustes/aparelho');
       assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Ajustes');
+    });
+
+    await passo('responsividade em computador (1280x800) e altura invariável dos cartões ao trocar de equipe', async () => {
+      const medirCartoesAgora = () => a.evaluate(() => ({
+        cartoes: [...document.querySelectorAll('.agora-equipes > .cartao.agora')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+        }),
+        cabecas: [...document.querySelectorAll('.agora-equipes .agora-equipe-cabeca')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { height: Math.round(r.height) };
+        }),
+      }));
+
+      // 1) No celular (390x844), trocar de equipe mantém a altura dos cartões e cabeçalhos exatamente igual.
+      await a.goto(`${base}#/`);
+      await a.locator('.agora-equipes > .cartao.agora').nth(1).waitFor();
+      const mobAntes = await medirCartoesAgora();
+      await a.locator('.agora-equipes').getByRole('button', { name: 'Ver semana', exact: true }).click();
+      await a.locator('.agora-equipes > .cartao.agora[data-ativa="true"] .agora-equipe-nome', { hasText: 'Predial' }).waitFor();
+      const mobDepois = await medirCartoesAgora();
+      assert.deepEqual(mobDepois.cabecas, mobAntes.cabecas, 'celular: altura do cabeçalho dos cartões não muda ao trocar equipe');
+      assert.deepEqual(mobDepois.cartoes.map((c) => c.height), mobAntes.cartoes.map((c) => c.height), 'celular: altura dos cartões não muda ao trocar equipe');
+
+      // 2) Em tela grande (1280x800), painéis usam grade de computador sem quebrar leitura nem vazar largura.
+      await a.setViewportSize({ width: 1280, height: 800 });
+      try {
+        await a.goto(`${base}#/`);
+        await a.locator('.agora-equipes > .cartao.agora').nth(1).waitFor();
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Agora');
+        const deskAntes = await medirCartoesAgora();
+        assert.equal(deskAntes.cartoes.length, 2);
+        assert.ok(Math.abs(deskAntes.cartoes[0].y - deskAntes.cartoes[1].y) <= 1, 'desktop: cartões das equipes ficam lado a lado');
+        assert.ok(deskAntes.cartoes[1].x > deskAntes.cartoes[0].x, 'desktop: segundo cartão fica à direita do primeiro');
+        assert.ok(Math.abs(deskAntes.cartoes[0].height - deskAntes.cartoes[1].height) <= 1, 'desktop: cartões irmãos têm a mesma altura');
+
+        await a.locator('.agora-equipes').getByRole('button', { name: 'Ver semana', exact: true }).click();
+        await a.locator('.agora-equipes > .cartao.agora[data-ativa="true"] .agora-equipe-nome', { hasText: 'Eletrônica' }).waitFor();
+        const deskDepois = await medirCartoesAgora();
+        assert.deepEqual(deskDepois.cabecas, deskAntes.cabecas, 'desktop: altura do cabeçalho dos cartões não muda ao trocar equipe');
+        assert.deepEqual(deskDepois.cartoes.map((c) => c.height), deskAntes.cartoes.map((c) => c.height), 'desktop: altura dos cartões não muda ao trocar equipe');
+        await capturar(a, '20-desktop-agora');
+
+        await a.goto(`${base}#/mes`);
+        await a.locator('.calendario').waitFor();
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Mês');
+        const mesLayout = await a.evaluate(() => {
+          const cal = document.querySelector('.calendario')?.getBoundingClientRect();
+          const lat = document.querySelector('.painel-lateral')?.getBoundingClientRect();
+          return { calX: cal?.x ?? 0, latX: lat?.x ?? 0 };
+        });
+        assert.ok(mesLayout.latX > mesLayout.calX, 'desktop: resumo/pedidos de Mês ficam na coluna lateral');
+        await capturar(a, '21-desktop-mes');
+
+        await a.goto(`${base}#/pessoas`);
+        await a.locator('.lista').waitFor();
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Pessoas');
+        const pessoasLayout = await a.evaluate(() => {
+          const pri = document.querySelector('.painel-principal')?.getBoundingClientRect();
+          const lat = document.querySelector('.painel-lateral')?.getBoundingClientRect();
+          return { priX: pri?.x ?? 0, latX: lat?.x ?? 0 };
+        });
+        assert.ok(pessoasLayout.latX > pessoasLayout.priX, 'desktop: Ausências em Pessoas fica na coluna lateral');
+
+        await a.goto(`${base}#/ajustes/aparelho`);
+        await a.locator('.secao-cartao').waitFor();
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Ajustes');
+        const larguraAjustes = await a.evaluate(() => Math.round(document.querySelector('.secao-cartao').getBoundingClientRect().width));
+        assert.ok(larguraAjustes <= 720, `desktop: Ajustes mantém largura legível (<= 720px), deu ${larguraAjustes}`);
+
+        await a.goto(`${base}#/convite`);
+        await a.locator('.opcoes-grade .caixa').first().waitFor();
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'desktop: sem rolagem horizontal em Convidar');
+        const largurasCaixas = await a.evaluate(() =>
+          [...document.querySelectorAll('.opcoes-grade .caixa')].map((el) => Math.round(el.getBoundingClientRect().width)));
+        assert.ok(Math.max(...largurasCaixas) - Math.min(...largurasCaixas) <= 2, 'desktop: caixas de permissão alinhadas com largura uniforme');
+        await capturar(a, '22-desktop-convite');
+      } finally {
+        await a.setViewportSize({ width: 390, height: 844 });
+      }
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

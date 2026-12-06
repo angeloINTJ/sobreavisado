@@ -23,7 +23,9 @@ import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../eq
 import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { faixaSomenteLeitura, podeEditarEquipe } from '../hora.js';
-import { DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, podeUsarAdmin, podeVer } from '../permissoes.js';
+import {
+  DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, permissoesQuePodeConceder, podeCriarSuperAdmin, podeVer,
+} from '../permissoes.js';
 import { definirModoAdmin } from '../preferencias.js';
 
 /** O endereço do app, que vai no convite: a página sem o fragmento. */
@@ -130,11 +132,14 @@ export function telaConvite(ctx) {
     entrada,
     caixa: h('input', { type: 'checkbox', name: 'ver', value: entrada.id }),
   }));
-  const caixasPerms = DESCRICAO_DAS_PERMISSOES.map((perm) => ({
+  const concediveis = new Set(permissoesQuePodeConceder(ctx));
+  const permissoesDisponiveis = DESCRICAO_DAS_PERMISSOES.filter((perm) => concediveis.has(perm.id));
+  const caixasPerms = permissoesDisponiveis.map((perm) => ({
     perm,
     caixa: h('input', { type: 'checkbox', name: 'perms', value: perm.id, checked: perm.padrao }),
   }));
-  const podeSuperAdmin = podeUsarAdmin(ctx);
+  const podeSuperAdmin = podeCriarSuperAdmin(ctx);
+  const idsSuperAdmin = new Set(equipesParaSuperAdmin(ctx).map((entrada) => entrada.id));
   const caixaSuperAdmin = podeSuperAdmin ? h('input', { type: 'checkbox', name: 'superAdmin' }) : null;
   const ajudaVer = h('p', { class: 'campo-ajuda' });
   const lugarAcoes = h('div', { class: 'acoes' });
@@ -144,15 +149,17 @@ export function telaConvite(ctx) {
     return id ? ativas.find((pessoa) => pessoa.id === id) ?? null : null;
   };
   const dadosAtuais = () => {
-    if (caixaSuperAdmin?.checked) {
-      const ver = outrasLigadas.map((entrada) => ({
-        dono: entrada.estado.conexao.dono,
-        repo: entrada.estado.conexao.repo,
-        caminho: entrada.estado.conexao.caminho,
-        token: entrada.estado.conexao.token,
-        chave: entrada.estado.conexao.chave,
-        equipe: entrada.nome,
-      }));
+    if (caixaSuperAdmin?.checked && podeSuperAdmin) {
+      const ver = outrasLigadas
+        .filter((entrada) => idsSuperAdmin.has(entrada.id))
+        .map((entrada) => ({
+          dono: entrada.estado.conexao.dono,
+          repo: entrada.estado.conexao.repo,
+          caminho: entrada.estado.conexao.caminho,
+          token: entrada.estado.conexao.token,
+          chave: entrada.estado.conexao.chave,
+          equipe: entrada.nome,
+        }));
       return {
         ...estado.conexao,
         ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
@@ -172,7 +179,7 @@ export function telaConvite(ctx) {
         equipe: entrada.nome,
       }));
     const perms = caixasPerms
-      .filter(({ caixa }) => caixa.checked)
+      .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
       .map(({ perm }) => perm.id);
     return {
       ...estado.conexao,
@@ -203,8 +210,8 @@ export function telaConvite(ctx) {
       if (ativo) seletorPessoa.value = '';
       seletorPessoa.disabled = ativo;
     }
-    for (const { caixa } of caixasVer) {
-      if (ativo) caixa.checked = true;
+    for (const { entrada, caixa } of caixasVer) {
+      if (ativo) caixa.checked = idsSuperAdmin.has(entrada.id);
       caixa.disabled = ativo;
     }
     for (const { caixa } of caixasPerms) {
@@ -226,7 +233,9 @@ export function telaConvite(ctx) {
         : 'Quem abrir escolhe o próprio nome no aparelho.';
     }
     ajudaVer.textContent = superAtivo
-      ? 'Todas as equipes conectadas entram com acesso total (leitura, edição e administrador).'
+      ? (outrasLigadas.every((e) => idsSuperAdmin.has(e.id))
+        ? 'Todas as equipes conectadas entram com acesso total (leitura, edição e administrador).'
+        : 'Apenas as equipes em que você tem acesso total entram no convite de Super administrador.')
       : 'As equipes marcadas abrem em modo só visualização no aparelho do convidado.';
 
     const copiar = async () => {
@@ -291,21 +300,23 @@ export function telaConvite(ctx) {
         ajudaPessoa),
       caixasVer.length > 0 && h('fieldset', { class: 'campo' },
         h('legend', {}, 'Equipes que também pode visualizar'),
-        h('div', { class: 'pilha-curta' }, caixasVer.map(({ entrada, caixa }) =>
+        h('div', { class: 'opcoes opcoes-grade' }, caixasVer.map(({ entrada, caixa }) =>
           h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)))),
         ajudaVer),
       h('fieldset', { class: 'campo' },
         h('legend', {}, 'Permissões deste convite'),
         h('div', { class: 'acoes' },
           botao({ rotulo: 'Padrão (usuário comum)', peso: 'discreto', aoClicar: () => aplicarPerfil(false) }),
-          botao({ rotulo: 'Acesso completo', peso: 'discreto', aoClicar: () => aplicarPerfil(true) }),
+          botao({ rotulo: podeSuperAdmin ? 'Acesso completo' : 'Mesmas que tenho', peso: 'discreto', aoClicar: () => aplicarPerfil(true) }),
         ),
-        caixaSuperAdmin && h('div', { class: 'pilha-curta' },
+        caixaSuperAdmin && h('div', { class: 'opcoes' },
           h('label', { class: 'caixa' }, caixaSuperAdmin, h('span', {}, 'Super administrador (acesso total em todas as equipes)')),
           h('p', { class: 'campo-ajuda' }, 'Dá acesso completo de leitura, edição, ajustes e modo administrador em todas as equipes conectadas neste aparelho, sem trava de usuário.')),
-        h('div', { class: 'pilha-curta' }, caixasPerms.map(({ perm, caixa }) =>
+        h('div', { class: 'opcoes opcoes-grade' }, caixasPerms.map(({ perm, caixa }) =>
           h('label', { class: 'caixa', title: perm.ajuda }, caixa, h('span', {}, perm.rotulo)))),
-        h('p', { class: 'campo-ajuda' }, 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
+        h('p', { class: 'campo-ajuda' }, podeSuperAdmin
+          ? 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.'
+          : 'Você só pode liberar permissões que este aparelho possui. Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
       lugarAcoes,
       /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),

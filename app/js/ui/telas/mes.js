@@ -336,6 +336,7 @@ export function telaMes(ctx, parametro) {
   const podeEditar = podeEditarEquipe(ctx);
   return {
     titulo,
+    ampla: true,
     conteudo: [
       cabeca,
       faixaSomenteLeitura(ctx),
@@ -348,28 +349,34 @@ export function telaMes(ctx, parametro) {
           h('p', {}, `Toque no dia de outra pessoa que vai trocar com ${diaCurto(ctx.troca)}.`),
           h('p', { id: 'troca-motivo', class: 'troca-motivo' })),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
-      painelAdmin,
-      grade,
-      legenda(grade),
-      !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
-        podeVer(ctx, 'montar') && botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
-        botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
-        admin && botao({
-          rotulo: 'Editar planilha deste mês', icone: 'editar',
-          aoClicar: () => {
-            edicaoAdmin = {
-              chaveMes: chave,
-              equipeId: ctx.equipes?.ativa.id ?? 'principal',
-              pincel: ativas[0]?.id ?? null,
-              mudancas: {},
-              erro: null,
-            };
-            ctx.navegar(location.hash || rotaDoMes(ano, mes));
-          },
-        }),
+      h('div', { class: 'grade-painel' },
+        h('div', { class: 'painel-principal' },
+          painelAdmin,
+          grade,
+          legenda(grade),
+          !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
+            podeVer(ctx, 'montar') && botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
+            botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
+            admin && botao({
+              rotulo: 'Editar planilha deste mês', icone: 'editar',
+              aoClicar: () => {
+                edicaoAdmin = {
+                  chaveMes: chave,
+                  equipeId: ctx.equipes?.ativa.id ?? 'principal',
+                  pincel: ativas[0]?.id ?? null,
+                  mudancas: {},
+                  erro: null,
+                };
+                ctx.navegar(location.hash || rotaDoMes(ano, mes));
+              },
+            }),
+          ),
+        ),
+        h('div', { class: 'painel-lateral' },
+          resumo(ctx, ano, mes),
+          acessoAosPedidos(ctx),
+        ),
       ),
-      acessoAosPedidos(ctx),
-      resumo(ctx, ano, mes),
       linhaDeSincronia(ctx),
     ],
   };

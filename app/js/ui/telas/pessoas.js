@@ -110,27 +110,34 @@ export function telaPessoas(ctx) {
 
   return {
     titulo: 'Pessoas',
+    ampla: true,
     conteudo: [
       cabeca,
       faixaSomenteLeitura(ctx),
-      h('p', { class: 'apoio-texto' }, 'A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.'),
-      h('ol', { class: 'lista' }, pessoas.map((pessoa, indice) => {
-        const conversa = linkDaConversa(pessoa);
-        return h('li', { class: 'linha-pessoa' },
-          h('a', { class: 'linha-pessoa-dados', href: `#/pessoas/${pessoa.id}` },
-            avatar(pessoa, 40),
-            h('span', { class: 'item-texto' },
-              h('span', { class: 'item-titulo' }, pessoa.nome),
-              h('span', { class: 'item-apoio' }, pessoa.telefone ? formatarTelefone(pessoa.telefone) : 'Sem WhatsApp cadastrado'))),
-          h('span', { class: 'linha-pessoa-acoes' },
-            conversa && botaoIcone({ icone: 'mensagem', rotulo: `Mandar mensagem para ${pessoa.nome} no WhatsApp`, href: conversa, alvo: '_blank' }),
-            podeEditarPessoas && botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
-            podeEditarPessoas && botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
-          ),
-        );
-      })),
-      acessoAAusencias(ctx),
-      podeEditarPessoas && h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+      h('div', { class: 'grade-painel' },
+        h('div', { class: 'painel-principal' },
+          h('p', { class: 'apoio-texto' }, 'A ordem da lista desempata a sugestão da escala quando duas pessoas estão iguais no saldo.'),
+          h('ol', { class: 'lista' }, pessoas.map((pessoa, indice) => {
+            const conversa = linkDaConversa(pessoa);
+            return h('li', { class: 'linha-pessoa' },
+              h('a', { class: 'linha-pessoa-dados', href: `#/pessoas/${pessoa.id}` },
+                avatar(pessoa, 40),
+                h('span', { class: 'item-texto' },
+                  h('span', { class: 'item-titulo' }, pessoa.nome),
+                  h('span', { class: 'item-apoio' }, pessoa.telefone ? formatarTelefone(pessoa.telefone) : 'Sem WhatsApp cadastrado'))),
+              h('span', { class: 'linha-pessoa-acoes' },
+                conversa && botaoIcone({ icone: 'mensagem', rotulo: `Mandar mensagem para ${pessoa.nome} no WhatsApp`, href: conversa, alvo: '_blank' }),
+                podeEditarPessoas && botaoIcone({ icone: 'subir', rotulo: `Subir ${pessoa.nome} na ordem`, desabilitado: indice === 0, aoClicar: () => mover(indice, -1) }),
+                podeEditarPessoas && botaoIcone({ icone: 'descer', rotulo: `Descer ${pessoa.nome} na ordem`, desabilitado: indice === pessoas.length - 1, aoClicar: () => mover(indice, 1) }),
+              ),
+            );
+          })),
+          podeEditarPessoas && h('div', { class: 'acoes' }, botao({ rotulo: 'Cadastrar pessoa', peso: 'primario', icone: 'mais', href: '#/pessoas/nova' })),
+        ),
+        h('div', { class: 'painel-lateral' },
+          acessoAAusencias(ctx),
+        ),
+      ),
       linhaDeSincronia(ctx),
     ],
   };

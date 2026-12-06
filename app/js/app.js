@@ -335,7 +335,7 @@ async function iniciar() {
         fechar: () => alternarMenu(false),
       }),
       navegacao(segmentos),
-      h('main', { id: 'conteudo', class: 'conteudo' },
+      h('main', { id: 'conteudo', class: tela.ampla ? 'conteudo conteudo-amplo' : 'conteudo' },
         atualizacaoPendente && faixa(h('div', { class: 'pilha-curta' },
           h('p', {}, 'Há uma versão nova do app.'),
           botao({ rotulo: 'Atualizar agora', aoClicar: aplicarAtualizacao })), 'positivo', { role: 'status' }),
