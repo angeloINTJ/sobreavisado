@@ -30,7 +30,7 @@
  */
 import { motivoDaAusencia } from './ausencias.js';
 import { ehChave } from './datas.js';
-import { ajustesDe, nomeDe, pessoasAtivas } from './escala.js';
+import { ajustesDe, ehId, LIMITE_DO_NOME, nomeDe, pessoasAtivas } from './escala.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
 
@@ -221,4 +221,108 @@ export function definirDias(documento, mudancas, carimbo) {
     dias[chave] = { p: pessoa, t: carimbo.t, por: carimbo.por };
   }
   return { documento: { ...documento, dias }, motivo: null };
+}
+
+/**
+ * Registra um convite emitido no documento. Se o mesmo id já constar como
+ * usado ou revogado, nunca volta atrás.
+ * @param {object} documento
+ * @param {string} id
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, criadoEm?: number}} [dados]
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function registrarConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, criadoEm } = {}, carimbo) {
+  if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
+  const existente = Object.hasOwn(documento.convites, id) ? documento.convites[id] : null;
+  if (existente?.revogado || (existente?.usadoPor !== null && existente?.usadoPor !== undefined)) return documento;
+  const registro = {
+    pessoa: pessoa !== null && ehId(pessoa) ? pessoa : null,
+    nome: String(nome ?? '').trim().slice(0, LIMITE_DO_NOME).trim(),
+    superAdmin: superAdmin === true,
+    criadoEm: Number.isSafeInteger(criadoEm) && criadoEm >= 0 ? criadoEm : carimbo.t,
+    usadoPor: null,
+    usadoEm: null,
+    revogado: false,
+    revogadoEm: null,
+    t: carimbo.t,
+    por: carimbo.por,
+  };
+  return { ...documento, convites: { ...documento.convites, [id]: registro } };
+}
+
+/**
+ * Consome um convite de uso único pelo aparelho `usadoPor`. Recusa se já
+ * estiver revogado ou já usado.
+ * @param {object} documento
+ * @param {string} id
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, usadoPor: string, usadoEm?: number}} dados
+ * @param {{t: number, por: string}} carimbo
+ * @returns {{documento: object, motivo: null|'revogado'|'usado'}}
+ */
+export function consumirConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, usadoPor, usadoEm } = {}, carimbo) {
+  if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
+  if (typeof usadoPor !== 'string' || !usadoPor || usadoPor.length > 64) {
+    throw new TypeError(`Id de aparelho inválido: ${usadoPor}`);
+  }
+  const anterior = Object.hasOwn(documento.convites, id) ? documento.convites[id] : null;
+  if (anterior?.revogado) return { documento, motivo: 'revogado' };
+  if (anterior?.usadoPor !== null && anterior?.usadoPor !== undefined) return { documento, motivo: 'usado' };
+  const quando = Number.isSafeInteger(usadoEm) && usadoEm >= 0 ? usadoEm : carimbo.t;
+  const registro = anterior
+    ? { ...anterior, usadoPor, usadoEm: quando, t: carimbo.t, por: carimbo.por }
+    : {
+      pessoa: pessoa !== null && ehId(pessoa) ? pessoa : null,
+      nome: String(nome ?? '').trim().slice(0, LIMITE_DO_NOME).trim(),
+      superAdmin: superAdmin === true,
+      criadoEm: quando,
+      usadoPor,
+      usadoEm: quando,
+      revogado: false,
+      revogadoEm: null,
+      t: carimbo.t,
+      por: carimbo.por,
+    };
+  return { documento: { ...documento, convites: { ...documento.convites, [id]: registro } }, motivo: null };
+}
+
+/**
+ * Marca um convite como revogado no documento. Se já estiver revogado ou
+ * tiver id inválido, devolve o documento sem alterações.
+ * @param {object} documento
+ * @param {string} id
+ * @param {number} revogadoEm
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function revogarConvite(documento, id, revogadoEm, carimbo) {
+  if (!ehId(id)) return documento;
+  const anterior = Object.hasOwn(documento.convites, id) ? documento.convites[id] : null;
+  if (anterior?.revogado) return documento;
+  const quando = Number.isSafeInteger(revogadoEm) && revogadoEm >= 0 ? revogadoEm : carimbo.t;
+  const registro = anterior
+    ? { ...anterior, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por }
+    : {
+      pessoa: null, nome: '', superAdmin: false, criadoEm: quando,
+      usadoPor: null, usadoEm: null, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por,
+    };
+  return { ...documento, convites: { ...documento.convites, [id]: registro } };
+}
+
+/**
+ * Marca todos os convites ainda ativos como revogados.
+ * @param {object} documento
+ * @param {number} revogadoEm
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function revogarTodosConvitesAtivos(documento, revogadoEm, carimbo) {
+  const ativos = Object.entries(documento.convites ?? {}).filter(([, item]) => !item.revogado);
+  if (ativos.length === 0) return documento;
+  const quando = Number.isSafeInteger(revogadoEm) && revogadoEm >= 0 ? revogadoEm : carimbo.t;
+  const convites = { ...documento.convites };
+  for (const [id, item] of ativos) {
+    convites[id] = { ...item, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por };
+  }
+  return { ...documento, convites };
 }

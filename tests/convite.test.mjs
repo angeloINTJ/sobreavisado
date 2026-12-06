@@ -201,3 +201,26 @@ test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva v
     ver: [extra],
   });
 });
+
+test('convite: id válido é preservado no convite e no link do widget; id inválido é descartado', () => {
+  const extra = {
+    dono: DADOS.dono,
+    repo: DADOS.repo,
+    caminho: 'predial.json',
+    token: DADOS.token,
+    chave: CHAVE,
+    equipe: 'Predial',
+    id: 'conv-1',
+  };
+  const lido = lerConvite(linkDoConvite({ ...DADOS, id: 'conv-1', ver: [extra] }));
+  assert.equal(lido.id, 'conv-1');
+  assert.equal(lido.ver[0].id, 'conv-1');
+
+  const widgetLido = lerConvite(linkParaWidget({ ...DADOS, conviteId: 'conv-1', ver: [{ ...extra, conviteId: 'conv-1' }] })
+    .replace(/^intent:\/\/convite\/([^#]+)#.*$/, '$1'));
+  assert.equal(widgetLido.id, 'conv-1');
+  assert.equal(widgetLido.ver[0].id, 'conv-1');
+
+  const invalido = lerConvite(linkDoConvite({ ...DADOS, id: 'constructor' }));
+  assert.equal(Object.hasOwn(invalido, 'id'), false);
+});

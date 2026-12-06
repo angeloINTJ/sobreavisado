@@ -792,6 +792,14 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 .equipe-linha[data-ativa="true"] { border-color: var(--acento); }
 .equipe-linha .acoes { flex: 0 0 auto; min-height: var(--alvo-toque); }
 .equipe-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
+.convite-linha {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4);
+  background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--raio-controle);
+}
+.convite-linha[data-revogado="true"] .item-titulo { color: var(--tinta-2); }
+.convite-linha .acoes { flex: 0 0 auto; min-height: var(--alvo-toque); }
+.convite-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
 
 /* ---------- lista de permissões ---------- */
 

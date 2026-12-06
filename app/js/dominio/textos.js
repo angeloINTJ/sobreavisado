@@ -70,6 +70,15 @@ function hora(data) {
 }
 
 /**
+ * Data e hora curtas e determinísticas: "06/12/2026 às 14:30".
+ * @param {Date} data
+ * @returns {string}
+ */
+export function dataHoraCurta(data) {
+  return `${doisDigitos(data.getDate())}/${doisDigitos(data.getMonth() + 1)}/${data.getFullYear()} às ${hora(data)}`;
+}
+
+/**
  * Quando o celular muda de mão, do jeito que se fala: "hoje às 18:00",
  * "amanhã às 08:00", "segunda às 08:00" (na próxima semana) ou a data.
  * @param {Date} quando

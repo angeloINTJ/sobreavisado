@@ -129,6 +129,16 @@ public final class Escala {
         return documento;
     }
 
+    /** Diz se o convite informado está marcado como revogado na coleção `convites`. */
+    public static boolean conviteRevogado(Map<String, Object> documento, String conviteId) {
+        if (documento == null || conviteId == null || conviteId.isEmpty()) {
+            return false;
+        }
+        Map<String, Object> convites = Json.objeto(documento.get("convites"));
+        Map<String, Object> registro = convites == null ? null : Json.objeto(convites.get(conviteId));
+        return registro != null && Boolean.TRUE.equals(registro.get("revogado"));
+    }
+
     /**
      * A menor versão de leitor capaz de ler as pessoas, os dias e os ajustes do documento
      * (leituraExigida do PWA, a referência): o campo `leitura`, se for um inteiro seguro de 1 para

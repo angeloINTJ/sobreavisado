@@ -41,6 +41,7 @@ final class TesteSincronia {
         long ultima = ANTES;
         Resultado falha;
         int gravacoes;
+        int revogacoes;
         boolean semEspaco;
 
         @Override
@@ -56,6 +57,14 @@ final class TesteSincronia {
 
         @Override
         public void guardarFalha(Resultado motivo, long agoraMs) {
+            falha = motivo;
+        }
+
+        @Override
+        public void revogar(Resultado motivo, long agoraMs) {
+            revogacoes++;
+            escala = null;
+            ultima = 0L;
             falha = motivo;
         }
     }
@@ -230,6 +239,37 @@ final class TesteSincronia {
         });
 
         Teste.grupo("Sincronia: múltiplas equipes");
+        Teste.caso("convite revogado apaga a escala local e propaga para equipes com o mesmo id", () -> {
+            byte[] chave = Cripto.chaveDe((String) vetor.get("chave"));
+            String escalaRevogada = "{\"formato\":5,\"leitura\":1,\"pessoas\":{},\"dias\":{},\"convites\":{\"cid-1\":{\"revogado\":true}}}";
+            String escalaLimpa = "{\"formato\":5,\"leitura\":1,\"pessoas\":{},\"dias\":{}}";
+            Map<String, Object> envA = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escalaRevogada.getBytes(StandardCharsets.UTF_8));
+            Map<String, Object> envB = Apoio.cifrar(chave, new byte[12], Cripto.DADO_ADICIONAL, escalaLimpa.getBytes(StandardCharsets.UTF_8));
+
+            Convite extra = Convite.criar("dono", "repo", "predial.json", TesteGitHub.TOKEN, (String) vetor.get("chave"),
+                    "https://exemplo.github.io/sobreavisado/", "Predial", "cid-1", null);
+            Convite multi = Convite.criar("dono", "repo", "eletronica.json", TesteGitHub.TOKEN, (String) vetor.get("chave"),
+                    "https://exemplo.github.io/sobreavisado/", "Eletrônica", "cid-1", Collections.singletonList(extra));
+
+            Map<String, ArmazemDeMemoria> armazens = new HashMap<>();
+            armazens.put("dono/repo/eletronica.json", new ArmazemDeMemoria());
+            armazens.put("dono/repo/predial.json", new ArmazemDeMemoria());
+
+            try (ServidorFalso servidor = new ServidorFalso()) {
+                servidor.responderCaminho("/repos/dono/repo/contents/eletronica.json", 200,
+                        Apoio.respostaDaApi(Apoio.envelopeJson(envA), "shaA"));
+                servidor.responderCaminho("/repos/dono/repo/contents/predial.json", 200,
+                        Apoio.respostaDaApi(Apoio.envelopeJson(envB), "shaB"));
+
+                Resultado resultado = Sincronia.executarTodas(multi, new GitHub(servidor.endereco()),
+                        eq -> armazens.get(eq.chaveUnica()), AGORA);
+                Teste.igual("resultado CONVITE_REVOGADO", Resultado.CONVITE_REVOGADO, resultado);
+                Teste.igual("equipe A teve escala apagada", null, armazens.get("dono/repo/eletronica.json").escala);
+                Teste.igual("equipe B com mesmo id também foi revogada", null, armazens.get("dono/repo/predial.json").escala);
+                Teste.igual("equipe A registrou falha", Resultado.CONVITE_REVOGADO, armazens.get("dono/repo/eletronica.json").falha);
+                Teste.igual("equipe B registrou falha", Resultado.CONVITE_REVOGADO, armazens.get("dono/repo/predial.json").falha);
+            }
+        });
         Teste.caso("executarTodas sincroniza cada equipe de forma independente", () -> {
             byte[] chave = Cripto.chaveDe((String) vetor.get("chave"));
             String escalaA = "{\"formato\":1,\"pessoas\":{\"a\":{\"nome\":\"Ana\",\"ordem\":0}},\"dias\":{}}";

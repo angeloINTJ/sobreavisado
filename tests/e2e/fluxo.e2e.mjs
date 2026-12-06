@@ -241,8 +241,8 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 4, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_4 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'dias', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
+/** As partes do documento do formato 5, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_5 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -827,7 +827,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_4, 'o documento guardado tem só as partes do formato 4');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_5, 'o documento guardado tem só as partes do formato 5');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -873,7 +873,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_4, 'o documento guardado tem só as partes do formato 4');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_5, 'o documento guardado tem só as partes do formato 5');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -3286,6 +3286,7 @@ async function principal() {
       await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
       const linkSuper = await a.evaluate(() => window.__copiadoSuper);
       assert.match(linkSuper, /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'link de Super administrador copiado');
+      await a.locator('.convite-linha').filter({ hasText: 'Super administrador' }).first().getByText('Disponível', { exact: true }).waitFor();
 
       const abrirContextoD = async () => {
         const contexto = await navegador.newContext({
@@ -3383,10 +3384,16 @@ async function principal() {
         await ctxRestrito.close();
       }
 
+      // Novo link de Super administrador (convite é de uso único).
+      await a.evaluate(() => { window.__copiadoSuper = null; });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkSuper2 = await a.evaluate(() => window.__copiadoSuper);
+      assert.notEqual(linkSuper2, linkSuper, 'cada cópia gera um convite de uso único distinto');
+
       // Aparelho novo com convite de Super administrador + proteção contra rebaixamento acidental.
       const { contexto: ctxSuper, pagina: dSuper } = await abrirContextoD();
       try {
-        await dSuper.goto(linkSuper);
+        await dSuper.goto(linkSuper2);
         await dSuper.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
         assert.equal(await dSuper.getByText('Diga em Ajustes quem usa este aparelho').count(), 0, 'Super admin não pede para escolher pessoa em Agora');
         await dSuper.goto(`${base}#/ajustes/aparelho`);
@@ -3901,6 +3908,87 @@ async function principal() {
       await a.locator('dialog.folha').waitFor();
       await a.locator('dialog.folha').getByRole('button', { name: 'Fechar' }).click();
       await a.locator('dialog.folha').waitFor({ state: 'detached' });
+    });
+
+    await passo('revogação de convite encerra totalmente o acesso do convidado e bloqueia o link', async () => {
+      // Garante que a equipe ativa em A é a Principal (escala.json) e inclui Predial em ver.
+      await a.goto(`${base}#/convite`);
+      await a.getByRole('heading', { level: 1, name: /Convidar colegas/ }).waitFor();
+      await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
+      await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Ana Lima' });
+      await a.getByLabel('Predial').check();
+      await a.evaluate(() => {
+        window.__copiadoRevogacao = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoRevogacao = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkRevogavel = await a.evaluate(() => window.__copiadoRevogacao);
+      const lidoRevogavel = lerConvite(linkRevogavel);
+      assert.ok(lidoRevogavel.id, 'convite emitido leva identificador único');
+      await a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first().getByText('Disponível', { exact: true }).waitFor();
+
+      const ctxRev = await navegador.newContext({
+        viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+        userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+      });
+      await ctxRev.addInitScript(() => {
+        localStorage.setItem('sobreavisado:api', 'falsa');
+      });
+      const pagRev = await ctxRev.newPage();
+      await pagRev.clock.setFixedTime(AGORA);
+      try {
+        await pagRev.goto(linkRevogavel);
+        await pagRev.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+        await pagRev.getByRole('heading', { level: 2, name: 'Próximos dias de Ana' }).waitFor();
+
+        // Segundo aparelho tentando reutilizar o mesmo convite de uso único é bloqueado.
+        const ctxSegundo = await navegador.newContext({
+          viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+          userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+        });
+        await ctxSegundo.addInitScript(() => {
+          localStorage.setItem('sobreavisado:api', 'falsa');
+        });
+        const pagSegundo = await ctxSegundo.newPage();
+        await pagSegundo.clock.setFixedTime(AGORA);
+        try {
+          await pagSegundo.goto(linkRevogavel);
+          await pagSegundo.getByText('Este convite já foi usado. Peça um novo convite a quem administra a equipe.').waitFor();
+          assert.equal(new URL(pagSegundo.url()).hash, '#/entrar', 'convite já usado é recusado em #/entrar');
+        } finally {
+          await ctxSegundo.close();
+        }
+
+        // Admin sincroniza e vê o selo "Usado", depois revoga o convite emitido em #/convite.
+        await a.getByRole('button', { name: 'Sincronizar agora' }).click();
+        await a.goto(`${base}#/convite`);
+        const linhaAna = a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first();
+        await linhaAna.getByText('Usado', { exact: true }).waitFor();
+        await linhaAna.getByRole('button', { name: 'Revogar' }).click();
+        await a.locator('dialog').getByRole('button', { name: 'Revogar convite' }).click();
+        await linhaAna.getByText('Revogado', { exact: true }).waitFor();
+
+        // Aparelho revogado sincroniza: perde acesso às duas equipes e limpa tudo localmente.
+        await pagRev.getByRole('button', { name: 'Sincronizar agora' }).click();
+        await pagRev.locator('#conteudo').getByText(/Seu convite para .* foi revogado\. O acesso neste aparelho foi encerrado\./).waitFor();
+        assert.equal(await pagRev.getByRole('button', { name: 'Sincronizar agora' }).count(), 0, 'sem equipes conectadas após revogação');
+        assert.equal(await pagRev.getByRole('heading', { level: 2, name: 'Próximos dias de Ana' }).count(), 0, 'dados pessoais removidos');
+
+        // Recarregamento mantém aparelho sem acesso e sem dados.
+        await pagRev.reload();
+        await pagRev.getByText(/Seu convite para .* foi revogado\. O acesso neste aparelho foi encerrado\./).waitFor();
+        assert.equal(await pagRev.getByRole('button', { name: 'Sincronizar agora' }).count(), 0, 'após recarregar continua desconectado');
+
+        // Tentar reabrir o link revogado é bloqueado em #/entrar.
+        await pagRev.goto(linkRevogavel);
+        await pagRev.getByText('Este convite foi revogado. Peça um novo convite a quem administra a equipe.').waitFor();
+        assert.equal(new URL(pagRev.url()).hash, '#/entrar', 'link revogado é recusado em #/entrar');
+      } finally {
+        await ctxRev.close();
+      }
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

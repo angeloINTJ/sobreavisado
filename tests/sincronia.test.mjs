@@ -82,14 +82,14 @@ test('sincronia: a primeira sincronia cria o arquivo cifrado', async () => {
   assert.equal(mesmoConteudo(await escalaNoGitHub(github, a.chave), a.documento), true);
 });
 
-test('sincronia: o arquivo gravado é do formato 4 e exige só a leitura 1, a do widget 0.1.1', async () => {
+test('sincronia: o arquivo gravado é do formato 5 e exige só a leitura 1, a do widget 0.1.1', async () => {
   const github = criarGitHubFalso();
   const a = aparelho(github, gerarChave());
   marcarDia(a, '2026-12-01', 'ana', 10, 'cel-a');
   await sincronizarAparelho(a);
   assert.equal(JSON.parse(github.arquivos.get(CAMINHO).conteudo).formato, 1, 'o envelope da cifra não muda');
   const remoto = await escalaNoGitHub(github, a.chave);
-  assert.equal(remoto.formato, 4);
+  assert.equal(remoto.formato, 5);
   assert.equal(remoto.leitura, 1);
   // A regra que o widget aplica (Escala.java repete leituraExigida): o widget
   // 0.1.1 lê o que exige a leitura 1. O widget 0.1.0, sem essa regra, recusa.

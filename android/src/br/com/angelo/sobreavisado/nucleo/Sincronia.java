@@ -38,6 +38,11 @@ public final class Sincronia {
 
         /** Anota o motivo da falha. Não mexe na escala guardada. */
         void guardarFalha(Resultado falha, long agoraMs);
+
+        /** Apaga a escala guardada e registra a revogação deste convite. */
+        default void revogar(Resultado falha, long agoraMs) {
+            guardarFalha(falha, agoraMs);
+        }
     }
 
     /** Mapeia cada equipe de um convite para o respectivo armazém. */
@@ -65,6 +70,9 @@ public final class Sincronia {
                 false),
         CHAVE_TROCADA("Chave trocada. Peça convite novo.",
                 "A chave da escala mudou. Peça um convite novo a quem cuida da escala.",
+                false),
+        CONVITE_REVOGADO("Convite revogado. Peça convite novo.",
+                "Este convite foi revogado. O acesso neste aparelho foi encerrado. Peça um convite novo a quem cuida da escala.",
                 false),
         ARQUIVO_INVALIDO("Arquivo inválido. Avise quem cuida.",
                 "O arquivo da escala no GitHub não está no formato do app. Avise quem cuida da escala.",
@@ -110,7 +118,11 @@ public final class Sincronia {
         try {
             GitHub.Arquivo arquivo = github.ler(convite);
             escala = Cripto.abrirTexto(arquivo.conteudo, Cripto.chaveDe(convite.chave));
-            Escala.ler(escala); // confere: JSON, objeto, leitura exigida <= Escala.LEITURA (1). O que passa daqui é guardável.
+            java.util.Map<String, Object> documento = Escala.ler(escala); // confere: JSON, objeto, leitura exigida <= Escala.LEITURA (1). O que passa daqui é guardável.
+            if (Escala.conviteRevogado(documento, convite.id)) {
+                armazem.revogar(Resultado.CONVITE_REVOGADO, agoraMs);
+                return Resultado.CONVITE_REVOGADO;
+            }
         } catch (GitHub.ErroDoGitHub e) {
             return falhou(armazem, doGitHub(e.tipo), agoraMs);
         } catch (Cripto.ErroDeCifra e) {
@@ -142,14 +154,25 @@ public final class Sincronia {
         }
         Resultado primeiraFalha = null;
         Resultado falhaTransiente = null;
+        java.util.Set<String> idsRevogados = new java.util.HashSet<>();
         for (Convite equipe : convite.equipes) {
             Resultado resultado = executar(equipe, github, armazem.para(equipe), agoraMs);
+            if (resultado == Resultado.CONVITE_REVOGADO && !equipe.id.isEmpty()) {
+                idsRevogados.add(equipe.id);
+            }
             if (resultado != Resultado.OK) {
                 if (primeiraFalha == null) {
                     primeiraFalha = resultado;
                 }
                 if (falhaTransiente == null && resultado.tentarDeNovo) {
                     falhaTransiente = resultado;
+                }
+            }
+        }
+        if (!idsRevogados.isEmpty()) {
+            for (Convite equipe : convite.equipes) {
+                if (idsRevogados.contains(equipe.id)) {
+                    armazem.para(equipe).revogar(Resultado.CONVITE_REVOGADO, agoraMs);
                 }
             }
         }

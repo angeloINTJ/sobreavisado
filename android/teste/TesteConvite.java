@@ -87,6 +87,8 @@ final class TesteConvite {
                 Teste.igual("app", esperado.get("app"), lido.app);
                 String equipeEsperada = esperado.get("equipe") == null ? "" : (String) esperado.get("equipe");
                 Teste.igual("equipe", equipeEsperada, lido.equipe);
+                String idEsperado = esperado.get("id") == null ? "" : (String) esperado.get("id");
+                Teste.igual("id", idEsperado, lido.id);
                 List<Object> verEsperado = Json.lista(esperado.get("ver"));
                 int totalEsperado = 1 + (verEsperado == null ? 0 : verEsperado.size());
                 Teste.igual("total de equipes", totalEsperado, lido.equipes.size());
@@ -95,6 +97,7 @@ final class TesteConvite {
                     Convite extraLida = lido.equipes.get(1);
                     Teste.igual("extra caminho", extraEsperada.get("caminho"), extraLida.caminho);
                     Teste.igual("extra equipe", extraEsperada.get("equipe"), extraLida.equipe);
+                    Teste.igual("extra id", extraEsperada.get("id") == null ? idEsperado : (String) extraEsperada.get("id"), extraLida.id);
                     Teste.igual("extra herda app", lido.app, extraLida.app);
                 }
             }
@@ -274,6 +277,16 @@ final class TesteConvite {
             Teste.lanca("código entre 4096 e 8192 é aceito como formato (falha na decodificação, não por tamanho)",
                     ErroDeConvite.class, () -> Convite.ler(grande));
             Teste.lanca("código > 8192 é recusado", ErroDeConvite.class, () -> Convite.ler("A".repeat(8193)));
+        });
+        Teste.caso("id do convite válido e inválido", () -> {
+            Convite valido = Convite.ler(codigoCom("id", "conv-123"));
+            Teste.igual("id válido é preservado", "conv-123", valido.id);
+            Convite semId = Convite.ler(Apoio.codigoDoConvite(serializar(bom())));
+            Teste.igual("sem id fica vazio", "", semId.id);
+            Convite invalido = Convite.ler(codigoCom("id", "constructor"));
+            Teste.igual("id reservado é ignorado", "", invalido.id);
+            Convite comEspaco = Convite.ler(codigoCom("id", "id com espaco"));
+            Teste.igual("id com espaço é ignorado", "", comEspaco.id);
         });
     }
 }

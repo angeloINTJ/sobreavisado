@@ -237,6 +237,23 @@ final class Armazenamento {
                         .putString(chaveFalha, falha.name())
                         .apply();
             }
+
+            @Override
+            public void revogar(Resultado falha, long agoraMs) {
+                arquivo.delete();
+                Convite principal = convite();
+                boolean ehPrincipal = principal != null && principal.chaveUnica().equals(equipe.chaveUnica());
+                if (ehPrincipal) {
+                    arquivoLegado().delete();
+                }
+                SharedPreferences.Editor editor = preferencias.edit()
+                        .remove(chaveUltima)
+                        .putString(chaveFalha, falha.name());
+                if (ehPrincipal) {
+                    editor.remove(ULTIMA_SINCRONIA).remove(FALHA);
+                }
+                editor.apply();
+            }
         };
     }
 

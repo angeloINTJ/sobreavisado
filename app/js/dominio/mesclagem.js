@@ -103,6 +103,26 @@ export function venceNoPedido(x, y) {
   return vence(x, y);
 }
 
+function postoDoConvite(registro) {
+  if (registro.revogado) return 2;
+  if (registro.usadoPor !== null) return 1;
+  return 0;
+}
+
+/**
+ * Diz se o convite `x` vence o convite `y`: disponível (0) < usado (1) < revogado (2);
+ * no mesmo posto, vale `vence`.
+ * @param {{revogado: boolean, usadoPor: string|null, t: number, por: string}} x
+ * @param {{revogado: boolean, usadoPor: string|null, t: number, por: string}} y
+ * @returns {boolean}
+ */
+export function venceNoConvite(x, y) {
+  const postoX = postoDoConvite(x);
+  const postoY = postoDoConvite(y);
+  if (postoX !== postoY) return postoX > postoY;
+  return vence(x, y);
+}
+
 /** O vencedor entre dois registros pela ordem `ganha`, qualquer um deles podendo faltar (null). */
 function vencedor(x, y, ganha = vence) {
   if (!x) return y ? structuredClone(y) : null;
@@ -141,5 +161,6 @@ export function mesclar(a, b) {
     feriados: mesclarMapa(a.feriados, b.feriados),
     propostaHora: vencedor(a.propostaHora, b.propostaHora),
     aceitesHora: mesclarMapa(a.aceitesHora, b.aceitesHora),
+    convites: mesclarMapa(a.convites, b.convites, venceNoConvite),
   };
 }

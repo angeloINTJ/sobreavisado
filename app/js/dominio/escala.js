@@ -68,15 +68,24 @@
  * continuam com o mesmo sentido, e o documento continua gravando `leitura: 1`:
  * o widget (0.1.1+) o lê sem precisar mudar a leitura exigida. O PWA 0.3.0
  * recusa o formato 4 e para de sincronizar, sem gravar, até ser atualizado.
+ *
+ * O FORMATO 5
+ * -----------
+ * Soma `convites`, um registro por id de convite emitido ({ pessoa, nome,
+ * superAdmin, criadoEm, usadoPor, usadoEm, revogado, revogadoEm, t, por }).
+ * Cada convite é de uso único (`usadoPor` grava o id do primeiro aparelho que
+ * entrou com ele) e pode ser revogado (`revogado: true`), encerrando a sessão
+ * local na próxima sincronia e bloqueando o link na entrada. Pessoas, dias e
+ * ajustes continuam com o mesmo sentido, e `leitura` continua 1.
  */
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 4;
+export const FORMATO = 5;
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): nos formatos 2, 3 e 4 esses três não mudaram desde o formato 1.
+ * ajustes): nos formatos 2, 3, 4 e 5 esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 
@@ -131,7 +140,7 @@ export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {},
+    propostaHora: null, aceitesHora: {}, convites: {},
   };
 }
 
@@ -326,7 +335,46 @@ function normalizarAceiteHora(pessoa, bruto) {
 }
 
 /**
- * As coleções dos formatos 2, 3 e 4 e quem confere cada registro, a chave junto:
+ * Registro de um convite emitido (formato 5), com estado monotônico de
+ * uso único e revogação: disponível -> usado -> revogado.
+ */
+function normalizarConvite(id, bruto) {
+  if (!ehId(id) || !ehObjeto(bruto)) return null;
+  const pessoa = bruto.pessoa === null ? null : (ehId(bruto.pessoa) ? bruto.pessoa : undefined);
+  if (pessoa === undefined) return null;
+  if (typeof bruto.nome !== 'string') return null;
+  if (typeof bruto.superAdmin !== 'boolean') return null;
+  if (!Number.isSafeInteger(bruto.criadoEm) || bruto.criadoEm < 0) return null;
+  const usadoPor = bruto.usadoPor === null
+    ? null
+    : (typeof bruto.usadoPor === 'string' && bruto.usadoPor.length > 0 && bruto.usadoPor.length <= 64 ? bruto.usadoPor : undefined);
+  if (usadoPor === undefined) return null;
+  if (usadoPor !== null) {
+    if (!Number.isSafeInteger(bruto.usadoEm) || bruto.usadoEm < 0) return null;
+  } else if (bruto.usadoEm !== null) {
+    return null;
+  }
+  if (typeof bruto.revogado !== 'boolean') return null;
+  if (bruto.revogado) {
+    if (!Number.isSafeInteger(bruto.revogadoEm) || bruto.revogadoEm < 0) return null;
+  } else if (bruto.revogadoEm !== null) {
+    return null;
+  }
+  return {
+    pessoa,
+    nome: nomeLimpo(bruto.nome),
+    superAdmin: bruto.superAdmin,
+    criadoEm: bruto.criadoEm,
+    usadoPor,
+    usadoEm: usadoPor !== null ? bruto.usadoEm : null,
+    revogado: bruto.revogado,
+    revogadoEm: bruto.revogado ? bruto.revogadoEm : null,
+    ...carimboDe(bruto),
+  };
+}
+
+/**
+ * As coleções dos formatos 2, 3, 4 e 5 e quem confere cada registro, a chave junto:
  * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa.
  */
 const COLECOES_NOVAS = [
@@ -336,6 +384,7 @@ const COLECOES_NOVAS = [
   ['ausencias', normalizarAusencia],
   ['feriados', normalizarFeriado],
   ['aceitesHora', normalizarAceiteHora],
+  ['convites', normalizarConvite],
 ];
 
 /**
@@ -470,8 +519,38 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.feriados).map((registro) => registro.t),
     documento.propostaHora?.t ?? 0,
     ...Object.values(documento.aceitesHora).map((registro) => registro.t),
+    ...Object.values(documento.convites).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
+}
+
+/** Diz se o convite informado está marcado como revogado no documento. */
+export function conviteRevogado(documento, id) {
+  return ehId(id) && Boolean(documento?.convites && Object.hasOwn(documento.convites, id) && documento.convites[id]?.revogado === true);
+}
+
+/** Diz se o convite informado já foi consumido por algum aparelho. */
+export function conviteUsado(documento, id) {
+  return ehId(id) && Boolean(documento?.convites && Object.hasOwn(documento.convites, id) && documento.convites[id]?.usadoPor !== null);
+}
+
+/** Diz se o convite informado já foi consumido por um aparelho diferente. */
+export function conviteUsadoPorOutro(documento, id, aparelhoId) {
+  return ehId(id) && Boolean(
+    documento?.convites
+    && Object.hasOwn(documento.convites, id)
+    && documento.convites[id]?.usadoPor !== null
+    && documento.convites[id]?.usadoPor !== aparelhoId,
+  );
+}
+
+/** Lista os convites do documento: ativos primeiro, depois mais recentes e desempate por id. */
+export function convitesDoDocumento(documento) {
+  return Object.entries(documento?.convites ?? {})
+    .map(([id, registro]) => ({ id, ...registro }))
+    .sort((a, b) => (a.revogado !== b.revogado ? (a.revogado ? 1 : -1) : 0)
+      || b.criadoEm - a.criadoEm
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /**

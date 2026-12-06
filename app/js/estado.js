@@ -80,8 +80,8 @@ import { ErroDeCifra, cifrar, gerarChave } from './dados/cripto.js';
 import { API_DO_GITHUB, ErroDoGitHub, criarClienteGitHub } from './dados/github.js';
 import { sincronizar } from './dados/sincronia.js';
 import { deBase64Url, paraBase64Url } from './dominio/base64.js';
-import { proximoCarimbo } from './dominio/edicao.js';
-import { ErroDeFormato, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
+import { consumirConvite, proximoCarimbo, revogarTodosConvitesAtivos } from './dominio/edicao.js';
+import { ErroDeFormato, conviteRevogado, conviteUsadoPorOutro, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
 import { mesclar, mesmoConteudo } from './dominio/mesclagem.js';
 import { efetivarHoraPassagem } from './dominio/hora.js';
 import { efetivarPropostas } from './dominio/propostas.js';
@@ -90,6 +90,24 @@ import { efetivarPropostas } from './dominio/propostas.js';
 export const ESPERA_DEPOIS_DE_EDITAR = 1500;
 
 const SINCRONIA_INICIAL = Object.freeze({ sha: null, pendente: false, ultimaEm: null, erro: null });
+
+/** O convite deste aparelho foi revogado por quem administra a equipe. */
+export class ErroDeConviteRevogado extends Error {
+  constructor(mensagem = 'Este convite foi revogado. Peça um novo convite a quem administra a equipe.') {
+    super(mensagem);
+    this.name = 'ErroDeConviteRevogado';
+    this.tipo = 'revogado';
+  }
+}
+
+/** O convite de uso único já foi consumido por outro aparelho (ou antes). */
+export class ErroDeConviteUsado extends Error {
+  constructor(mensagem = 'Este convite já foi usado. Peça um novo convite a quem administra a equipe.') {
+    super(mensagem);
+    this.name = 'ErroDeConviteUsado';
+    this.tipo = 'usado';
+  }
+}
 
 /** A transformação de uma decisão recusou: a rodada para sem gravar, e o motivo volta a quem decidiu. */
 class Recusa extends Error {
@@ -113,7 +131,7 @@ class Recusa extends Error {
 function motivoDaFalha(erro) {
   if (erro instanceof Recusa) return erro.motivo;
   if (erro instanceof ErroDoGitHub) return erro.tipo === 'rede' ? 'sem-rede' : erro.tipo;
-  if (erro instanceof ErroDeCifra || erro instanceof ErroDeFormato) return erro.name;
+  if (erro instanceof ErroDeCifra || erro instanceof ErroDeFormato || erro instanceof ErroDeConviteRevogado || erro instanceof ErroDeConviteUsado) return erro.name;
   return null;
 }
 
@@ -150,6 +168,7 @@ export class Estado extends EventTarget {
     this.rodada = null;
     /** Uma rodada comum foi pedida com outra no ar: ela roda logo depois. */
     this.outraRodada = false;
+    this.ultimoConviteRevogado = null;
     this.temporizador = null;
     /** A fila das mudanças locais (veja o topo): a vez da última que entrou, que nunca falha. */
     this.fila = Promise.resolve();
@@ -340,9 +359,18 @@ export class Estado extends EventTarget {
         documento: enviado,
         cliente: this.cliente(conexao),
         chave: deBase64Url(conexao.chave),
-        aposMesclar: (mesclado) => this.aplicarDecisao(mesclado, transformar),
+        aposMesclar: (mesclado) => {
+          if (conexao.conviteId && (conviteRevogado(mesclado, conexao.conviteId) || conviteUsadoPorOutro(mesclado, conexao.conviteId, this.aparelho.id))) {
+            throw new ErroDeConviteRevogado();
+          }
+          return this.aplicarDecisao(mesclado, transformar);
+        },
       });
     } catch (erro) {
+      if (erro instanceof ErroDeConviteRevogado) {
+        await this.encerrarPorRevogacao(conexao);
+        return { feito: false, motivo: erro.name };
+      }
       const motivo = motivoDaFalha(erro);
       if (motivo === null) throw erro;
       return { feito: false, motivo };
@@ -448,10 +476,19 @@ export class Estado extends EventTarget {
         documento: enviado,
         cliente: this.cliente(conexao),
         chave: deBase64Url(conexao.chave),
-        aposMesclar: (mesclado) => this.efetivar(mesclado, this.relogio()),
+        aposMesclar: (mesclado) => {
+          if (conexao.conviteId && (conviteRevogado(mesclado, conexao.conviteId) || conviteUsadoPorOutro(mesclado, conexao.conviteId, this.aparelho.id))) {
+            throw new ErroDeConviteRevogado();
+          }
+          return this.efetivar(mesclado, this.relogio());
+        },
       });
       if (await this.guardarRodada(conexao, enviado, resultado)) this.avisar(resultado.recebido ? 'recebido' : 'sincronizado');
     } catch (erro) {
+      if (erro instanceof ErroDeConviteRevogado) {
+        await this.encerrarPorRevogacao(conexao);
+        return;
+      }
       await this.naFila(async () => {
         // O erro de uma escala que este aparelho deixou no meio da rodada não é guardado.
         if (this.conexao !== conexao) return;
@@ -497,8 +534,26 @@ export class Estado extends EventTarget {
     const conexaoLimpa = {
       dono: convite.dono, repo: convite.repo, caminho: convite.caminho,
       token: convite.token, chave: convite.chave, app: convite.app || this.conexao?.app,
+      ...(convite.id ? { conviteId: convite.id } : {}),
     };
-    const resultado = await sincronizar({ documento, cliente: this.cliente(conexaoLimpa), chave: deBase64Url(conexaoLimpa.chave) });
+    const resultado = await sincronizar({
+      documento,
+      cliente: this.cliente(conexaoLimpa),
+      chave: deBase64Url(conexaoLimpa.chave),
+      aposMesclar: (mesclado) => {
+        if (!conexaoLimpa.conviteId) return mesclado;
+        const { documento: consumido, motivo } = consumirConvite(mesclado, conexaoLimpa.conviteId, {
+          pessoa: convite.pessoa ?? null,
+          nome: convite.superAdmin ? 'Super administrador' : (convite.pessoaNome || 'Convite aberto'),
+          superAdmin: convite.superAdmin === true,
+          usadoPor: this.aparelho.id,
+          usadoEm: this.relogio().getTime(),
+        }, this.carimboPara(mesclado));
+        if (motivo === 'revogado') throw new ErroDeConviteRevogado();
+        if (motivo === 'usado') throw new ErroDeConviteUsado();
+        return consumido;
+      },
+    });
     await this.adotar(conexaoLimpa, resultado);
     if (convite.superAdmin === true) {
       await this.definirEu(null, { travar: false });
@@ -540,9 +595,11 @@ export class Estado extends EventTarget {
   async trocarChave(token) {
     await this.sincronizarAgora();
     if (this.sincronia.erro) throw new Error(this.sincronia.erro.mensagem);
-    const conexao = { ...this.conexao, token: token || this.conexao.token, chave: paraBase64Url(gerarChave()) };
-    const sha = await this.cliente(conexao).gravar(JSON.stringify(await cifrar(deBase64Url(conexao.chave), this.documento)), this.sincronia.sha);
-    await this.adotar(conexao, { documento: this.documento, sha });
+    const { conviteId: _descartar, ...baseConexao } = this.conexao;
+    const documento = revogarTodosConvitesAtivos(this.documento, this.relogio().getTime(), this.carimbo());
+    const conexao = { ...baseConexao, token: token || this.conexao.token, chave: paraBase64Url(gerarChave()) };
+    const sha = await this.cliente(conexao).gravar(JSON.stringify(await cifrar(deBase64Url(conexao.chave), documento)), this.sincronia.sha);
+    await this.adotar(conexao, { documento, sha });
   }
 
   /**
@@ -577,6 +634,31 @@ export class Estado extends EventTarget {
       this.documento = documentoVazio();
       this.sincronia = { ...SINCRONIA_INICIAL };
       this.avisar('conexao');
+    });
+  }
+
+  /**
+   * Encerra o acesso local quando o convite deste aparelho é revogado: apaga
+   * documento, conexão, sincronia e identidade sem deixar edições pendentes.
+   * @param {object} conexao a conexão que detectou a revogação
+   * @returns {Promise<boolean>}
+   */
+  encerrarPorRevogacao(conexao) {
+    return this.naFila(async () => {
+      if (this.conexao !== conexao) return false;
+      clearTimeout(this.temporizador);
+      const chaves = ['documento', 'conexao', 'sincronia'];
+      if (this.prefixo !== '') chaves.push('eu');
+      await Promise.all(chaves.map((nome) => this.armazem.apagar(this.chave(nome))));
+      this.aparelho = { ...this.aparelho, eu: null, euTravado: false };
+      if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
+      this.conexao = null;
+      this.documento = documentoVazio();
+      this.sincronia = { ...SINCRONIA_INICIAL };
+      this.outraRodada = false;
+      this.ultimoConviteRevogado = conexao?.conviteId ?? null;
+      this.avisar('revogado');
+      return true;
     });
   }
 }

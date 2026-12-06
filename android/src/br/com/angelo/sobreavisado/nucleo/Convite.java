@@ -56,6 +56,7 @@ public final class Convite {
     private static final int MAXIMO_DO_CODIGO = 8192;
     private static final int MAXIMO_DE_VER = 10;
     private static final int MAXIMO_DA_EQUIPE = 40;
+    private static final Pattern ID_CONVITE = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     private static final Pattern TOKEN =
             Pattern.compile("(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})");
     private static final Pattern CHAVE = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -87,11 +88,13 @@ public final class Convite {
     public final String app;
     /** Nome da equipe, ou "" quando não informado. */
     public final String equipe;
+    /** Identificador único do convite para revogação individual, ou "" quando ausente. */
+    public final String id;
     /** Todas as equipes do convite (a principal seguida das extras de `ver`), nunca vazia. */
     public final List<Convite> equipes;
 
     private Convite(String dono, String repo, String caminho, String token, String chave, String app, String equipe,
-            List<Convite> extras) {
+            String id, List<Convite> extras) {
         this.dono = dono;
         this.repo = repo;
         this.caminho = caminho;
@@ -99,6 +102,7 @@ public final class Convite {
         this.chave = chave;
         this.app = app;
         this.equipe = equipe;
+        this.id = idValido(id) ? id : "";
         List<Convite> todas = new ArrayList<>();
         todas.add(this);
         if (extras != null) {
@@ -112,7 +116,8 @@ public final class Convite {
                     break;
                 }
                 if (vistas.add(extra.chaveUnica())) {
-                    todas.add(new Convite(extra.dono, extra.repo, extra.caminho, extra.token, extra.chave, app, extra.equipe, null));
+                    String extraId = !extra.id.isEmpty() ? extra.id : this.id;
+                    todas.add(new Convite(extra.dono, extra.repo, extra.caminho, extra.token, extra.chave, app, extra.equipe, extraId, null));
                 }
             }
         }
@@ -126,7 +131,7 @@ public final class Convite {
      */
     public static Convite criar(String dono, String repo, String caminho, String token, String chave, String app)
             throws ErroDeConvite {
-        return criar(dono, repo, caminho, token, chave, app, "", null);
+        return criar(dono, repo, caminho, token, chave, app, "", "", null);
     }
 
     /**
@@ -136,10 +141,20 @@ public final class Convite {
      */
     public static Convite criar(String dono, String repo, String caminho, String token, String chave, String app,
             String equipe, List<Convite> extras) throws ErroDeConvite {
+        return criar(dono, repo, caminho, token, chave, app, equipe, "", extras);
+    }
+
+    /**
+     * Monta um convite a partir dos campos (com nome de equipe, id opcional e equipes extras).
+     *
+     * @throws ErroDeConvite se algum campo não formaria um convite válido
+     */
+    public static Convite criar(String dono, String repo, String caminho, String token, String chave, String app,
+            String equipe, String id, List<Convite> extras) throws ErroDeConvite {
         if (!camposValidos(dono, repo, caminho, token, chave, app)) {
             throw new ErroDeConvite(INCOMPLETO);
         }
-        return new Convite(dono, repo, caminho, token, chave, app, textoCurto(equipe, MAXIMO_DA_EQUIPE), extras);
+        return new Convite(dono, repo, caminho, token, chave, app, textoCurto(equipe, MAXIMO_DA_EQUIPE), id, extras);
     }
 
     /**
@@ -187,6 +202,7 @@ public final class Convite {
         String chave = Json.texto(dados.get("chave"));
         String app = Json.texto(dados.get("app"));
         String equipe = textoCurto(Json.texto(dados.get("equipe")), MAXIMO_DA_EQUIPE);
+        String id = Json.texto(dados.get("id"));
         if (!camposValidos(dono, repo, caminho, token, chave, app)) {
             throw new ErroDeConvite(INCOMPLETO);
         }
@@ -218,10 +234,11 @@ public final class Convite {
                     continue;
                 }
                 String extraEquipe = textoCurto(Json.texto(mapa.get("equipe")), MAXIMO_DA_EQUIPE);
-                extras.add(new Convite(extraDono, extraRepo, extraCaminho, extraToken, extraChave, app, extraEquipe, null));
+                String extraId = Json.texto(mapa.get("id"));
+                extras.add(new Convite(extraDono, extraRepo, extraCaminho, extraToken, extraChave, app, extraEquipe, extraId, null));
             }
         }
-        return new Convite(dono, repo, caminho, token, chave, app, equipe, extras);
+        return new Convite(dono, repo, caminho, token, chave, app, equipe, id, extras);
     }
 
     /** Identificador único do arquivo da escala no GitHub. */
@@ -257,6 +274,12 @@ public final class Convite {
     }
 
     // ---- Conferências (as mesmas de validarConexao e camposConferidos do JavaScript) ----
+
+    private static boolean idValido(String id) {
+        return id != null && ID_CONVITE.matcher(id).matches()
+                && !"__proto__".equals(id) && !"constructor".equals(id) && !"toString".equals(id)
+                && !"valueOf".equals(id) && !"hasOwnProperty".equals(id);
+    }
 
     private static boolean camposValidos(String dono, String repo, String caminho, String token, String chave, String app) {
         return camposConexaoValidos(dono, repo, caminho, token, chave) && appValido(app);

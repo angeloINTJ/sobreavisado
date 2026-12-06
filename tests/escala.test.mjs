@@ -16,13 +16,14 @@ import { test } from 'node:test';
 
 import { somarDias } from '../app/js/dominio/datas.js';
 import {
-  AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, documentoVazio,
-  leituraExigida, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
+  AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, conviteRevogado,
+  conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio, leituraExigida, maiorCarimbo, nomeDe,
+  normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora'];
+const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora', 'convites'];
 
 /** `quantos` dias seguidos a partir de `inicio`. */
 function seguidos(inicio, quantos) {
@@ -67,7 +68,7 @@ function feriado() {
 
 function valido() {
   return {
-    formato: 4,
+    formato: 5,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -92,6 +93,7 @@ function valido() {
     },
     propostaHora: null,
     aceitesHora: {},
+    convites: {},
   };
 }
 
@@ -115,6 +117,7 @@ function doFormato2() {
   delete documento.feriados;
   delete documento.propostaHora;
   delete documento.aceitesHora;
+  delete documento.convites;
   return documento;
 }
 
@@ -122,7 +125,7 @@ test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {},
+    propostaHora: null, aceitesHora: {}, convites: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -132,10 +135,10 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 4, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 5, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 4);
+  assert.equal(documento.formato, 5);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
@@ -143,23 +146,23 @@ test('escala: o formato 1 vira o formato 4, e os dias dele passam a ser a escala
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 4, a leitura continua 1, e o 5 é recusado', () => {
-  assert.equal(FORMATO, 4);
+test('escala: o formato é o 5, a leitura continua 1, e o 6 é recusado', () => {
+  assert.equal(FORMATO, 5);
   assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 4);
+  assert.equal(documento.formato, 5);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 5 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 6 }), ErroDeFormato);
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 4 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 5 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
-  assert.deepEqual(documento, { ...resto, formato: 4, feriados: {}, propostaHora: null, aceitesHora: {} }, 'o resto fica igual');
+  assert.deepEqual(documento, { ...resto, formato: 5, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {} }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
 
@@ -559,3 +562,46 @@ for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
     }
   });
 }
+
+test('escala: normalizarConvite descarta registros inválidos e helpers leem uso único, revogação e ordem', () => {
+  const bom = {
+    pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 1000,
+    usadoPor: null, usadoEm: null, revogado: false, revogadoEm: null, t: 10, por: 'a',
+  };
+  const usado = {
+    pessoa: 'bruno', nome: 'Bruno', superAdmin: false, criadoEm: 950,
+    usadoPor: 'ap-bruno', usadoEm: 1200, revogado: false, revogadoEm: null, t: 12, por: 'ap-bruno',
+  };
+  const rev = {
+    pessoa: null, nome: 'Super administrador', superAdmin: true, criadoEm: 900,
+    usadoPor: 'ap-1', usadoEm: 1100, revogado: true, revogadoEm: 1500, t: 15, por: 'a',
+  };
+  const bruto = {
+    ...valido(),
+    convites: {
+      c1: bom,
+      c2: usado,
+      c3: rev,
+      ruimPessoa: { ...bom, pessoa: 'constructor' },
+      ruimNome: { ...bom, nome: 123 },
+      ruimSuper: { ...bom, superAdmin: 'sim' },
+      ruimCriado: { ...bom, criadoEm: -1 },
+      ruimUsadoVazio: { ...bom, usadoPor: '', usadoEm: 123 },
+      ruimUsadoSemData: { ...bom, usadoPor: 'ap-2', usadoEm: null },
+      ruimNaoUsadoComData: { ...bom, usadoPor: null, usadoEm: 123 },
+      ruimRev: { ...bom, revogado: true, revogadoEm: null },
+      ruimAtivoComRevEm: { ...bom, revogado: false, revogadoEm: 123 },
+    },
+  };
+  const norm = normalizarDocumento(bruto);
+  assert.deepEqual(Object.keys(norm.convites).sort(), ['c1', 'c2', 'c3']);
+  assert.equal(conviteUsado(norm, 'c1'), false);
+  assert.equal(conviteUsado(norm, 'c2'), true);
+  assert.equal(conviteUsadoPorOutro(norm, 'c2', 'ap-bruno'), false);
+  assert.equal(conviteUsadoPorOutro(norm, 'c2', 'ap-outro'), true);
+  assert.equal(conviteRevogado(norm, 'c2'), false);
+  assert.equal(conviteRevogado(norm, 'c3'), true);
+  assert.equal(conviteRevogado(norm, 'inexistente'), false);
+  assert.equal(maiorCarimbo({ ...documentoVazio(), convites: { c3: rev } }), 15);
+  assert.deepEqual(convitesDoDocumento(norm).map((c) => c.id), ['c1', 'c2', 'c3'], 'ativos vêm antes dos revogados');
+});

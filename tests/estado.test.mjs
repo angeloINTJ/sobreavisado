@@ -27,12 +27,12 @@ import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
 import { ErroDeCifra, cifrar, decifrar, gerarChave } from '../app/js/dados/cripto.js';
 import { deBase64Url } from '../app/js/dominio/base64.js';
 import { diasDoMes } from '../app/js/dominio/datas.js';
-import { atribuirDias, ficarComDia, salvarPessoa, tirarDoRevezamento } from '../app/js/dominio/edicao.js';
+import { atribuirDias, ficarComDia, registrarConvite, revogarConvite, salvarPessoa, tirarDoRevezamento } from '../app/js/dominio/edicao.js';
 import { FORMATO, documentoVazio } from '../app/js/dominio/escala.js';
 import { mesmoConteudo } from '../app/js/dominio/mesclagem.js';
 import { aceitarPedido, cancelarPedido } from '../app/js/dominio/pedidos.js';
 import { aceitarProposta, salvarProposta } from '../app/js/dominio/propostas.js';
-import { ESPERA_DEPOIS_DE_EDITAR, Estado } from '../app/js/estado.js';
+import { ESPERA_DEPOIS_DE_EDITAR, ErroDeConviteRevogado, ErroDeConviteUsado, Estado } from '../app/js/estado.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
 const APP = 'http://localhost:8080/';
@@ -1040,4 +1040,99 @@ test('estado: com o GitHub mudo, a decisão desiste no limite de tempo com sem-r
   mudo = false;
   assert.deepEqual(await bruno.decidir(aceitarTroca('bruno')), { feito: true, motivo: null }, 'a fila não ficou presa');
   assert.equal((await remoto(github, bruno)).pedidos.troca.estado, 'aceito');
+});
+
+test('estado: convite revogado é recusado na entrada, apaga o aparelho na sincronia sem subir edições e bloqueia decisões', async () => {
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  await ana.editar((doc, c) => registrarConvite(doc, 'cid-bruno', { pessoa: 'bruno', nome: 'Bruno', criadoEm: 100 }, c));
+  await ana.sincronizarAgora();
+
+  // Bruno entra pelo convite ativo e cria uma edição local pendente.
+  const bruno = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await bruno.carregar();
+  await bruno.entrarComConvite({ ...ana.conexao, id: 'cid-bruno', pessoa: 'bruno' });
+  assert.equal(bruno.conexao.conviteId, 'cid-bruno');
+  assert.equal(bruno.aparelho.eu, 'bruno');
+  assert.equal(bruno.aparelho.euTravado, true);
+
+  // Ana revoga o convite de Bruno e sincroniza.
+  await ana.editar((doc, c) => revogarConvite(doc, 'cid-bruno', 500, c));
+  await ana.sincronizarAgora();
+
+  // Bruno tenta editar offline e sincronizar: a sincronia aborta antes do PUT e limpa o aparelho.
+  await bruno.editar((doc, c) => salvarPessoa(doc, 'intruso', { nome: 'Intruso' }, c));
+  const gravacoesAntes = puts(github);
+  const avisos = avisosDe(bruno);
+  await bruno.sincronizarAgora();
+
+  assert.equal(puts(github), gravacoesAntes, 'aparelho revogado nunca grava no GitHub');
+  assert.equal(bruno.ligada, false, 'conexão apagada');
+  assert.equal(bruno.aparelho.eu, null, 'identidade limpa');
+  assert.equal(bruno.aparelho.euTravado, false);
+  assert.equal(Object.keys(bruno.documento.pessoas).length, 0, 'documento local apagado');
+  assert.equal(avisos.includes('revogado'), true);
+  assert.equal((await remoto(github, ana)).pessoas.intruso, undefined, 'edição do aparelho revogado não subiu');
+
+  // Reabrir o link revogado é recusado sem adotar nem gravar.
+  const outro = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await outro.carregar();
+  await assert.rejects(() => outro.entrarComConvite({ ...ana.conexao, id: 'cid-bruno', pessoa: 'bruno' }), ErroDeConviteRevogado);
+  assert.equal(outro.ligada, false);
+
+  // Convite de uso único: terceiro aparelho (e até o mesmo aparelho após sair) não consegue reutilizar o mesmo id.
+  await ana.editar((doc, c) => registrarConvite(doc, 'cid-unico', { pessoa: 'bruno', nome: 'Bruno', criadoEm: 100 }, c));
+  await ana.sincronizarAgora();
+  const primeiro = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await primeiro.carregar();
+  await primeiro.entrarComConvite({ ...ana.conexao, id: 'cid-unico', pessoa: 'bruno' });
+  assert.equal((await remoto(github, ana)).convites['cid-unico'].usadoPor, primeiro.aparelho.id);
+
+  const segundo = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await segundo.carregar();
+  await assert.rejects(() => segundo.entrarComConvite({ ...ana.conexao, id: 'cid-unico', pessoa: 'bruno' }), ErroDeConviteUsado);
+  assert.equal(segundo.ligada, false);
+
+  await primeiro.sair();
+  await assert.rejects(() => primeiro.entrarComConvite({ ...ana.conexao, id: 'cid-unico', pessoa: 'bruno' }), ErroDeConviteUsado);
+  assert.equal(primeiro.ligada, false);
+
+  // Corrida simultânea pelo mesmo convite de uso único (CAS): apenas um vence.
+  await ana.editar((doc, c) => registrarConvite(doc, 'cid-corrida', { nome: 'Aberto', criadoEm: 100 }, c));
+  await ana.sincronizarAgora();
+  const c1 = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  const c2 = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await Promise.all([c1.carregar(), c2.carregar()]);
+  const resultadosCorrida = await Promise.allSettled([
+    c1.entrarComConvite({ ...ana.conexao, id: 'cid-corrida' }),
+    c2.entrarComConvite({ ...ana.conexao, id: 'cid-corrida' }),
+  ]);
+  const sucessos = resultadosCorrida.filter((r) => r.status === 'fulfilled');
+  const falhas = resultadosCorrida.filter((r) => r.status === 'rejected');
+  assert.equal(sucessos.length, 1);
+  assert.equal(falhas.length, 1);
+  assert.ok(falhas[0].reason instanceof ErroDeConviteUsado);
+
+  // Decisão em aparelho revogado também aborta sem gravar e limpa a cópia local.
+  const carla = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await carla.carregar();
+  await ana.editar((doc, c) => registrarConvite(doc, 'cid-carla', { pessoa: 'carla', nome: 'Carla', criadoEm: 100 }, c));
+  await ana.sincronizarAgora();
+  await carla.entrarComConvite({ ...ana.conexao, id: 'cid-carla', pessoa: 'carla' });
+  await ana.editar((doc, c) => revogarConvite(doc, 'cid-carla', 600, c));
+  await ana.sincronizarAgora();
+
+  const decisao = await carla.decidir((doc, c, agora) => ficarComDia(doc, 'carla', '2026-12-20', agora, c));
+  assert.deepEqual(decisao, { feito: false, motivo: 'ErroDeConviteRevogado' });
+  assert.equal(carla.ligada, false);
+});
+
+test('estado: trocarChave revoga convites ativos e limpa conviteId da conexão atual', async () => {
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  ana.conexao = { ...ana.conexao, conviteId: 'cid-proprio' };
+  await ana.editar((doc, c) => registrarConvite(doc, 'cid-1', { nome: 'Colega', criadoEm: 100 }, c));
+  await ana.trocarChave();
+  assert.equal(ana.documento.convites['cid-1'].revogado, true);
+  assert.equal(Object.hasOwn(ana.conexao, 'conviteId'), false);
 });

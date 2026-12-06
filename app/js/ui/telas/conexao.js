@@ -17,10 +17,12 @@
  */
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
-import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
-import { primeiroNome } from '../../dominio/textos.js';
+import { registrarConvite, revogarConvite } from '../../dominio/edicao.js';
+import { convitesDoDocumento, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import { dataHoraCurta, primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
-import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
+import { novoId } from '../../estado.js';
+import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao, selo } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { podeEditarEquipe } from '../hora.js';
 import {
@@ -58,11 +60,13 @@ export function dadosParaWidget(ctx) {
       caminho: entrada.estado.conexao.caminho,
       token: entrada.estado.conexao.token,
       chave: entrada.estado.conexao.chave,
+      ...(entrada.estado.conexao.conviteId ? { id: entrada.estado.conexao.conviteId } : {}),
       ...(entrada.nome ? { equipe: entrada.nome } : {}),
     }));
   const incluirNomePrincipal = Boolean(principal.nome && ((equipes && equipes.todas.length > 1) || extras.length > 0));
   return {
     ...principal.estado.conexao,
+    ...(principal.estado.conexao.conviteId ? { id: principal.estado.conexao.conviteId } : {}),
     app: principal.estado.conexao.app || enderecoDoApp(),
     ...(incluirNomePrincipal ? { equipe: principal.nome } : {}),
     ...(extras.length > 0 ? { ver: extras } : {}),
@@ -123,6 +127,7 @@ export function telaConectar(ctx) {
     const voltar = emCurso(enviar, 'Ligando…');
     try {
       await estado.conectar(dados, enderecoDoApp());
+      await equipes?.limparAvisoRevogacao?.();
       avisar('Escala ligada ao GitHub. Agora convide os colegas.');
       ctx.navegar('#/convite');
     } catch (erro) {
@@ -176,6 +181,9 @@ export function telaConvite(ctx) {
   const caixaSuperAdmin = podeSuperAdmin ? h('input', { type: 'checkbox', name: 'superAdmin' }) : null;
   const ajudaVer = h('p', { class: 'campo-ajuda' });
   const lugarAcoes = h('div', { class: 'acoes' });
+  const lugarEmitidos = h('div');
+  let idAtual = novoId();
+  let registradoAtual = false;
 
   const pessoaEscolhida = () => {
     const id = seletorPessoa ? seletorPessoa.value : '';
@@ -192,9 +200,11 @@ export function telaConvite(ctx) {
           token: entrada.estado.conexao.token,
           chave: entrada.estado.conexao.chave,
           equipe: entrada.nome,
+          id: idAtual,
         }));
       return {
         ...conexaoAtual,
+        id: idAtual,
         ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
         superAdmin: true,
         ...(ver.length > 0 ? { ver } : {}),
@@ -210,12 +220,14 @@ export function telaConvite(ctx) {
         token: entrada.estado.conexao.token,
         chave: entrada.estado.conexao.chave,
         equipe: entrada.nome,
+        id: idAtual,
       }));
     const perms = caixasPerms
       .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
       .map(({ perm }) => perm.id);
     return {
       ...conexaoAtual,
+      id: idAtual,
       ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
       ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
       perms,
@@ -253,6 +265,104 @@ export function telaConvite(ctx) {
     }
   };
 
+  const desenharEmitidos = () => {
+    const lista = convitesDoDocumento(estado.documento);
+    if (lista.length === 0) {
+      preencher(lugarEmitidos, h('p', { class: 'apoio-texto' },
+        'Os convites copiados, compartilhados ou enviados pelo WhatsApp aparecem aqui para você acompanhar ou revogar.'));
+      return;
+    }
+    preencher(lugarEmitidos,
+      h('ul', { class: 'lista' }, lista.map((item) => {
+        const ehDesteAparelho = !item.revogado && item.id === estado.conexao?.conviteId;
+        const tituloItem = item.superAdmin
+          ? 'Super administrador'
+          : (item.pessoa ? nomeDe(estado.documento, item.pessoa) : (item.nome || 'Convite aberto'));
+        const partesDetalhe = [`Criado em ${dataHoraCurta(new Date(item.criadoEm))}`];
+        if (item.usadoEm !== null) partesDetalhe.push(`Usado em ${dataHoraCurta(new Date(item.usadoEm))}`);
+        if (item.revogado && item.revogadoEm !== null) partesDetalhe.push(`Revogado em ${dataHoraCurta(new Date(item.revogadoEm))}`);
+        const detalhe = partesDetalhe.join(' · ');
+        const revogar = !item.revogado && !ehDesteAparelho && botao({
+          rotulo: 'Revogar',
+          peso: 'destrutivo',
+          icone: 'fechar',
+          aoClicar: async () => {
+            if (!(await confirmar({
+              titulo: 'Revogar este convite?',
+              texto: 'Quem entrou usando este convite perde totalmente o acesso à escala na próxima sincronia e o link deixa de funcionar.',
+              rotulo: 'Revogar convite',
+              destrutivo: true,
+            }))) return;
+            const agora = (ctx.agora instanceof Date ? ctx.agora : new Date()).getTime();
+            await estado.editar((doc, carimbo) => revogarConvite(doc, item.id, agora, carimbo));
+            if (equipes) {
+              for (const entrada of equipes.todas) {
+                if (entrada.id === equipes.ativa.id || !entrada.estado.ligada) continue;
+                if (!podeEditarEquipe(ctx, entrada.id)) continue;
+                if (!Object.hasOwn(entrada.estado.documento.convites, item.id)) continue;
+                await entrada.estado.editar((doc, carimbo) => revogarConvite(doc, item.id, agora, carimbo));
+              }
+            }
+            desenharEmitidos();
+            await (equipes ? equipes.sincronizarTodas() : estado.sincronizarAgora());
+            avisar('Convite revogado. Quem entrou por ele perde o acesso na próxima sincronia.');
+          },
+        });
+        const seloEstado = item.revogado
+          ? selo('Revogado', 'perigo')
+          : (ehDesteAparelho
+            ? selo('Este aparelho', 'positivo')
+            : (item.usadoPor !== null ? selo('Usado', 'alerta') : selo('Disponível', 'positivo')));
+        return h('li', { class: 'convite-linha', dataset: { revogado: item.revogado ? 'true' : null } },
+          h('div', { class: 'convite-info' },
+            h('strong', { class: 'item-titulo' }, tituloItem),
+            h('span', { class: 'apoio-texto' }, detalhe),
+          ),
+          h('div', { class: 'acoes' },
+            seloEstado,
+            revogar,
+          ),
+        );
+      })),
+    );
+  };
+
+  const registrarAtual = async () => {
+    if (registradoAtual) return;
+    registradoAtual = true;
+    const id = idAtual;
+    const superAtivo = Boolean(caixaSuperAdmin?.checked && podeSuperAdmin);
+    const escolhida = superAtivo ? null : pessoaEscolhida();
+    const nomeBase = superAtivo ? 'Super administrador' : (escolhida ? escolhida.nome : 'Convite aberto');
+    const criadoEm = (ctx.agora instanceof Date ? ctx.agora : new Date()).getTime();
+    // Gira imediatamente para um novo id de uso único, mantendo as opções marcadas no formulário.
+    idAtual = novoId();
+    registradoAtual = false;
+    desenharAcoes();
+    await estado.editar((doc, carimbo) => registrarConvite(doc, id, {
+      pessoa: escolhida?.id ?? null,
+      nome: nomeBase,
+      superAdmin: superAtivo,
+      criadoEm,
+    }, carimbo));
+    if (equipes) {
+      const extrasSelecionadas = superAtivo
+        ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id))
+        : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada }) => entrada);
+      for (const entrada of extrasSelecionadas) {
+        if (!podeEditarEquipe(ctx, entrada.id)) continue;
+        await entrada.estado.editar((doc, carimbo) => registrarConvite(doc, id, {
+          pessoa: null,
+          nome: superAtivo ? 'Super administrador' : `${nomeBase} (consulta)`,
+          superAdmin: superAtivo,
+          criadoEm,
+        }, carimbo));
+      }
+    }
+    desenharEmitidos();
+    await (equipes ? equipes.sincronizarTodas() : estado.sincronizarAgora()).catch(() => {});
+  };
+
   const desenharAcoes = () => {
     const superAtivo = Boolean(caixaSuperAdmin?.checked);
     const escolhida = superAtivo ? null : pessoaEscolhida();
@@ -274,6 +384,7 @@ export function telaConvite(ctx) {
     const copiar = async () => {
       try {
         await navigator.clipboard.writeText(link);
+        await registrarAtual().catch(() => {});
         avisar('Convite copiado. Cole na conversa do WhatsApp.');
       } catch {
         avisar('Não foi possível copiar. Use "Compartilhar convite".');
@@ -284,12 +395,14 @@ export function telaConvite(ctx) {
       peso: 'primario', icone: 'mensagem',
       href: linkDoWhatsApp(escolhida.telefone, `${texto}\n${link}`),
       alvo: '_blank',
+      aoClicar: () => { registrarAtual().catch(() => {}); },
     });
     const compartilhar = typeof navigator.share === 'function' && botao({
       rotulo: 'Compartilhar convite', peso: whatsapp ? 'secundario' : 'primario', icone: 'compartilhar',
       aoClicar: async () => {
         try {
           await navigator.share({ title: 'Escala do sobreaviso', text: texto, url: link });
+          await registrarAtual().catch(() => {});
         } catch (erro) {
           if (erro?.name !== 'AbortError') avisar('Não foi possível compartilhar. Use "Copiar convite".');
         }
@@ -302,12 +415,18 @@ export function telaConvite(ctx) {
     );
   };
 
-  if (seletorPessoa) seletorPessoa.addEventListener('change', desenharAcoes);
-  for (const { caixa } of caixasVer) caixa.addEventListener('change', desenharAcoes);
-  for (const { caixa } of caixasPerms) caixa.addEventListener('change', desenharAcoes);
+  const aoAlterarOpcoes = () => {
+    idAtual = novoId();
+    registradoAtual = false;
+    desenharAcoes();
+  };
+
+  if (seletorPessoa) seletorPessoa.addEventListener('change', aoAlterarOpcoes);
+  for (const { caixa } of caixasVer) caixa.addEventListener('change', aoAlterarOpcoes);
+  for (const { caixa } of caixasPerms) caixa.addEventListener('change', aoAlterarOpcoes);
   caixaSuperAdmin?.addEventListener('change', () => {
     sincronizarModoSuperAdmin();
-    desenharAcoes();
+    aoAlterarOpcoes();
   });
   const aplicarPerfil = (todas) => {
     if (caixaSuperAdmin) {
@@ -315,18 +434,21 @@ export function telaConvite(ctx) {
       sincronizarModoSuperAdmin();
     }
     for (const { perm, caixa } of caixasPerms) caixa.checked = todas ? true : perm.padrao;
-    desenharAcoes();
+    aoAlterarOpcoes();
   };
   desenharAcoes();
+  desenharEmitidos();
 
   const dadosWidget = dadosParaWidget(ctx);
   const variasEquipesNoWidget = Boolean(dadosWidget?.ver?.length);
   return {
     titulo,
     formulario: true,
+    preservarNaEdicao: true,
+    aoReceber: desenharEmitidos,
     conteudo: [
       cabeca,
-      faixa('O convite é uma senha: quem tiver o link lê e edita o que for liberado aqui. Mande só para quem está no revezamento.', 'alerta'),
+      faixa('O convite é uma senha de uso único: vale para um aparelho e pode ser revogado abaixo. Mande só para quem está no revezamento.', 'alerta'),
       h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular já entra na escala direto e pode instalar o app na tela inicial.'),
       seletorPessoa && h('div', { class: 'campo' },
         h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
@@ -352,6 +474,13 @@ export function telaConvite(ctx) {
           ? 'Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.'
           : 'Você só pode liberar permissões que este aparelho possui. Tudo que ficar desmarcado fica invisível e bloqueado no aparelho do convidado.')),
       lugarAcoes,
+      secao('Convites emitidos',
+        lugarEmitidos,
+        h('p', { class: 'apoio-texto' },
+          'Revogar encerra o acesso no app e no widget e bloqueia o link. ',
+          podeVer(ctx, 'sincronia')
+            ? ['Se o link vazou fora do app, use também ', h('a', { href: '#/ajustes/sincronia' }, 'Trocar a chave'), '.']
+            : 'Se o link vazou fora do app, peça para quem administra trocar a chave em Sincronia.')),
       /Android/i.test(navigator.userAgent) && dadosWidget && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, variasEquipesNoWidget
           ? 'Com o app do widget instalado, este botão entrega a ele todas as equipes conectadas neste aparelho.'

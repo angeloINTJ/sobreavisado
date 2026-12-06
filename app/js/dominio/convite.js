@@ -54,9 +54,14 @@ const MAXIMO_DE_VER = 10;
 const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/;
 const CHAVE = /^[A-Za-z0-9_-]{43}$/;
 const ID_PESSOA = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_CONVITE = /^[A-Za-z0-9_-]{1,40}$/;
 
 function pessoaValida(valor) {
   return typeof valor === 'string' && ID_PESSOA.test(valor) && !(valor in Object.prototype);
+}
+
+function conviteIdValido(valor) {
+  return typeof valor === 'string' && ID_CONVITE.test(valor) && !(valor in Object.prototype);
 }
 
 function textoCurto(valor, maximo) {
@@ -109,6 +114,7 @@ function camposDaConexao(dados) {
     && typeof chave === 'string' && CHAVE.test(chave) && deBase64Url(chave).length === 32;
   if (!valido) return null;
   const item = { dono, repo, caminho, token, chave };
+  if (conviteIdValido(dados?.id)) item.id = dados.id;
   const equipe = textoCurto(dados?.equipe, 40);
   if (equipe) item.equipe = equipe;
   return item;
@@ -126,6 +132,7 @@ function camposConferidos(dados) {
     chave: conexao.chave,
     app: dados.app,
   };
+  if (conexao.id) base.id = conexao.id;
   const superAdmin = dados?.superAdmin === true;
   if (superAdmin) {
     base.superAdmin = true;
@@ -188,6 +195,21 @@ export function linkDoConvite(dados) {
  * @returns {string}
  */
 export function linkParaWidget(dados) {
+  const idPrincipal = conviteIdValido(dados?.id) ? dados.id : (conviteIdValido(dados?.conviteId) ? dados.conviteId : undefined);
+  const ver = Array.isArray(dados?.ver) && dados.ver.length > 0
+    ? dados.ver.map((item) => {
+      const idExtra = conviteIdValido(item?.id) ? item.id : (conviteIdValido(item?.conviteId) ? item.conviteId : undefined);
+      return {
+        dono: item.dono,
+        repo: item.repo,
+        caminho: item.caminho,
+        token: item.token,
+        chave: item.chave,
+        ...(item.equipe ? { equipe: item.equipe } : {}),
+        ...(idExtra ? { id: idExtra } : {}),
+      };
+    })
+    : undefined;
   const base = {
     dono: dados.dono,
     repo: dados.repo,
@@ -195,8 +217,9 @@ export function linkParaWidget(dados) {
     token: dados.token,
     chave: dados.chave,
     app: dados.app,
+    ...(idPrincipal ? { id: idPrincipal } : {}),
     ...(dados?.equipe ? { equipe: dados.equipe } : {}),
-    ...(Array.isArray(dados?.ver) && dados.ver.length > 0 ? { ver: dados.ver } : {}),
+    ...(ver ? { ver } : {}),
   };
   return `intent://convite/${criarConvite(base)}#Intent;scheme=sobreavisado;package=${PACOTE_ANDROID};end`;
 }

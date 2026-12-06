@@ -136,6 +136,15 @@ public class Sincronizador extends JobService {
                     }
                 }
             }
+
+            @Override
+            public void revogar(Sincronia.Resultado falha, long agoraMs) {
+                synchronized (Armazenamento.TRAVA_DO_CONVITE) {
+                    if (codigoUsado != null && codigoUsado.equals(armazenamento.codigoDoConvite())) {
+                        destino.revogar(falha, agoraMs);
+                    }
+                }
+            }
         };
     }
 

@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { documentoVazio, normalizarDocumento } from '../app/js/dominio/escala.js';
-import { canonico, mesclar, mesmoConteudo, venceNoPedido } from '../app/js/dominio/mesclagem.js';
+import { canonico, mesclar, mesmoConteudo, venceNoConvite, venceNoPedido } from '../app/js/dominio/mesclagem.js';
 import { sorteador } from './apoio/sorteio.mjs';
 
 const pessoa = (nome, t, por, extra = {}) => ({ nome, telefone: '', foto: null, ordem: 0, removida: false, t, por, ...extra });
@@ -171,7 +171,7 @@ const VAGO = fevereiro(() => null);
  * sorteados do mesmo, eles deslocariam o sorteio de tudo o que vem depois, e
  * os casos de antes do formato 3 deixariam de sair iguais.
  */
-function copiaSorteada(sorte, sorteDosFeriados) {
+function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites) {
   const ids = ['ana', 'bruno', 'carla'];
   const aparelhos = ['a', 'b', 'c'];
   const carimbo = () => ({ t: sorte.inteiro(4), por: sorte.escolher(aparelhos) });
@@ -228,13 +228,33 @@ function copiaSorteada(sorte, sorteDosFeriados) {
       };
     }
   }
-  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados });
+  const convites = {};
+  for (const id of ['c1', 'c2']) {
+    if (sorteDosConvites.inteiro(2)) {
+      const usado = Boolean(sorteDosConvites.inteiro(2));
+      const revogado = Boolean(sorteDosConvites.inteiro(2));
+      convites[id] = {
+        pessoa: sorteDosConvites.escolher([...ids, null]),
+        nome: sorteDosConvites.escolher(['Ana', 'Convite aberto']),
+        superAdmin: Boolean(sorteDosConvites.inteiro(2)),
+        criadoEm: 100,
+        usadoPor: usado ? sorteDosConvites.escolher(aparelhos) : null,
+        usadoEm: usado ? 150 : null,
+        revogado,
+        revogadoEm: revogado ? 200 : null,
+        t: sorteDosConvites.inteiro(4),
+        por: sorteDosConvites.escolher(aparelhos),
+      };
+    }
+  }
+  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados, convites });
 }
 
 test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', () => {
   const sorte = sorteador(20261203);
   const sorteDosFeriados = sorteador(20270101);
-  const sortear = () => copiaSorteada(sorte, sorteDosFeriados);
+  const sorteDosConvites = sorteador(20270202);
+  const sortear = () => copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites);
   // O sorteio só põe a ordem dos pedidos à prova se o mesmo pedido aparece em
   // estados diferentes nas duas cópias, e se todos os estados aparecem; a dos
   // feriados, se o mesmo dia aparece diferente nas duas, ligado e desligado.
@@ -298,4 +318,21 @@ test('mesclagem: um estado de pedido com nome herdado de Object.prototype não t
   const novo = pedido('constructor', 9, 'a');
   assert.equal(venceNoPedido(novo, velho), true);
   assert.equal(venceNoPedido(velho, novo), false);
+});
+
+test('mesclagem: convite segue ordem monotônica disponível < usado < revogado independente do carimbo', () => {
+  const ativo = { pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 10, usadoPor: null, usadoEm: null, revogado: false, revogadoEm: null, t: 99, por: 'z' };
+  const usado = { ...ativo, usadoPor: 'ap-1', usadoEm: 15, t: 5 };
+  const revogado = { ...ativo, revogado: true, revogadoEm: 20, t: 1, por: 'a' };
+  assert.equal(venceNoConvite(usado, ativo), true);
+  assert.equal(venceNoConvite(ativo, usado), false);
+  assert.equal(venceNoConvite(revogado, usado), true);
+  assert.equal(venceNoConvite(usado, revogado), false);
+  assert.equal(venceNoConvite(revogado, ativo), true);
+  const a = doc({ convites: { c1: ativo } });
+  const b = doc({ convites: { c1: usado } });
+  const c = doc({ convites: { c1: revogado } });
+  assert.equal(mesclar(a, b).convites.c1.usadoPor, 'ap-1');
+  assert.equal(mesclar(b, c).convites.c1.revogado, true);
+  assert.equal(mesclar(c, b).convites.c1.revogado, true);
 });

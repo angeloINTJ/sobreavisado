@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, definirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarPessoa, tirarDoRevezamento,
+  atribuirDias, consumirConvite, definirDias, ficarComDia, proximoCarimbo, registrarConvite, removerPessoa,
+  reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos, salvarAjustes, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -309,4 +310,43 @@ test('edição: definirDias recusa dia inválido e pessoa desconhecida sem alter
     assert.equal(pessoaRuim.documento, doc, id);
     assert.equal(pessoaRuim.motivo, 'Escolha uma pessoa cadastrada na escala.', id);
   }
+});
+
+test('edição: registrarConvite, consumirConvite, revogarConvite e revogarTodosConvitesAtivos mantêm uso único e revogação', () => {
+  const doc = congelar({ ...base2(), convites: {} });
+  const comConvite = registrarConvite(doc, 'conv-1', { pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 100 }, C);
+  assert.deepEqual(comConvite.convites['conv-1'], {
+    pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 100,
+    usadoPor: null, usadoEm: null, revogado: false, revogadoEm: null, t: 200, por: 'eu',
+  });
+  const consumido = consumirConvite(comConvite, 'conv-1', { usadoPor: 'ap-ana', usadoEm: 250 }, { t: 202, por: 'ap-ana' });
+  assert.equal(consumido.motivo, null);
+  assert.equal(consumido.documento.convites['conv-1'].usadoPor, 'ap-ana');
+  assert.equal(consumido.documento.convites['conv-1'].usadoEm, 250);
+  // Reusar o mesmo convite recusa com 'usado'.
+  const reuso = consumirConvite(consumido.documento, 'conv-1', { usadoPor: 'ap-outro', usadoEm: 260 }, { t: 203, por: 'ap-outro' });
+  assert.equal(reuso.motivo, 'usado');
+  assert.equal(reuso.documento, consumido.documento);
+  // Registrar de novo um id já usado não limpa usadoPor.
+  assert.equal(registrarConvite(consumido.documento, 'conv-1', { pessoa: 'ana', nome: 'Ana', criadoEm: 270 }, { t: 204, por: 'eu' }), consumido.documento);
+
+  // Consumir convite ainda não registrado no documento cria o registro já consumido.
+  const naoRegistrado = consumirConvite(consumido.documento, 'conv-novo', { nome: 'Novo', usadoPor: 'ap-2', usadoEm: 280 }, { t: 204, por: 'ap-2' });
+  assert.equal(naoRegistrado.motivo, null);
+  assert.equal(naoRegistrado.documento.convites['conv-novo'].usadoPor, 'ap-2');
+
+  const comSegundo = registrarConvite(consumido.documento, 'conv-2', { nome: 'Convite aberto', criadoEm: 120 }, { t: 205, por: 'eu' });
+  const revogado = revogarConvite(comSegundo, 'conv-1', 300, { t: 210, por: 'eu' });
+  assert.equal(revogado.convites['conv-1'].revogado, true);
+  assert.equal(revogado.convites['conv-1'].revogadoEm, 300);
+  assert.equal(revogado.convites['conv-1'].usadoPor, 'ap-ana');
+  // Consumir e registrar um id revogado são recusados.
+  assert.equal(consumirConvite(revogado, 'conv-1', { usadoPor: 'ap-3', usadoEm: 350 }, { t: 215, por: 'ap-3' }).motivo, 'revogado');
+  assert.equal(registrarConvite(revogado, 'conv-1', { pessoa: 'ana', nome: 'Ana', criadoEm: 400 }, { t: 220, por: 'eu' }), revogado);
+  // Revogar todos os ativos revoga apenas conv-2 e preserva conv-1.
+  const todosRevogados = revogarTodosConvitesAtivos(revogado, 500, { t: 230, por: 'eu' });
+  assert.equal(todosRevogados.convites['conv-1'].revogadoEm, 300);
+  assert.equal(todosRevogados.convites['conv-2'].revogado, true);
+  assert.equal(todosRevogados.convites['conv-2'].revogadoEm, 500);
+  assert.equal(revogarTodosConvitesAtivos(todosRevogados, 600, { t: 240, por: 'eu' }), todosRevogados);
 });

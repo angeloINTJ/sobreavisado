@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
-import { ficarComDia, salvarPessoa } from '../app/js/dominio/edicao.js';
+import { ficarComDia, registrarConvite, revogarConvite, salvarPessoa } from '../app/js/dominio/edicao.js';
 import { documentoVazio } from '../app/js/dominio/escala.js';
 import { criarPedido } from '../app/js/dominio/pedidos.js';
 import { Equipes, arquivoSugerido, nomeSugeridoDoCaminho } from '../app/js/equipes.js';
-import { Estado } from '../app/js/estado.js';
+import { ErroDeConviteRevogado, ErroDeConviteUsado, Estado } from '../app/js/estado.js';
 import { criarGitHubFalso } from './apoio/github_falso.mjs';
 
 test('arquivoSugerido e nomeSugeridoDoCaminho geram nomes limpos', () => {
@@ -163,7 +163,7 @@ test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isola
   await assert.rejects(() => equipes.remover('principal'), /pelo menos uma equipe/);
 
   // Garante que documentoVazio continua sendo a base sem erro.
-  assert.equal(documentoVazio().formato, 4);
+  assert.equal(documentoVazio().formato, 5);
 });
 
 test('convite pessoal valida e trava eu nas duas equipes e sobrevive ao recarregamento', async () => {
@@ -379,4 +379,86 @@ test('Equipes.carregar repara conexao sem app copiando de outra equipe conectada
   assert.equal(equipes.porId('predial').estado.conexao.app, 'https://ex.test/app/');
   const salvo = await armazem.ler('equipe:predial:conexao');
   assert.equal(salvo.app, 'https://ex.test/app/');
+});
+
+test('Equipes: revogar convite multi-equipe remove todas as equipes do convite e preserva outras equipes', async () => {
+  const github = criarGitHubFalso();
+  const relogio = () => new Date(2026, 11, 3, 12, 0);
+
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => {
+    let d = salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c);
+    return registrarConvite(d, 'cid-multi', { pessoa: 'e1', nome: 'Ana Lima', criadoEm: 100 }, c);
+  });
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => {
+    let d = salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c);
+    return registrarConvite(d, 'cid-multi', { nome: 'Ana Lima (consulta)', criadoEm: 100 }, c);
+  });
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const origemC = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await origemC.carregar();
+  await origemC.editar((doc, c) => salvarPessoa(doc, 'f1', { nome: 'Carla', telefone: '5511999990003' }, c));
+  await origemC.conectar({ ...github.dados, caminho: 'frota.json' }, 'https://ex.test/app/');
+
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio });
+  await equipes.carregar();
+
+  // Entra na Frota por outro convite (sem o mesmo id) e depois entra em Eletrônica + Predial com cid-multi.
+  await equipes.entrarComConvite({ ...origemC.conexao, equipe: 'Frota', id: 'cid-frota' });
+  await equipes.entrarComConvite({
+    ...origemA.conexao,
+    id: 'cid-multi',
+    equipe: 'Eletrônica',
+    superAdmin: true,
+    ver: [{ ...origemB.conexao, equipe: 'Predial', id: 'cid-multi' }],
+  });
+  assert.equal(equipes.todas.length, 3);
+  assert.equal(equipes.ehSuperAdmin, true);
+
+  // Outro aparelho tentando reutilizar o mesmo convite multi-equipe falha com ErroDeConviteUsado sem entrar.
+  const outroAparelho = new Equipes({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio });
+  await outroAparelho.carregar();
+  await assert.rejects(() => outroAparelho.entrarComConvite({
+    ...origemA.conexao,
+    id: 'cid-multi',
+    equipe: 'Eletrônica',
+    superAdmin: true,
+    ver: [{ ...origemB.conexao, equipe: 'Predial', id: 'cid-multi' }],
+  }), ErroDeConviteUsado);
+  assert.equal(outroAparelho.ehSuperAdmin, false);
+  assert.equal(outroAparelho.estado.ligada, false);
+
+  // Admin revoga cid-multi na Eletrônica e sincroniza.
+  await origemA.editar((doc, c) => revogarConvite(doc, 'cid-multi', 500, c));
+  await origemA.sincronizarAgora();
+
+  await equipes.sincronizarTodas();
+
+  // Eletrônica e Predial saíram; Frota permaneceu; superAdmin foi desativado; avisoRevogacao foi gravado.
+  assert.deepEqual(equipes.todas.map((e) => e.nome), ['Frota']);
+  assert.equal(equipes.ehSuperAdmin, false);
+  assert.match(equipes.avisoRevogacao, /Eletrônica, Predial/);
+
+  // Reabrir o link revogado rejeita com ErroDeConviteRevogado sem alterar Frota.
+  await assert.rejects(() => equipes.entrarComConvite({ ...origemA.conexao, id: 'cid-multi', equipe: 'Eletrônica' }), ErroDeConviteRevogado);
+  assert.deepEqual(equipes.todas.map((e) => e.nome), ['Frota']);
+
+  // Revogar o único convite restante (cid-frota) deixa uma equipe vazia limpa e pronta para novo convite.
+  await origemC.editar((doc, c) => registrarConvite(doc, 'cid-frota', { nome: 'Frota', criadoEm: 100 }, c));
+  await origemC.editar((doc, c) => revogarConvite(doc, 'cid-frota', 700, c));
+  await origemC.sincronizarAgora();
+  await equipes.sincronizarTodas();
+
+  assert.equal(equipes.todas.length, 1);
+  assert.equal(equipes.estado.ligada, false);
+  assert.equal(equipes.permissoes(), null);
+  assert.equal(equipes.ehSomenteLeitura(), false);
+  assert.match(equipes.avisoRevogacao, /Frota/);
 });

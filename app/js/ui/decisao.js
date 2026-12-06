@@ -22,7 +22,7 @@
  */
 
 /** Os motivos que são falha de conexão ou de acesso, e não a escala que mudou: a tela os mostra no tom de perigo. */
-export const FALHAS = new Set(['sem-rede', 'conflito', 'token', 'permissao', 'limite', 'nao-encontrado', 'inesperado', 'ErroDeCifra', 'ErroDeFormato']);
+export const FALHAS = new Set(['sem-rede', 'conflito', 'token', 'permissao', 'limite', 'nao-encontrado', 'inesperado', 'ErroDeCifra', 'ErroDeFormato', 'ErroDeConviteRevogado', 'ErroDeConviteUsado']);
 
 /** A frase de cada falha: o que houve e o que fazer (ANGULO.md §7). */
 const FRASES = {
@@ -35,6 +35,8 @@ const FRASES = {
   inesperado: 'O GitHub respondeu com um erro. Tente de novo em alguns minutos.',
   ErroDeCifra: 'A escala do GitHub não abre com a chave deste aparelho. Peça um convite novo a quem cuida da escala.',
   ErroDeFormato: 'A escala foi gravada por uma versão mais nova do app. Atualize o app e tente de novo.',
+  ErroDeConviteRevogado: 'Este convite foi revogado. O acesso neste aparelho foi encerrado.',
+  ErroDeConviteUsado: 'Este convite já foi usado. Peça um novo convite a quem administra a equipe.',
 };
 
 /**

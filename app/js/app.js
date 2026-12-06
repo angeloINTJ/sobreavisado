@@ -26,6 +26,7 @@ import { ArmazemIndexedDB } from './dados/armazem.js';
 import { API_DO_GITHUB } from './dados/github.js';
 import { lerConvite } from './dominio/convite.js';
 import { Equipes } from './equipes.js';
+import { ErroDeConviteRevogado, ErroDeConviteUsado } from './estado.js';
 import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
@@ -262,7 +263,9 @@ async function iniciar() {
       if (convite.superAdmin === true) definirModoAdmin(true);
       ctx.conviteRecebido = null;
     } catch (erro) {
-      ctx.conviteRecebido = { convite, erro: erro.message };
+      ctx.conviteRecebido = (erro instanceof ErroDeConviteRevogado || erro instanceof ErroDeConviteUsado)
+        ? { erro: erro.message }
+        : { convite, erro: erro.message };
       history.replaceState(null, '', `${location.pathname}${location.search}#/entrar`);
     } finally {
       entrandoPorConvite = false;
@@ -340,6 +343,9 @@ async function iniciar() {
         atualizacaoPendente && faixa(h('div', { class: 'pilha-curta' },
           h('p', {}, 'Há uma versão nova do app.'),
           botao({ rotulo: 'Atualizar agora', aoClicar: aplicarAtualizacao })), 'positivo', { role: 'status' }),
+        equipes.avisoRevogacao && faixa(h('div', { class: 'pilha-curta' },
+          h('p', {}, equipes.avisoRevogacao),
+          botao({ rotulo: 'Dispensar', peso: 'discreto', aoClicar: () => equipes.limparAvisoRevogacao() })), 'perigo', { role: 'alert' }),
         tela.conteudo),
     ));
     window.scrollTo(0, rolagem);
@@ -352,6 +358,22 @@ async function iniciar() {
 
   equipes.addEventListener('mudou', ({ detail: { equipeId, motivo } }) => {
     if (motivo === 'sincronizando') return;
+    if (motivo === 'revogado') {
+      fecharFlutuantes();
+      if (menuAberto) alternarMenu(false);
+      ctx.troca = null;
+      mudouDuranteFormulario = false;
+      if (!equipes.ehSuperAdmin && !equipes.todas.some((entrada) => entrada.estado.ligada
+        && (entrada.permissoes === null || entrada.permissoes?.includes('admin')))) {
+        definirModoAdmin(false);
+      }
+      if (!equipes.algumaLigada) {
+        history.replaceState(null, '', `${location.pathname}${location.search}#/`);
+      }
+      desenhar();
+      avisar(equipes.avisoRevogacao || 'Seu convite foi revogado. O acesso neste aparelho foi encerrado.');
+      return;
+    }
     if (motivo === 'equipe') {
       ctx.troca = null;
       mudouDuranteFormulario = false;
@@ -362,8 +384,13 @@ async function iniciar() {
       if (segmentosDaRota().length === 0 && !document.querySelector('dialog[open]')) desenhar();
       return;
     }
+    if (telaAtual?.formulario && telaAtual?.preservarNaEdicao && motivo === 'edicao') return;
     if (telaAtual?.formulario && ['recebido', 'sincronizado', 'erro'].includes(motivo)) {
       if (motivo === 'recebido' && !mudouDuranteFormulario) {
+        if (typeof telaAtual.aoReceber === 'function') {
+          telaAtual.aoReceber();
+          return;
+        }
         mudouDuranteFormulario = true;
         avisar('A escala mudou em outro aparelho. Ao sair desta tela, você vê a versão nova.');
       }

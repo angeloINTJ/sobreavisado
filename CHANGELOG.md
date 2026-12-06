@@ -1,5 +1,28 @@
 # Mudanças
 
+## 0.5.0 — 2026-12-06
+
+Convites de uso único e revogação individual com encerramento total do acesso no PWA e no widget Android.
+
+O que muda:
+
+- **Formato 5 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/edicao.js`).** Soma a coleção `convites` com estado monotônico (`Disponível < Usado < Revogado`) e `leitura: 1`: o widget Android (`0.1.1+`) continua lendo a escala, e PWAs anteriores param a sincronia sem sobrescrever o arquivo até atualizar.
+- **Convite de uso único (`app/js/estado.js`, `app/js/dominio/convite.js`).** Cada link emitido carrega um `id` único; na entrada (`entrarComConvite`), o primeiro aparelho consome o convite via compare-and-swap no GitHub (`usadoPor`, `usadoEm`), bloqueando qualquer segundo aparelho ou reutilização (`ErroDeConviteUsado`).
+- **Revogação individual com encerramento total (`app/js/estado.js`, `app/js/equipes.js`, `app/js/app.js`).** Ao revogar um convite, qualquer aparelho vinculado a ele aborta gravações antes do `PUT`, apaga documento, conexão, sincronia e identidade local (incluindo equipes extras `ver` e `Super administrador`), exibe alerta persistente e bloqueia o link em `#/entrar` (`ErroDeConviteRevogado`).
+- **Painel de convites emitidos (`app/js/ui/telas/conexao.js`, `app/css/app.css`).** Lista os convites emitidos com selos (`Disponível`, `Usado`, `Revogado`, `Este aparelho`), datas de criação/uso/revogação, botão **Revogar** com confirmação destrutiva, atualização ao vivo sem perder as opções do formulário e orientação para **Trocar a chave** caso o link tenha vazado fora do app.
+- **Widget Android (`android/`).** `Convite.java`, `Escala.java`, `Sincronia.java`, `Sincronizador.java` e `Armazenamento.java` passam a ler o `id` do convite e apagar a escala local quando marcado como revogado (`CONVITE_REVOGADO`).
+
+O que foi medido em 2026-12-06 na versão 0.5.0 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 631 testes em 27 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 64 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.364 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.5.0` (`versionCode 94`), assinado v2/v3 | `npm run android` |
+
 ## 0.4.6 — 2026-12-06
 
 Preserva a referência do dia de "hoje" ao deslizar o calendário semanal e oculta o seletor de equipes nas páginas em que trocar a equipe ativa não tem efeito prático.

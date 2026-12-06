@@ -43,6 +43,30 @@
           }
         ]
       }
+    },
+    {
+      "codigo": "eyJ2IjoxLCJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoiZXNjYWxhLmpzb24iLCJ0b2tlbiI6ImdpdGh1Yl9wYXRfMTFBQkNERUZHMDEyMzQ1Njc4OV9hYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODlBQkNERUZHSElKIiwiY2hhdmUiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiYXBwIjoiaHR0cHM6Ly9hbmdlbG9pbnRqLmdpdGh1Yi5pby9zb2JyZWF2aXNhZG8vIiwiaWQiOiJjb252aXRlMSIsImVxdWlwZSI6IkVsZXRyw7RuaWNhIiwidmVyIjpbeyJkb25vIjoiYW5nZWxvSU5USiIsInJlcG8iOiJzb2JyZWF2aXNhZG8tZGFkb3MiLCJjYW1pbmhvIjoicHJlZGlhbC5qc29uIiwidG9rZW4iOiJnaXRodWJfcGF0XzExQUJDREVGRzAxMjM0NTY3ODlfYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg5QUJDREVGR0hJSiIsImNoYXZlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsImlkIjoiY29udml0ZTEiLCJlcXVpcGUiOiJQcmVkaWFsIn1dfQ",
+      "esperado": {
+        "dono": "angeloINTJ",
+        "repo": "sobreavisado-dados",
+        "caminho": "escala.json",
+        "token": "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
+        "chave": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "app": "https://angelointj.github.io/sobreavisado/",
+        "id": "convite1",
+        "equipe": "Eletrônica",
+        "ver": [
+          {
+            "dono": "angeloINTJ",
+            "repo": "sobreavisado-dados",
+            "caminho": "predial.json",
+            "token": "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
+            "chave": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+            "equipe": "Predial",
+            "id": "convite1"
+          }
+        ]
+      }
     }
   ],
   "recusados": [

@@ -262,6 +262,16 @@ final class TesteEscala {
                 }
             });
         }
+
+        Teste.grupo("Escala: conviteRevogado");
+        Teste.caso("detecta revogação apenas quando convites[id].revogado é true", () -> {
+            Map<String, Object> documento = doc("{'formato':5,'leitura':1,'convites':{'c1':{'revogado':true},'c2':{'revogado':false}}}");
+            Teste.igual("c1 revogado", true, Escala.conviteRevogado(documento, "c1"));
+            Teste.igual("c2 ativo", false, Escala.conviteRevogado(documento, "c2"));
+            Teste.igual("c3 ausente", false, Escala.conviteRevogado(documento, "c3"));
+            Teste.igual("id vazio", false, Escala.conviteRevogado(documento, ""));
+            Teste.igual("id null", false, Escala.conviteRevogado(documento, null));
+        });
     }
 
     private static String fotoDe(String foto) throws Exception {

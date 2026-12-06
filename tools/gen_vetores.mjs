@@ -246,6 +246,7 @@ function vetoresDeLeitura() {
     ['formato 2 sem leitura', doc({ formato: 2 })],
     ['formato 2 com leitura 1', doc({ formato: 2, leitura: 1 })],
     ['formato 3 com leitura 1', doc({ formato: 3, leitura: 1 })],
+    ['formato 5 com leitura 1', doc({ formato: 5, leitura: 1 })],
     ['formato 2 com leitura 2', doc({ formato: 2, leitura: 2 })],
     ['formato 2 com leitura em texto (string)', doc({ formato: 2, leitura: '1' })],
     ['formato 2 com leitura quebrada (1.5)', doc({ formato: 2, leitura: 1.5 })],
@@ -305,11 +306,13 @@ function vetoresDeConvite() {
     equipe: 'Predial',
   };
   const multi = { ...dados, equipe: 'Eletrônica', ver: [extra] };
+  const comId = { ...dados, id: 'convite1', equipe: 'Eletrônica', ver: [{ ...extra, id: 'convite1' }] };
   return {
     validos: [
       { codigo: criarConvite(dados), esperado: dados },
       { codigo: criarConvite({ ...dados, caminho: `${'a/'.repeat(127)}b` }), esperado: { ...dados, caminho: `${'a/'.repeat(127)}b` } },
       { codigo: criarConvite(multi), esperado: multi },
+      { codigo: criarConvite(comId), esperado: comId },
     ],
     recusados: [
       { motivo: 'não é base64', codigo: 'isto não é um convite' },

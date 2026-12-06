@@ -9,7 +9,7 @@
 import { API_DO_GITHUB } from './dados/github.js';
 import { PERMISSOES_DO_CONVITE } from './dominio/convite.js';
 import { pessoasAtivas } from './dominio/escala.js';
-import { Estado, novoId } from './estado.js';
+import { ErroDeConviteRevogado, Estado, novoId } from './estado.js';
 
 const CONJUNTO_PERMISSOES = new Set(PERMISSOES_DO_CONVITE);
 
@@ -68,11 +68,16 @@ export class Equipes extends EventTarget {
     this.aparelhoId = '';
     this.ativaId = '';
     this.superAdmin = false;
+    this.superAdminConviteId = null;
+    this.avisoRevogacao = null;
     /** @type {Array<{id: string, nome: string, prefixo: string}>} */
     this.lista = [];
     /** @type {Map<string, Estado>} */
     this.estados = new Map();
+    this.#filaRevogacao = Promise.resolve();
   }
+
+  #filaRevogacao;
 
   /** Carrega a lista de equipes (ou migra a 0.3.0) e instancia cada Estado. */
   async carregar() {
@@ -81,6 +86,8 @@ export class Equipes extends EventTarget {
     if (valido) {
       this.aparelhoId = typeof salvo.aparelhoId === 'string' && salvo.aparelhoId ? salvo.aparelhoId : novoId();
       this.superAdmin = salvo.superAdmin === true;
+      this.superAdminConviteId = typeof salvo.superAdminConviteId === 'string' && salvo.superAdminConviteId ? salvo.superAdminConviteId : null;
+      this.avisoRevogacao = typeof salvo.avisoRevogacao === 'string' && salvo.avisoRevogacao ? salvo.avisoRevogacao : null;
       this.lista = salvo.lista
         .filter((item) => item && typeof item.id === 'string' && item.id)
         .map((item) => ({
@@ -89,9 +96,10 @@ export class Equipes extends EventTarget {
           prefixo: typeof item.prefixo === 'string' ? item.prefixo : '',
           somenteLeitura: item.somenteLeitura === true,
           permissoes: normalizarPermissoes(item.permissoes),
+          conviteId: typeof item.conviteId === 'string' && item.conviteId ? item.conviteId : null,
         }));
       if (this.lista.length === 0) {
-        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false, permissoes: null }];
+        this.lista = [{ id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false, permissoes: null, conviteId: null }];
       }
       this.ativaId = this.lista.some((item) => item.id === salvo.ativa) ? salvo.ativa : this.lista[0].id;
     } else {
@@ -101,8 +109,10 @@ export class Equipes extends EventTarget {
       ]);
       this.aparelhoId = aparelho?.id || novoId();
       this.superAdmin = false;
+      this.superAdminConviteId = null;
+      this.avisoRevogacao = null;
       const nomeInicial = conexao?.caminho ? nomeSugeridoDoCaminho(conexao.caminho) : 'Principal';
-      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false, permissoes: null }];
+      this.lista = [{ id: 'principal', nome: nomeInicial, prefixo: '', somenteLeitura: false, permissoes: null, conviteId: null }];
       this.ativaId = 'principal';
       await this.guardar();
     }
@@ -125,6 +135,10 @@ export class Equipes extends EventTarget {
     const estado = new Estado({ ...this.opcoes, prefixo: item.prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
     estado.addEventListener('mudou', ({ detail: motivo }) => {
+      if (motivo === 'revogado') {
+        this.tratarRevogacao(item.id, estado.ultimoConviteRevogado);
+        return;
+      }
       this.avisar(item.id, motivo);
     });
     this.estados.set(item.id, estado);
@@ -137,12 +151,15 @@ export class Equipes extends EventTarget {
       aparelhoId: this.aparelhoId,
       ativa: this.ativaId,
       ...(this.superAdmin ? { superAdmin: true } : {}),
-      lista: this.lista.map(({ id, nome, prefixo, somenteLeitura, permissoes }) => ({
+      ...(this.superAdminConviteId ? { superAdminConviteId: this.superAdminConviteId } : {}),
+      ...(this.avisoRevogacao ? { avisoRevogacao: this.avisoRevogacao } : {}),
+      lista: this.lista.map(({ id, nome, prefixo, somenteLeitura, permissoes, conviteId }) => ({
         id,
         nome,
         prefixo,
         ...(somenteLeitura ? { somenteLeitura: true } : {}),
         ...(Array.isArray(permissoes) ? { permissoes } : {}),
+        ...(conviteId ? { conviteId } : {}),
       })),
     });
   }
@@ -223,7 +240,7 @@ export class Equipes extends EventTarget {
     const limpo = limparNomeDaEquipe(nome);
     if (!limpo) throw new Error('Informe o nome da equipe.');
     const id = novoId();
-    const item = { id, nome: limpo, prefixo: `equipe:${id}:`, somenteLeitura: false, permissoes: null };
+    const item = { id, nome: limpo, prefixo: `equipe:${id}:`, somenteLeitura: false, permissoes: null, conviteId: null };
     const estado = await this.iniciarEstado(item);
     this.lista.push(item);
     this.ativaId = id;
@@ -272,6 +289,7 @@ export class Equipes extends EventTarget {
       if (nomeInformado) item.nome = nomeInformado;
       item.somenteLeitura = somenteLeitura;
       item.permissoes = permissoesNorm;
+      item.conviteId = convite.id ?? null;
       if (selecionar) this.ativaId = existente.id;
       await this.guardar();
       this.avisar(existente.id, 'equipe');
@@ -287,6 +305,7 @@ export class Equipes extends EventTarget {
         const item = this.lista[0];
         item.somenteLeitura = somenteLeitura;
         item.permissoes = permissoesNorm;
+        item.conviteId = convite.id ?? null;
         if (nomeDoConvite) item.nome = nomeDoConvite;
         else if (item.nome === 'Principal') item.nome = nomeSugeridoDoCaminho(convite.caminho);
         await this.guardar();
@@ -303,6 +322,7 @@ export class Equipes extends EventTarget {
       prefixo,
       somenteLeitura,
       permissoes: permissoesNorm,
+      conviteId: convite.id ?? null,
     };
     const estado = new Estado({ ...this.opcoes, prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
@@ -313,6 +333,10 @@ export class Equipes extends EventTarget {
       throw erro;
     }
     estado.addEventListener('mudou', ({ detail: motivo }) => {
+      if (motivo === 'revogado') {
+        this.tratarRevogacao(id, estado.ultimoConviteRevogado);
+        return;
+      }
       this.avisar(id, motivo);
     });
     this.estados.set(id, estado);
@@ -367,58 +391,136 @@ export class Equipes extends EventTarget {
    * mantendo a equipe principal do convite ativa.
    */
   async entrarComConvite(convite, { nome } = {}) {
-    if (convite.superAdmin === true) {
-      this.superAdmin = true;
-      for (const item of this.lista) {
-        item.somenteLeitura = false;
-        item.permissoes = null;
-        if (this.estados.has(item.id)) {
-          await this.estados.get(item.id).definirEu(null, { travar: false });
+    try {
+      if (convite.superAdmin === true) {
+        const principal = await this.#entrarUma(convite, {
+          nome,
+          somenteLeitura: false,
+          permissoes: null,
+          selecionar: true,
+          superAdmin: true,
+        });
+        this.superAdmin = true;
+        this.superAdminConviteId = convite.id ?? null;
+        this.avisoRevogacao = null;
+        for (const item of this.lista) {
+          item.somenteLeitura = false;
+          item.permissoes = null;
+          if (item.id !== principal.id && this.estados.has(item.id)) {
+            await this.estados.get(item.id).definirEu(null, { travar: false });
+          }
         }
+        if (Array.isArray(convite.ver)) {
+          for (const extra of convite.ver) {
+            await this.#entrarUma({ ...extra, app: extra.app || convite.app, ...(convite.id ? { id: convite.id } : {}) }, {
+              somenteLeitura: false,
+              permissoes: null,
+              selecionar: false,
+              superAdmin: true,
+            });
+          }
+        }
+        await this.guardar();
+        return principal;
       }
+      const permsPrincipal = Array.isArray(convite.perms) ? [...convite.perms] : null;
       const principal = await this.#entrarUma(convite, {
         nome,
-        somenteLeitura: false,
-        permissoes: null,
+        somenteLeitura: convite.somenteLeitura === true,
+        permissoes: permsPrincipal,
         selecionar: true,
-        superAdmin: true,
       });
+      this.superAdmin = false;
+      this.superAdminConviteId = null;
+      this.avisoRevogacao = null;
       if (Array.isArray(convite.ver)) {
+        const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
         for (const extra of convite.ver) {
-          await this.#entrarUma({ ...extra, app: extra.app || convite.app }, {
-            somenteLeitura: false,
-            permissoes: null,
+          await this.#entrarUma({ ...extra, app: extra.app || convite.app, ...(convite.id ? { id: convite.id } : {}) }, {
+            somenteLeitura: true,
+            permissoes: permsExtra,
             selecionar: false,
-            superAdmin: true,
           });
         }
       }
       await this.guardar();
       return principal;
-    }
-    this.superAdmin = false;
-    const permsPrincipal = Array.isArray(convite.perms) ? [...convite.perms] : null;
-    const principal = await this.#entrarUma(convite, {
-      nome,
-      somenteLeitura: convite.somenteLeitura === true,
-      permissoes: permsPrincipal,
-      selecionar: true,
-    });
-    if (Array.isArray(convite.ver)) {
-      const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
-      for (const extra of convite.ver) {
-        await this.#entrarUma({ ...extra, app: extra.app || convite.app }, {
-          somenteLeitura: true,
-          permissoes: permsExtra,
-          selecionar: false,
-        });
+    } catch (erro) {
+      if (erro instanceof ErroDeConviteRevogado && convite?.id) {
+        await this.revogarPorConvite(convite.id);
       }
+      throw erro;
     }
-    return principal;
+  }
+
+  /** Serializa e aplica a revogação local de todas as equipes ligadas ao convite. */
+  tratarRevogacao(equipeOrigemId, conviteId) {
+    const vez = this.#filaRevogacao.then(async () => {
+      const alvos = this.lista.filter((entrada) => {
+        if (entrada.id === equipeOrigemId) return true;
+        if (!conviteId) return false;
+        const estado = this.estados.get(entrada.id);
+        return entrada.conviteId === conviteId || estado?.conexao?.conviteId === conviteId;
+      });
+      if (alvos.length === 0) return;
+
+      const nomes = alvos.map((entrada) => entrada.nome);
+      const idsAlvos = new Set(alvos.map((entrada) => entrada.id));
+      for (const alvo of alvos) {
+        const estado = this.estados.get(alvo.id);
+        if (estado) {
+          await estado.sair();
+          if (alvo.prefixo !== '') await this.armazem.apagar(estado.chave('eu'));
+          else await estado.definirEu(null, { travar: false });
+        }
+        this.estados.delete(alvo.id);
+      }
+      this.lista = this.lista.filter((entrada) => !idsAlvos.has(entrada.id));
+
+      if (this.lista.length === 0) {
+        const vazia = { id: 'principal', nome: 'Principal', prefixo: '', somenteLeitura: false, permissoes: null, conviteId: null };
+        this.lista = [vazia];
+        await this.iniciarEstado(vazia);
+        this.ativaId = 'principal';
+      } else if (!this.lista.some((entrada) => entrada.id === this.ativaId)) {
+        this.ativaId = this.lista[0].id;
+      }
+
+      if (this.superAdmin && (!this.algumaLigada || (conviteId && this.superAdminConviteId === conviteId))) {
+        this.superAdmin = false;
+        this.superAdminConviteId = null;
+      }
+      this.avisoRevogacao = nomes.length === 1
+        ? `Seu convite para ${nomes[0]} foi revogado. O acesso neste aparelho foi encerrado.`
+        : `Seu convite para ${nomes.join(', ')} foi revogado. O acesso neste aparelho foi encerrado.`;
+      await this.guardar();
+      this.avisar(this.ativaId, 'revogado');
+    });
+    this.#filaRevogacao = vez.then(() => {}, () => {});
+    return vez;
+  }
+
+  /** Revoga localmente todas as equipes que entraram pelo convite informado. */
+  async revogarPorConvite(conviteId) {
+    if (!conviteId) return;
+    const primeira = this.lista.find((entrada) => {
+      const estado = this.estados.get(entrada.id);
+      return entrada.conviteId === conviteId || estado?.conexao?.conviteId === conviteId;
+    });
+    if (primeira) await this.tratarRevogacao(primeira.id, conviteId);
+  }
+
+  /** Limpa o aviso persistente de convite revogado. */
+  async limparAvisoRevogacao() {
+    if (!this.avisoRevogacao) return;
+    this.avisoRevogacao = null;
+    await this.guardar();
+    this.avisar(this.ativaId, 'equipe');
   }
 
   /** Sincroniza todas as equipes ligadas ao GitHub. */
   async sincronizarTodas() {
     await Promise.all(this.todas.filter(({ estado }) => estado.ligada).map(({ estado }) => estado.sincronizarAgora()));
+    await this.#filaRevogacao;
   }
 }
