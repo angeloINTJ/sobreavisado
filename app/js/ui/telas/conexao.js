@@ -122,6 +122,7 @@ export function telaConvite(ctx) {
       conteudo: [cabeca, faixa(['Para convidar, ligue antes a escala ao GitHub. ', h('a', { href: '#/conectar' }, 'Ligar ao GitHub')])],
     };
   }
+  const conexaoAtual = estado.conexao.app ? estado.conexao : { ...estado.conexao, app: enderecoDoApp() };
   const ativas = pessoasAtivas(estado.documento);
   const seletorPessoa = ativas.length > 0 && h('select', { id: 'convite-pessoa', name: 'pessoa' },
     h('option', { value: '' }, 'Qualquer pessoa (escolhe no aparelho)'),
@@ -161,7 +162,7 @@ export function telaConvite(ctx) {
           equipe: entrada.nome,
         }));
       return {
-        ...estado.conexao,
+        ...conexaoAtual,
         ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
         superAdmin: true,
         ...(ver.length > 0 ? { ver } : {}),
@@ -182,7 +183,7 @@ export function telaConvite(ctx) {
       .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
       .map(({ perm }) => perm.id);
     return {
-      ...estado.conexao,
+      ...conexaoAtual,
       ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
       ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
       perms,
@@ -319,7 +320,7 @@ export function telaConvite(ctx) {
       lugarAcoes,
       /Android/i.test(navigator.userAgent) && secao('Widget deste celular',
         h('p', { class: 'apoio-texto' }, 'Com o app do widget instalado, este botão entrega a ele o convite deste aparelho.'),
-        h('div', { class: 'acoes' }, botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(estado.conexao) }))),
+        h('div', { class: 'acoes' }, botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(conexaoAtual) }))),
     ],
   };
 }

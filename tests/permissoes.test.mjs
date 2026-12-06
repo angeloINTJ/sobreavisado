@@ -102,4 +102,5 @@ test('listarPermissoesDaEquipe reflete acesso irrestrito, somente leitura e rest
   });
   assert.equal(listarPermissoesDaEquipe(superCtx, 'predial').every((p) => p.habilitada), true);
   assert.equal(podeCriarSuperAdmin(superCtx), true);
+  assert.deepEqual(permissoesQuePodeConceder(superCtx, 'predial'), PERMISSOES_DO_CONVITE);
 });

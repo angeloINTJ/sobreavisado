@@ -46,6 +46,7 @@ import {
   CORES_DE_DESTAQUE, TEMAS, corDeDestaque, definirModoAdmin, escolherCorDeDestaque, escolherTema, modoAdmin,
   temaEscolhido,
 } from '../preferencias.js';
+import { enderecoDoApp } from './conexao.js';
 
 export { VERSAO };
 
@@ -472,7 +473,7 @@ function grupoDoWidget(ctx) {
     android && h('div', { class: 'acoes' },
       botao({ rotulo: 'Baixar o app do widget', icone: 'baixar', href: APK_DO_WIDGET }),
       estado.ligada
-        ? botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget(estado.conexao) })
+        ? botao({ rotulo: 'Configurar o widget', icone: 'widget', href: linkParaWidget({ ...estado.conexao, app: estado.conexao.app || enderecoDoApp() }) })
         : h('p', { class: 'apoio-texto' }, 'Para configurar o widget, ligue a escala ao GitHub ou entre com um convite.'),
     ),
   );

@@ -109,6 +109,15 @@ export class Equipes extends EventTarget {
 
     this.estados.clear();
     await Promise.all(this.lista.map((item) => this.iniciarEstado(item)));
+    const appReferencia = this.todas.find(({ estado }) => typeof estado.conexao?.app === 'string' && estado.conexao.app)?.estado.conexao.app;
+    if (appReferencia) {
+      await Promise.all(this.todas
+        .filter(({ estado }) => estado.conexao && !estado.conexao.app)
+        .map(async ({ estado }) => {
+          estado.conexao = { ...estado.conexao, app: appReferencia };
+          await this.armazem.gravar(estado.chave('conexao'), estado.conexao);
+        }));
+    }
   }
 
   /** Instancia, carrega e assina eventos de um Estado. */
@@ -376,7 +385,7 @@ export class Equipes extends EventTarget {
       });
       if (Array.isArray(convite.ver)) {
         for (const extra of convite.ver) {
-          await this.#entrarUma(extra, {
+          await this.#entrarUma({ ...extra, app: extra.app || convite.app }, {
             somenteLeitura: false,
             permissoes: null,
             selecionar: false,
@@ -398,7 +407,7 @@ export class Equipes extends EventTarget {
     if (Array.isArray(convite.ver)) {
       const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
       for (const extra of convite.ver) {
-        await this.#entrarUma(extra, {
+        await this.#entrarUma({ ...extra, app: extra.app || convite.app }, {
           somenteLeitura: true,
           permissoes: permsExtra,
           selecionar: false,

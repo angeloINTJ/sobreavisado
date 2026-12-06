@@ -297,27 +297,30 @@ test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaA
   const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
   await equipes.carregar();
 
-  // Primeiro entra com um convite restrito e travado em pessoa.
+  const { app: _appSemUso, ...conexaoSemAppB } = origemB.conexao;
+
+  // Primeiro entra com um convite restrito e travado em pessoa (ver sem app, como lerConvite devolve).
   const conviteRestrito = {
     ...origemA.conexao,
     equipe: 'Eletrônica',
     pessoa: 'e1',
     pessoaNome: 'Ana Lima',
     perms: ['widget'],
-    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+    ver: [{ ...conexaoSemAppB, equipe: 'Predial' }],
   };
   await equipes.entrarComConvite(conviteRestrito);
   const predial = equipes.todas.find((entrada) => entrada.nome === 'Predial');
   assert.equal(equipes.ehSomenteLeitura(predial.id), true);
   assert.equal(equipes.estado.aparelho.euTravado, true);
   assert.deepEqual(equipes.permissoes(), ['widget']);
+  assert.equal(equipes.porId(predial.id).estado.conexao.app, origemA.conexao.app);
 
   // Convite superAdmin faz upgrade de todas as equipes e destrava pessoa.
   const conviteSuper = {
     ...origemA.conexao,
     equipe: 'Eletrônica',
     superAdmin: true,
-    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+    ver: [{ ...conexaoSemAppB, equipe: 'Predial' }],
   };
   assert.equal(equipes.rebaixariaAcesso(conviteSuper), false);
   await equipes.entrarComConvite(conviteSuper);
@@ -328,6 +331,7 @@ test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaA
   assert.equal(equipes.permissoes(predial.id), null);
   assert.equal(equipes.estado.aparelho.eu, null);
   assert.equal(equipes.estado.aparelho.euTravado, false);
+  assert.equal(equipes.porId(predial.id).estado.conexao.app, origemA.conexao.app);
   assert.equal(equipes.porId(predial.id).estado.aparelho.eu, null);
   assert.equal(equipes.porId(predial.id).estado.aparelho.euTravado, false);
 
@@ -340,6 +344,7 @@ test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaA
   assert.equal(recarregado.permissoes(predial.id), null);
   assert.equal(recarregado.estado.aparelho.eu, null);
   assert.equal(recarregado.estado.aparelho.euTravado, false);
+  assert.equal(recarregado.porId(predial.id).estado.conexao.app, origemA.conexao.app);
 
   // Após acesso total global, qualquer convite não-superAdmin detecta rebaixamento.
   assert.equal(recarregado.rebaixariaAcesso(conviteRestrito), true);
@@ -347,4 +352,31 @@ test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaA
   assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, pessoa: 'e1' }), true);
   assert.equal(recarregado.rebaixariaAcesso({ ...origemA.conexao, caminho: 'outra.json', perms: ['widget'] }), true);
   assert.equal(recarregado.rebaixariaAcesso(conviteSuper), false);
+});
+
+test('Equipes.carregar repara conexao sem app copiando de outra equipe conectada', async () => {
+  const github = criarGitHubFalso();
+  const armazem = new ArmazemNaMemoria();
+  await armazem.gravar('equipes', {
+    aparelhoId: 'ap1',
+    ativa: 'principal',
+    lista: [
+      { id: 'principal', nome: 'Eletrônica', prefixo: '' },
+      { id: 'predial', nome: 'Predial', prefixo: 'equipe:predial:' },
+    ],
+  });
+  await armazem.gravar('conexao', {
+    dono: github.dados.dono, repo: github.dados.repo, caminho: 'eletronica.json',
+    token: github.dados.token, chave: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', app: 'https://ex.test/app/',
+  });
+  await armazem.gravar('equipe:predial:conexao', {
+    dono: github.dados.dono, repo: github.dados.repo, caminho: 'predial.json',
+    token: github.dados.token, chave: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+  });
+
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(1000) });
+  await equipes.carregar();
+  assert.equal(equipes.porId('predial').estado.conexao.app, 'https://ex.test/app/');
+  const salvo = await armazem.ler('equipe:predial:conexao');
+  assert.equal(salvo.app, 'https://ex.test/app/');
 });

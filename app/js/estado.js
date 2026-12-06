@@ -496,7 +496,7 @@ export class Estado extends EventTarget {
     const documento = mesmaEscala ? this.documento : documentoVazio();
     const conexaoLimpa = {
       dono: convite.dono, repo: convite.repo, caminho: convite.caminho,
-      token: convite.token, chave: convite.chave, app: convite.app,
+      token: convite.token, chave: convite.chave, app: convite.app || this.conexao?.app,
     };
     const resultado = await sincronizar({ documento, cliente: this.cliente(conexaoLimpa), chave: deBase64Url(conexaoLimpa.chave) });
     await this.adotar(conexaoLimpa, resultado);

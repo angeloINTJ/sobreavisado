@@ -38,6 +38,7 @@ export function podeUsarAdmin(ctx, equipeId = ctx.equipes?.ativa.id) {
 
 /** Lista de permissões que este aparelho pode conceder em convites da equipe. */
 export function permissoesQuePodeConceder(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return [...PERMISSOES_DO_CONVITE];
   if (!podeVer(ctx, 'convidar', equipeId)) return [];
   const proprias = ctx.equipes?.permissoes?.(equipeId) ?? null;
   if (proprias === null) return [...PERMISSOES_DO_CONVITE];

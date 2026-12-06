@@ -3380,6 +3380,26 @@ async function principal() {
         await dSuper.getByLabel('Modo administrador').uncheck();
         await dSuper.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
         await dSuper.getByLabel(/Quem usa este aparelho/).waitFor();
+        await dSuper.goto(`${base}#/convite`);
+        await dSuper.getByRole('heading', { level: 1, name: 'Convidar colegas · Predial', exact: true }).waitFor();
+        await dSuper.getByLabel('Para quem é este convite?').selectOption({ label: 'Diego Alves' });
+        await dSuper.evaluate(() => {
+          window.__copiadoSuperPredial = null;
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async (texto) => { window.__copiadoSuperPredial = texto; } },
+          });
+        });
+        await dSuper.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+        const linkSuperPredial = await dSuper.evaluate(() => window.__copiadoSuperPredial);
+        const lidoSuperPredial = lerConvite(linkSuperPredial);
+        assert.equal(lidoSuperPredial.equipe, 'Predial');
+        assert.equal(lidoSuperPredial.caminho, 'predial.json');
+        assert.equal(lidoSuperPredial.pessoaNome, 'Diego Alves');
+        await dSuper.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Eletrônica' });
+        await dSuper.getByRole('heading', { level: 1, name: 'Convidar colegas · Eletrônica', exact: true }).waitFor();
+        await dSuper.getByLabel('Para quem é este convite?').selectOption({ label: 'Ana Lima' });
+        await dSuper.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
         await dSuper.goto(`${base}#/ajustes/permissoes`);
         await dSuper.getByRole('heading', { level: 2, name: 'Permissões · Todas as equipes', exact: true }).waitFor();
         const todasMarcadas = await dSuper.evaluate(() =>
