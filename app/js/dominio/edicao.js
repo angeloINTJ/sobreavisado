@@ -195,3 +195,30 @@ export function tirarDoRevezamento(documento, id, agora, carimbo) {
   // Quem já tinha saído não é carimbado de novo: o cadastro não mudou, e sem dia a esvaziar nada muda.
   return { documento: documento.pessoas[id].removida ? esvaziado : removerPessoa(esvaziado, id, carimbo), motivo: null };
 }
+
+/**
+ * Edição direta de dias pelo modo administrador (inclusive meses passados).
+ * Só carimba os dias cujo valor efetivamente mudou.
+ * @param {object} documento
+ * @param {Record<string, string|null>} mudancas mapa dia -> id da pessoa (ou null)
+ * @param {{t: number, por: string}} carimbo
+ * @returns {{documento: object, motivo: string|null}}
+ */
+export function definirDias(documento, mudancas, carimbo) {
+  const recusa = (motivo) => ({ documento, motivo });
+  if (!mudancas || typeof mudancas !== 'object') return recusa('Nenhuma alteração para gravar.');
+  const alterados = [];
+  for (const [chave, pessoa] of Object.entries(mudancas)) {
+    if (!ehChave(chave)) return recusa('Escolha dias que existam no calendário.');
+    if (pessoa !== null && (typeof pessoa !== 'string' || !Object.hasOwn(documento.pessoas, pessoa))) {
+      return recusa('Escolha uma pessoa cadastrada na escala.');
+    }
+    if (pessoaDe(documento, chave) !== pessoa) alterados.push([chave, pessoa]);
+  }
+  if (!alterados.length) return { documento, motivo: null };
+  const dias = { ...documento.dias };
+  for (const [chave, pessoa] of alterados) {
+    dias[chave] = { p: pessoa, t: carimbo.t, por: carimbo.por };
+  }
+  return { documento: { ...documento, dias }, motivo: null };
+}

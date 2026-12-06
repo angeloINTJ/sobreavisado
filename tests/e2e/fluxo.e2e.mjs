@@ -3161,6 +3161,56 @@ async function principal() {
       assert.equal(await b.getByText('Diego Alves').count(), 0);
     });
 
+    await passo('modo administrador: editar dias e preencher planilha de um mês passado, sincronizando entre aparelhos', async () => {
+      const { mesA } = proposta;
+      const passado = mesAnterior(mesA);
+      // Aparelho A: garante equipe Eletrônica selecionada e ativa o modo administrador.
+      await a.goto(`${base}#/ajustes`);
+      await a.getByLabel('Equipe', { exact: true }).selectOption({ index: 0 });
+      await a.getByLabel('Modo administrador').check();
+      await a.getByText('Modo administrador ativado neste aparelho.').waitFor();
+
+      // Abre o mês passado e edita um dia pela folha do dia.
+      await a.goto(`${base}#/mes/${passado}`);
+      await a.getByRole('button', { name: new RegExp(`^.*5 de .*:`) }).first().click();
+      await a.getByRole('heading', { level: 2, name: 'Editar como administrador' }).waitFor();
+      await a.getByLabel('Pessoa neste dia').selectOption({ label: 'Ana Lima' });
+      await a.getByRole('button', { name: 'Salvar dia' }).click();
+      await a.getByText(/Dia .* atualizado para Ana Lima\./).waitFor();
+
+      // Edita a planilha do mês passado em lote (dias 10 e 11 para Bruno Reis).
+      await a.getByRole('button', { name: 'Editar planilha deste mês' }).click();
+      await a.getByRole('button', { name: 'Bruno Reis', exact: true }).click();
+      await a.getByRole('button', { name: new RegExp(`^.*10 de .*:`) }).first().click();
+      await a.getByRole('button', { name: new RegExp(`^.*11 de .*:`) }).first().click();
+      await a.getByRole('button', { name: 'Salvar 2 alterações' }).click();
+      await a.getByText('Planilha do mês atualizada.').waitFor();
+      await capturar(a, '19-admin-mes-passado');
+
+      const docA = await lerDoArmazem(a, 'documento');
+      assert.equal(docA.dias[`${passado}-05`]?.p, idDe(docA, 'Ana Lima'));
+      assert.equal(docA.dias[`${passado}-10`]?.p, idDe(docA, 'Bruno Reis'));
+      assert.equal(docA.dias[`${passado}-11`]?.p, idDe(docA, 'Bruno Reis'));
+
+      // Aparelho B sincroniza na primeira equipe e vê o mês passado atualizado.
+      await b.goto(`${base}#/ajustes`);
+      await b.getByRole('button', { name: 'Sincronizar agora' }).last().click();
+      await b.getByText('Escala sincronizada.').waitFor();
+      await b.goto(`${base}#/mes/${passado}`);
+      await b.getByText('2 dias').first().waitFor();
+
+      // Desliga o modo administrador em A: mês passado volta a ser só leitura.
+      await a.goto(`${base}#/ajustes`);
+      await a.getByLabel('Modo administrador').uncheck();
+      await a.getByText('Modo administrador desativado.').waitFor();
+      await a.goto(`${base}#/mes/${passado}`);
+      assert.equal(await a.getByRole('button', { name: 'Editar planilha deste mês' }).count(), 0);
+      await a.getByRole('button', { name: new RegExp(`^.*5 de .*:`) }).first().click();
+      await a.getByText('Este dia já passou, e fica como está na escala.').waitFor();
+      assert.equal(await a.getByRole('heading', { level: 2, name: 'Editar como administrador' }).count(), 0);
+      await a.getByRole('button', { name: 'Fechar' }).click();
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não

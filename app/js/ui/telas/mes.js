@@ -30,6 +30,7 @@
  * (telas/construtor.js) já neste mês.
  * Embaixo das ações, o acesso aos pedidos de troca (ui/pedido.js).
  */
+import { definirDias } from '../../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { chaveDe, diaDaSemana, diasDaSemana } from '../../dominio/datas.js';
 import { criarPedido } from '../../dominio/pedidos.js';
@@ -38,11 +39,13 @@ import { DIAS_CURTOS, diaCurto, diaLongo, maiuscula, primeiroNome, tituloDoMes }
 import { novoId } from '../../estado.js';
 import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, botaoIcone, cabecalho, estadoVazio, faixa, secao, selo } from '../componentes.js';
+import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { abrirDia } from '../dia.js';
 import { h } from '../dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from '../feriado.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
+import { modoAdmin } from '../preferencias.js';
 import { faixaDoMes, mesDePlantao, rotaDoConstrutor } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 
@@ -51,6 +54,16 @@ const SEM_GRAVAR = Object.freeze({ t: 0, por: '' });
 const FALHA_AO_GUARDAR = 'Não foi possível guardar o pedido neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 
 const FORMATO = /^(\d{4})-(\d{2})$/;
+
+/** Estado da edição rápida em lote pelo modo administrador: `{chaveMes, equipeId, pincel, mudancas, erro}` ou null. */
+let edicaoAdmin = null;
+window.addEventListener('hashchange', () => { edicaoAdmin = null; });
+
+function adminAtivoNoMes(ctx, chaveMes) {
+  if (!modoAdmin() || !edicaoAdmin) return false;
+  const equipeId = ctx.equipes?.ativa.id ?? 'principal';
+  return edicaoAdmin.chaveMes === chaveMes && edicaoAdmin.equipeId === equipeId;
+}
 
 /** O mês pedido na rota ("2026-12"), ou o mês de hoje. */
 function mesPedido(parametro, agora) {
@@ -134,7 +147,7 @@ async function fazerTroca(ctx, chave) {
 }
 
 /** A grade do mês. */
-function calendario(ctx, ano, mes) {
+function calendario(ctx, ano, mes, emEdicaoAdmin) {
   const { estado, agora } = ctx;
   const documento = estado.documento;
   const { primeiroDia } = ajustesDe(documento);
@@ -149,7 +162,9 @@ function calendario(ctx, ano, mes) {
       cabecalhoDosDias.map((dia) => h('span', {}, DIAS_CURTOS[dia]))),
     semanas.map((semana) => h('div', { class: 'calendario-semana' },
       semana.map((dia) => {
-        const pessoa = dia.pessoa && documento.pessoas[dia.pessoa] ? documento.pessoas[dia.pessoa] : null;
+        const alterado = emEdicaoAdmin && Object.hasOwn(edicaoAdmin.mudancas, dia.chave);
+        const pessoaId = alterado ? edicaoAdmin.mudancas[dia.chave] : dia.pessoa;
+        const pessoa = pessoaId && documento.pessoas[pessoaId] ? documento.pessoas[pessoaId] : null;
         const nome = pessoa ? pessoa.nome : 'ninguém';
         // Quem está ausente no dia: o ponto é para quem vê, os nomes vão no rótulo.
         const ausentes = ausentesDoDia(documento, dia.chave);
@@ -157,7 +172,10 @@ function calendario(ctx, ano, mes) {
         return h('button', {
           class: 'calendario-dia', type: 'button',
           dataset: {
-            fora: dia.doMes ? undefined : '', troca: ctx.troca === dia.chave ? '' : undefined, ausencia: ausentes.length ? '' : undefined,
+            fora: dia.doMes ? undefined : '',
+            troca: ctx.troca === dia.chave ? '' : undefined,
+            alterado: alterado ? '' : undefined,
+            ausencia: ausentes.length ? '' : undefined,
             feriado: feriado === undefined ? undefined : '',
           },
           'aria-current': dia.hoje ? 'date' : null,
@@ -166,7 +184,17 @@ function calendario(ctx, ano, mes) {
             feriado !== undefined && fraseDoFeriado(feriado),
             ausentes.length > 0 && `Ausentes: ${ausentes.join(', ')}`,
           ].filter(Boolean).join('. '),
-          onclick: () => (ctx.troca ? fazerTroca(ctx, dia.chave) : abrirDia(ctx, dia.chave)),
+          onclick: () => {
+            if (emEdicaoAdmin) {
+              if (edicaoAdmin.pincel === dia.pessoa) delete edicaoAdmin.mudancas[dia.chave];
+              else edicaoAdmin.mudancas[dia.chave] = edicaoAdmin.pincel;
+              edicaoAdmin.erro = null;
+              ctx.navegar(location.hash || rotaDoMes(ano, mes));
+              return;
+            }
+            if (ctx.troca) fazerTroca(ctx, dia.chave);
+            else abrirDia(ctx, dia.chave);
+          },
         },
         h('span', { class: 'calendario-numero' }, String(Number(dia.chave.slice(8)))),
         avatar(pessoa, 32),
@@ -237,8 +265,73 @@ export function telaMes(ctx, parametro) {
     };
   }
 
-  const grade = calendario(ctx, ano, mes);
   const chave = `${ano}-${String(mes).padStart(2, '0')}`;
+  const admin = modoAdmin();
+  const emEdicaoAdmin = adminAtivoNoMes(ctx, chave);
+  if (admin && !emEdicaoAdmin && edicaoAdmin) edicaoAdmin = null;
+  if (!admin && edicaoAdmin) edicaoAdmin = null;
+
+  const grade = calendario(ctx, ano, mes, emEdicaoAdmin);
+  const ativas = pessoasAtivas(estado.documento);
+  const totalAlteracoes = emEdicaoAdmin ? Object.keys(edicaoAdmin.mudancas).length : 0;
+
+  let painelAdmin = null;
+  if (emEdicaoAdmin) {
+    const rotuloSalvar = totalAlteracoes === 0
+      ? 'Salvar alterações'
+      : totalAlteracoes === 1 ? 'Salvar 1 alteração' : `Salvar ${totalAlteracoes} alterações`;
+    const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' },
+      edicaoAdmin.erro && faixa(edicaoAdmin.erro.texto, edicaoAdmin.erro.tom));
+    const salvar = botao({
+      rotulo: rotuloSalvar, peso: 'primario', icone: 'feito',
+      desabilitado: totalAlteracoes === 0,
+      aoClicar: async () => {
+        if (salvar.disabled || !totalAlteracoes) return;
+        salvar.disabled = true;
+        salvar.lastChild.textContent = 'Salvando…';
+        let resultado;
+        try {
+          resultado = await estado.decidir((doc, carimbo) => definirDias(doc, edicaoAdmin.mudancas, carimbo));
+        } catch (erro) {
+          console.error(erro);
+          resultado = { feito: false, motivo: null };
+        }
+        if (resultado.feito) {
+          edicaoAdmin = null;
+          avisar('Planilha do mês atualizada.');
+          ctx.navegar(location.hash || rotaDoMes(ano, mes));
+          return;
+        }
+        const frase = resultado.motivo === null
+          ? 'Não foi possível salvar a planilha neste aparelho.'
+          : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+        edicaoAdmin.erro = { texto: frase, tom: tomDaRecusa(resultado.motivo) };
+        ctx.navegar(location.hash || rotaDoMes(ano, mes));
+      },
+    });
+    painelAdmin = h('section', { class: 'cartao pilha-curta' },
+      h('p', { class: 'corpo-texto' }, 'Modo administrador: escolha a pessoa abaixo e toque nos dias do calendário para preencher a planilha. Depois toque em Salvar alterações.'),
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Pessoa para preencher os dias' },
+        ativas.map((pessoa) => h('button', {
+          class: 'chip', type: 'button', 'aria-pressed': edicaoAdmin.pincel === pessoa.id ? 'true' : 'false',
+          onclick: () => { edicaoAdmin.pincel = pessoa.id; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+        }, pessoa.nome)),
+        h('button', {
+          class: 'chip', type: 'button', 'aria-pressed': edicaoAdmin.pincel === null ? 'true' : 'false',
+          onclick: () => { edicaoAdmin.pincel = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+        }, 'Ninguém'),
+      ),
+      regiao,
+      h('div', { class: 'acoes' },
+        salvar,
+        botao({
+          rotulo: 'Cancelar edição', peso: 'discreto',
+          aoClicar: () => { edicaoAdmin = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+        }),
+      ),
+    );
+  }
+
   return {
     titulo,
     conteudo: [
@@ -251,11 +344,25 @@ export function telaMes(ctx, parametro) {
           h('p', {}, `Toque no dia de outra pessoa que vai trocar com ${diaCurto(ctx.troca)}.`),
           h('p', { id: 'troca-motivo', class: 'troca-motivo' })),
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
+      painelAdmin,
       grade,
       legenda(grade),
-      h('div', { class: 'acoes' },
+      !emEdicaoAdmin && h('div', { class: 'acoes' },
         botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
         botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
+        admin && botao({
+          rotulo: 'Editar planilha deste mês', icone: 'editar',
+          aoClicar: () => {
+            edicaoAdmin = {
+              chaveMes: chave,
+              equipeId: ctx.equipes?.ativa.id ?? 'principal',
+              pincel: ativas[0]?.id ?? null,
+              mudancas: {},
+              erro: null,
+            };
+            ctx.navegar(location.hash || rotaDoMes(ano, mes));
+          },
+        }),
       ),
       acessoAosPedidos(ctx),
       resumo(ctx, ano, mes),

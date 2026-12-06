@@ -36,7 +36,7 @@ import { aplicarAtualizacao, haAtualizacao, procurarAtualizacao, versaoEmUso } f
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { grupoDosFeriados } from '../feriado.js';
-import { TEMAS, escolherTema, temaEscolhido } from '../preferencias.js';
+import { TEMAS, definirModoAdmin, escolherTema, modoAdmin, temaEscolhido } from '../preferencias.js';
 
 const ROTULO_DE_SALVAR = 'Salvar ajustes da escala';
 const FALHA_AO_GUARDAR = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
@@ -232,11 +232,25 @@ function grupoDoAparelho(ctx) {
     h('input', { type: 'radio', name: 'tema', value: tema.id, checked: tema.id === escolhido, onchange: () => escolherTema(tema.id) }),
     h('span', { class: 'opcao-nome' }, tema.rotulo))));
 
+  const admin = h('input', {
+    type: 'checkbox',
+    name: 'admin',
+    checked: modoAdmin(),
+    onchange: () => {
+      definirModoAdmin(admin.checked);
+      avisar(admin.checked ? 'Modo administrador ativado neste aparelho.' : 'Modo administrador desativado.');
+      ctx.navegar(location.hash || '#/ajustes');
+    },
+  });
+
   const sufixo = ctx.equipes && ctx.equipes.todas.length > 1 ? ` (${ctx.equipes.ativa.nome})` : '';
   return secao('Este aparelho',
     h('div', { class: 'formulario' },
       campo({ id: 'ajuste-eu', rotulo: `Quem usa este aparelho${sufixo}`, controle: eu, ajuda: 'Só neste aparelho: a tela Agora mostra os próximos dias dessa pessoa.' }),
       h('fieldset', { class: 'campo' }, h('legend', {}, 'Tema'), temas),
+      h('div', { class: 'campo' },
+        h('label', { class: 'caixa' }, admin, h('span', {}, 'Modo administrador')),
+        h('p', { class: 'campo-ajuda' }, 'Só neste aparelho: permite editar qualquer dia e preencher planilhas de meses passados diretamente.')),
     ),
   );
 }

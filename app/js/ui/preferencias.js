@@ -7,6 +7,7 @@
  */
 
 const CHAVE_TEMA = 'angulo:tema';
+const CHAVE_ADMIN = 'sobreavisado:admin';
 
 /** As escolhas de tema, na ordem em que aparecem em Ajustes. */
 export const TEMAS = [
@@ -70,4 +71,14 @@ export function escolherTema(escolha) {
   gravar(CHAVE_TEMA, escolha === 'sistema' ? null : escolha);
   document.documentElement.dataset.theme = temaEmVigor();
   pintarBarra();
+}
+
+/** Diz se o modo administrador local está ligado neste aparelho. */
+export function modoAdmin() {
+  return ler(CHAVE_ADMIN) === '1';
+}
+
+/** Liga ou desliga o modo administrador local neste aparelho. */
+export function definirModoAdmin(ativo) {
+  gravar(CHAVE_ADMIN, ativo ? '1' : null);
 }

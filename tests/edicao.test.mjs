@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarPessoa, tirarDoRevezamento,
+  atribuirDias, definirDias, ficarComDia, proximoCarimbo, removerPessoa, reordenarPessoas, salvarAjustes, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -276,4 +276,37 @@ test('edição: tirarDoRevezamento de quem não existe, ou de quem já saiu sem 
   const { documento } = tirarDoRevezamento(comDia, 'velho', AGORA, C);
   assert.deepEqual(documento.dias['2026-12-09'], { p: null, t: 200, por: 'eu' });
   assert.deepEqual(carimbados(documento), ['dias/2026-12-09']);
+});
+
+test('edição: definirDias altera dias passados e futuros e carimba só o que mudou', () => {
+  const doc = congelar(base2());
+  const { documento, motivo } = definirDias(doc, {
+    '2026-11-05': 'ana',
+    '2026-12-02': 'ana', // já era ana: não deve recarimbar
+    '2026-12-03': null,
+    '2026-12-09': 'velho', // pessoa removida do histórico também vale
+  }, C);
+  assert.equal(motivo, null);
+  assert.deepEqual(documento.dias['2026-11-05'], { p: 'ana', t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-02'], doc.dias['2026-12-02']);
+  assert.deepEqual(documento.dias['2026-12-03'], { p: null, t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-09'], { p: 'velho', t: 200, por: 'eu' });
+  assert.deepEqual(carimbados(documento), ['dias/2026-11-05', 'dias/2026-12-03', 'dias/2026-12-09']);
+
+  const semMudanca = definirDias(doc, { '2026-12-02': 'ana' }, C);
+  assert.equal(semMudanca.documento, doc);
+  assert.equal(semMudanca.motivo, null);
+});
+
+test('edição: definirDias recusa dia inválido e pessoa desconhecida sem alterar o documento', () => {
+  const doc = congelar(base2());
+  const diaRuim = definirDias(doc, { '2026-02-30': 'ana' }, C);
+  assert.equal(diaRuim.documento, doc);
+  assert.equal(diaRuim.motivo, 'Escolha dias que existam no calendário.');
+
+  for (const id of ['fantasma', 'constructor', '__proto__']) {
+    const pessoaRuim = definirDias(doc, { '2026-11-05': id }, C);
+    assert.equal(pessoaRuim.documento, doc, id);
+    assert.equal(pessoaRuim.motivo, 'Escolha uma pessoa cadastrada na escala.', id);
+  }
 });

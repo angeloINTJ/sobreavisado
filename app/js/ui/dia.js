@@ -29,17 +29,18 @@
  * grade que o botão (o padrão de telas/ausencias.js).
  */
 import { linkDoWhatsApp } from '../dominio/contatos.js';
-import { ficarComDia } from '../dominio/edicao.js';
+import { ficarComDia, definirDias } from '../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { diaEncerrado, pessoaDoDia } from '../dominio/plantao.js';
 import { diaCurto, diaLongo, maiuscula, primeiroNome } from '../dominio/textos.js';
 import { ausentesDoDia } from './ausencia.js';
-import { abrirFolha, avisar, botao, faixa } from './componentes.js';
+import { abrirFolha, avisar, botao, campo, faixa, secao } from './componentes.js';
 import { fraseDaFalha, tomDaRecusa } from './decisao.js';
 import { h, preencher } from './dom.js';
 import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
+import { modoAdmin } from './preferencias.js';
 import { nomeDoMes, rotaDaProposta } from './proposta.js';
 
 /** O carimbo das conferências que não gravam (a prévia de ficarComDia). */
@@ -150,6 +151,54 @@ function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, c
   ];
 }
 
+/** Edição direta de um dia pelo administrador (inclusive meses passados). */
+function edicaoDeAdmin(ctx, chave, { documento, dono, fechar }) {
+  const { estado } = ctx;
+  const ativas = pessoasAtivas(documento);
+  const removidaNoDia = dono && Object.hasOwn(documento.pessoas, dono) && documento.pessoas[dono].removida
+    ? { id: dono, nome: `${documento.pessoas[dono].nome} (saiu)` }
+    : null;
+  const selecao = h('select', { name: 'pessoa' },
+    h('option', { value: '', selected: dono === null }, 'Ninguém'),
+    ativas.map((pessoa) => h('option', { value: pessoa.id, selected: dono === pessoa.id }, pessoa.nome)),
+    removidaNoDia && h('option', { value: removidaNoDia.id, selected: dono === removidaNoDia.id }, removidaNoDia.nome),
+  );
+  const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
+  const salvar = botao({ rotulo: 'Salvar dia', peso: 'primario', icone: 'feito', largo: true, tipo: 'submit' });
+  const formulario = h('form', { class: 'formulario', novalidate: true },
+    campo({ id: 'dia-admin-pessoa', rotulo: 'Pessoa neste dia', controle: selecao }),
+    h('div', {}, regiao, h('div', { class: 'acoes' }, salvar)),
+  );
+  formulario.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    if (salvar.disabled) return;
+    const escolha = selecao.value || null;
+    salvar.disabled = true;
+    salvar.lastChild.textContent = 'Salvando…';
+    regiao.replaceChildren();
+    let resultado;
+    try {
+      resultado = await estado.decidir((doc, carimbo) => definirDias(doc, { [chave]: escolha }, carimbo));
+    } catch (erro) {
+      console.error(erro);
+      resultado = { feito: false, motivo: null };
+    }
+    if (resultado.feito) {
+      fechar();
+      document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+      avisar(escolha ? `Dia ${diaCurto(chave)} atualizado para ${nomeDe(estado.documento, escolha)}.` : `Dia ${diaCurto(chave)} ficou sem ninguém.`);
+      return;
+    }
+    const frase = resultado.motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+    if (regiao.isConnected) regiao.replaceChildren(faixa(frase, tomDaRecusa(resultado.motivo)));
+    else avisar(frase);
+    salvar.disabled = false;
+    salvar.lastChild.textContent = 'Salvar dia';
+    estado.sincronizarAgora();
+  });
+  return secao('Editar como administrador', formulario);
+}
+
 /** O conteúdo da folha, lido do documento de agora. */
 function conteudoDoDia(ctx, chave, fechar, corpo) {
   const { estado } = ctx;
@@ -157,18 +206,22 @@ function conteudoDoDia(ctx, chave, fechar, corpo) {
   const documento = estado.documento;
   const dono = pessoaDoDia(documento, chave);
   const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
+  const admin = modoAdmin();
   const eu = pessoaDoAparelho(estado);
   const ausentes = ausentesDoDia(documento, chave);
   const feriado = feriadoDoDia(documento, chave);
   const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
   return [
     h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
-    encerrado && h('p', { class: 'apoio-texto' }, 'Este dia já passou, e fica como está na escala.'),
+    encerrado && h('p', { class: 'apoio-texto' }, admin
+      ? 'Este dia já passou. Com o modo administrador ativo, você pode editar o histórico.'
+      : 'Este dia já passou, e fica como está na escala.'),
     feriado !== null && h('p', { class: 'corpo-texto' }, `${fraseDoFeriado(feriado)}.`),
     ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
     pedidosNoDia(documento, pedidos, eu?.id ?? null),
     !encerrado && propostaNoDia(documento, chave, dono),
     !encerrado && acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, corpo }),
+    admin && edicaoDeAdmin(ctx, chave, { documento, dono, fechar }),
   ];
 }
 

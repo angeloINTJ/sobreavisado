@@ -443,6 +443,7 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
 button.calendario-dia { cursor: pointer; }
 button.calendario-dia:hover { background: var(--superficie-2); }
 .calendario-dia:focus-visible { outline-offset: -2px; }
+.calendario-dia[data-alterado] { border: 2px solid var(--acento); }
 .calendario-numero { font: 500 13px/20px var(--font-mono); }
 .calendario-nome {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
