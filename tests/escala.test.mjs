@@ -69,7 +69,7 @@ function feriado() {
 
 function valido() {
   return {
-    formato: 6,
+    formato: 7,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -138,10 +138,10 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 6, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 7, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 6);
+  assert.equal(documento.formato, 7);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
@@ -150,23 +150,23 @@ test('escala: o formato 1 vira o formato 6, e os dias dele passam a ser a escala
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 6, a leitura continua 1, e o 7 é recusado', () => {
-  assert.equal(FORMATO, 6);
+test('escala: o formato é o 7, a leitura continua 1, e o 8 é recusado', () => {
+  assert.equal(FORMATO, 7);
   assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 6);
+  assert.equal(documento.formato, 7);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 7 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 8 }), ErroDeFormato);
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 6 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 7 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
-  assert.deepEqual(documento, { ...resto, formato: 6, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null }, 'o resto fica igual');
+  assert.deepEqual(documento, { ...resto, formato: 7, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
 
@@ -595,19 +595,24 @@ test('escala: normalizarConvite descarta registros inválidos e helpers leem uso
       ruimNaoUsadoComData: { ...bom, usadoPor: null, usadoEm: 123 },
       ruimRev: { ...bom, revogado: true, revogadoEm: null },
       ruimAtivoComRevEm: { ...bom, revogado: false, revogadoEm: 123 },
+      ruimPerm: { ...bom, perms: ['widget', 'desconhecida'] },
+      ruimOcultoAtivo: { ...bom, oculto: true },
+      ocultoRev: { ...rev, oculto: true },
     },
   };
   const norm = normalizarDocumento(bruto);
-  assert.deepEqual(Object.keys(norm.convites).sort(), ['c1', 'c2', 'c3']);
+  assert.deepEqual(Object.keys(norm.convites).sort(), ['c1', 'c2', 'c3', 'ocultoRev']);
   assert.equal(conviteUsado(norm, 'c1'), false);
   assert.equal(conviteUsado(norm, 'c2'), true);
   assert.equal(conviteUsadoPorOutro(norm, 'c2', 'ap-bruno'), false);
   assert.equal(conviteUsadoPorOutro(norm, 'c2', 'ap-outro'), true);
   assert.equal(conviteRevogado(norm, 'c2'), false);
   assert.equal(conviteRevogado(norm, 'c3'), true);
+  assert.equal(conviteRevogado(norm, 'ocultoRev'), true, 'convite revogado e oculto continua bloqueado');
   assert.equal(conviteRevogado(norm, 'inexistente'), false);
   assert.equal(maiorCarimbo({ ...documentoVazio(), convites: { c3: rev } }), 15);
-  assert.deepEqual(convitesDoDocumento(norm).map((c) => c.id), ['c1', 'c2', 'c3'], 'ativos vêm antes dos revogados');
+  assert.deepEqual(convitesDoDocumento(norm).map((c) => c.id), ['c1', 'c2', 'c3'], 'ocultos não entram na lista padrão');
+  assert.deepEqual(convitesDoDocumento(norm, { incluirOcultos: true }).map((c) => c.id), ['c1', 'c2', 'c3', 'ocultoRev']);
 });
 
 test('escala: normalizarExportacao preserva campos e logo JPEG, descarta logo inválido e conta no maiorCarimbo', () => {

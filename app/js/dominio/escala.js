@@ -84,11 +84,21 @@
  * (tipo, área, títulos, código, revisão, data do formulário, telefone e logo
  * em JPEG/base64, além de {t, por} para mesclagem). Pessoas, dias e ajustes
  * continuam com o mesmo sentido, e `leitura` continua 1 para o widget Android.
+ *
+ * O FORMATO 7
+ * -----------
+ * Em `convites`, soma `perms` (permissões concedidas), `equipesExtras` (nomes
+ * das equipes extras liberadas para consulta) e `oculto` (tombstone para
+ * excluir convites revogados do histórico mantendo o link bloqueado). Pessoas,
+ * dias e ajustes continuam com o mesmo sentido, e `leitura` continua 1.
  */
+import { PERMISSOES_DO_CONVITE } from './convite.js';
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 6;
+export const FORMATO = 7;
+
+const CONJUNTO_PERMISSOES_CONVITE = new Set(PERMISSOES_DO_CONVITE);
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
@@ -401,15 +411,45 @@ function normalizarConvite(id, bruto) {
   } else if (bruto.revogadoEm !== null) {
     return null;
   }
+
+  let perms = null;
+  if (bruto.perms !== undefined && bruto.perms !== null) {
+    if (!Array.isArray(bruto.perms)) return null;
+    if (!bruto.perms.every((p) => typeof p === 'string' && CONJUNTO_PERMISSOES_CONVITE.has(p))) return null;
+    const marcadas = new Set(bruto.perms);
+    perms = PERMISSOES_DO_CONVITE.filter((p) => marcadas.has(p));
+  }
+
+  let equipesExtras = [];
+  if (bruto.equipesExtras !== undefined && bruto.equipesExtras !== null) {
+    if (!Array.isArray(bruto.equipesExtras) || bruto.equipesExtras.length > 10) return null;
+    if (!bruto.equipesExtras.every((e) => typeof e === 'string')) return null;
+    const vistas = new Set();
+    for (const nome of bruto.equipesExtras) {
+      const limpo = nomeLimpo(nome);
+      if (limpo && !vistas.has(limpo)) {
+        vistas.add(limpo);
+        equipesExtras.push(limpo);
+      }
+    }
+  }
+
+  const oculto = bruto.oculto === undefined ? false : bruto.oculto;
+  if (typeof oculto !== 'boolean') return null;
+  if (oculto && !bruto.revogado) return null;
+
   return {
     pessoa,
     nome: nomeLimpo(bruto.nome),
     superAdmin: bruto.superAdmin,
+    perms,
+    equipesExtras,
     criadoEm: bruto.criadoEm,
     usadoPor,
     usadoEm: usadoPor !== null ? bruto.usadoEm : null,
     revogado: bruto.revogado,
     revogadoEm: bruto.revogado ? bruto.revogadoEm : null,
+    oculto,
     ...carimboDe(bruto),
   };
 }
@@ -609,8 +649,9 @@ export function conviteUsadoPorOutro(documento, id, aparelhoId) {
 }
 
 /** Lista os convites do documento: ativos primeiro, depois mais recentes e desempate por id. */
-export function convitesDoDocumento(documento) {
+export function convitesDoDocumento(documento, { incluirOcultos = false } = {}) {
   return Object.entries(documento?.convites ?? {})
+    .filter(([, registro]) => incluirOcultos || !registro.oculto)
     .map(([id, registro]) => ({ id, ...registro }))
     .sort((a, b) => (a.revogado !== b.revogado ? (a.revogado ? 1 : -1) : 0)
       || b.criadoEm - a.criadoEm

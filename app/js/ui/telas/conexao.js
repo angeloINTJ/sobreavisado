@@ -17,7 +17,9 @@
  */
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
-import { registrarConvite, revogarConvite } from '../../dominio/edicao.js';
+import {
+  ocultarConviteRevogado, ocultarConvitesRevogados, registrarConvite, revogarConvite,
+} from '../../dominio/edicao.js';
 import { convitesDoDocumento, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { dataHoraCurta, primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
@@ -29,6 +31,19 @@ import {
   DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, permissoesQuePodeConceder, podeCriarSuperAdmin, podeVer,
 } from '../permissoes.js';
 import { definirModoAdmin } from '../preferencias.js';
+
+const ROTULO_PERMISSAO = new Map(DESCRICAO_DAS_PERMISSOES.map((perm) => [perm.id, perm.rotulo]));
+
+function resumoPermissoesDoConvite(item) {
+  if (item.superAdmin) return 'Permissões: Super administrador (acesso total em todas as equipes)';
+  if (!Array.isArray(item.perms)) return 'Permissões: não registradas (convite anterior)';
+  const nomes = item.perms.map((id) => ROTULO_PERMISSAO.get(id)).filter(Boolean);
+  const textoPerms = nomes.length > 0 ? nomes.join(', ') : 'Apenas visualização e trocas básicas';
+  if (item.equipesExtras?.length > 0) {
+    return `Permissões: ${textoPerms} · Equipes extras (consulta): ${item.equipesExtras.join(', ')}`;
+  }
+  return `Permissões: ${textoPerms}`;
+}
 
 /** O endereço do app, que vai no convite: a página sem o fragmento. */
 export function enderecoDoApp() {
@@ -313,17 +328,70 @@ export function telaConvite(ctx) {
           : (ehDesteAparelho
             ? selo('Este aparelho', 'positivo')
             : (item.usadoPor !== null ? selo('Usado', 'alerta') : selo('Disponível', 'positivo')));
+        const excluir = item.revogado && botao({
+          rotulo: 'Excluir',
+          peso: 'discreto',
+          icone: 'excluir',
+          aoClicar: async () => {
+            if (!(await confirmar({
+              titulo: 'Excluir este convite do histórico?',
+              texto: 'Ele some desta lista, mas o link continua bloqueado por segurança.',
+              rotulo: 'Excluir do histórico',
+              destrutivo: true,
+            }))) return;
+            await estado.editar((doc, carimbo) => ocultarConviteRevogado(doc, item.id, carimbo));
+            if (equipes) {
+              for (const entrada of equipes.todas) {
+                if (entrada.id === equipes.ativa.id || !entrada.estado.ligada) continue;
+                if (!podeEditarEquipe(ctx, entrada.id)) continue;
+                if (!Object.hasOwn(entrada.estado.documento.convites, item.id)) continue;
+                await entrada.estado.editar((doc, carimbo) => ocultarConviteRevogado(doc, item.id, carimbo));
+              }
+            }
+            desenharEmitidos();
+            await (equipes ? equipes.sincronizarTodas() : estado.sincronizarAgora()).catch(() => {});
+            avisar('Convite revogado removido do histórico.');
+          },
+        });
         return h('li', { class: 'convite-linha', dataset: { revogado: item.revogado ? 'true' : null } },
           h('div', { class: 'convite-info' },
             h('strong', { class: 'item-titulo' }, tituloItem),
             h('span', { class: 'apoio-texto' }, detalhe),
+            h('span', { class: 'apoio-texto' }, resumoPermissoesDoConvite(item)),
           ),
           h('div', { class: 'acoes' },
             seloEstado,
             revogar,
+            excluir,
           ),
         );
       })),
+      lista.some((item) => item.revogado) && h('div', { class: 'acoes' },
+        botao({
+          rotulo: 'Excluir histórico de revogados',
+          peso: 'secundario',
+          icone: 'excluir',
+          aoClicar: async () => {
+            if (!(await confirmar({
+              titulo: 'Excluir histórico de convites revogados?',
+              texto: 'Os convites revogados somem desta lista, mas os links continuam bloqueados por segurança.',
+              rotulo: 'Excluir histórico',
+              destrutivo: true,
+            }))) return;
+            await estado.editar((doc, carimbo) => ocultarConvitesRevogados(doc, carimbo));
+            if (equipes) {
+              for (const entrada of equipes.todas) {
+                if (entrada.id === equipes.ativa.id || !entrada.estado.ligada) continue;
+                if (!podeEditarEquipe(ctx, entrada.id)) continue;
+                await entrada.estado.editar((doc, carimbo) => ocultarConvitesRevogados(doc, carimbo));
+              }
+            }
+            desenharEmitidos();
+            await (equipes ? equipes.sincronizarTodas() : estado.sincronizarAgora()).catch(() => {});
+            avisar('Histórico de convites revogados excluído.');
+          },
+        }),
+      ),
     );
   };
 
@@ -335,6 +403,13 @@ export function telaConvite(ctx) {
     const escolhida = superAtivo ? null : pessoaEscolhida();
     const nomeBase = superAtivo ? 'Super administrador' : (escolhida ? escolhida.nome : 'Convite aberto');
     const criadoEm = (ctx.agora instanceof Date ? ctx.agora : new Date()).getTime();
+    const permsAtuais = superAtivo
+      ? null
+      : caixasPerms.filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id)).map(({ perm }) => perm.id);
+    const extrasSelecionadas = superAtivo
+      ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id))
+      : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada }) => entrada);
+    const nomesExtras = extrasSelecionadas.map((entrada) => entrada.nome);
     // Gira imediatamente para um novo id de uso único, mantendo as opções marcadas no formulário.
     idAtual = novoId();
     registradoAtual = false;
@@ -343,18 +418,19 @@ export function telaConvite(ctx) {
       pessoa: escolhida?.id ?? null,
       nome: nomeBase,
       superAdmin: superAtivo,
+      perms: permsAtuais,
+      equipesExtras: nomesExtras,
       criadoEm,
     }, carimbo));
     if (equipes) {
-      const extrasSelecionadas = superAtivo
-        ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id))
-        : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada }) => entrada);
       for (const entrada of extrasSelecionadas) {
         if (!podeEditarEquipe(ctx, entrada.id)) continue;
         await entrada.estado.editar((doc, carimbo) => registrarConvite(doc, id, {
           pessoa: null,
           nome: superAtivo ? 'Super administrador' : `${nomeBase} (consulta)`,
           superAdmin: superAtivo,
+          perms: superAtivo ? null : [],
+          equipesExtras: [],
           criadoEm,
         }, carimbo));
       }

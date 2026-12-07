@@ -237,11 +237,14 @@ function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites) {
         pessoa: sorteDosConvites.escolher([...ids, null]),
         nome: sorteDosConvites.escolher(['Ana', 'Convite aberto']),
         superAdmin: Boolean(sorteDosConvites.inteiro(2)),
+        perms: null,
+        equipesExtras: [],
         criadoEm: 100,
         usadoPor: usado ? sorteDosConvites.escolher(aparelhos) : null,
         usadoEm: usado ? 150 : null,
         revogado,
         revogadoEm: revogado ? 200 : null,
+        oculto: revogado && Boolean(sorteDosConvites.inteiro(2)),
         t: sorteDosConvites.inteiro(4),
         por: sorteDosConvites.escolher(aparelhos),
       };
@@ -335,6 +338,12 @@ test('mesclagem: convite segue ordem monotônica disponível < usado < revogado 
   assert.equal(mesclar(a, b).convites.c1.usadoPor, 'ap-1');
   assert.equal(mesclar(b, c).convites.c1.revogado, true);
   assert.equal(mesclar(c, b).convites.c1.revogado, true);
+  const oculto = { ...revogado, oculto: true, t: 1, por: 'a' };
+  const d = doc({ convites: { c1: oculto } });
+  assert.equal(venceNoConvite(oculto, revogado), true);
+  assert.equal(venceNoConvite(revogado, oculto), false);
+  assert.equal(mesclar(c, d).convites.c1.oculto, true);
+  assert.equal(mesclar(d, c).convites.c1.oculto, true);
 });
 
 test('mesclagem: exportacao vence pelo maior carimbo nos dois sentidos', () => {

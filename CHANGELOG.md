@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.5.4 — 2026-12-06
+
+Exibe as permissões concedidas em cada convite emitido e permite excluir o histórico de convites revogados mantendo o bloqueio permanente dos links.
+
+O que muda:
+
+- **Formato 7 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/edicao.js`, `app/js/estado.js`).** Soma `perms`, `equipesExtras` e `oculto` (tombstone monotônico `disponível < usado < revogado < revogado e oculto`) em `convites`, mantendo `leitura: 1` para o widget Android e preservando `conviteRevogado` ativo mesmo após ocultar do histórico.
+- **Convites emitidos (`app/js/ui/telas/conexao.js`).** Lista as permissões concedidas e equipes extras de consulta abaixo de cada convite e adiciona os botões **Excluir** (por item revogado) e **Excluir histórico de revogados** (em lote), ambos com confirmação destrutiva e sincronia.
+
+O que foi medido em 2026-12-06 na versão 0.5.4 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 641 testes em 28 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 65 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.372 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.5.4` (`versionCode 98`), assinado v2/v3 | `npm run android` |
+
 ## 0.5.3 — 2026-12-06
 
 Sincroniza de forma criptografada no JSON da equipe (`escala.json`, Formato 6) as configurações do modelo de exportação em PDF (incluindo o logo em JPEG) e restringe a edição a administradores.

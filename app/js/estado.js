@@ -546,6 +546,10 @@ export class Estado extends EventTarget {
           pessoa: convite.pessoa ?? null,
           nome: convite.superAdmin ? 'Super administrador' : (convite.pessoaNome || 'Convite aberto'),
           superAdmin: convite.superAdmin === true,
+          perms: convite.superAdmin === true
+            ? null
+            : (convite.somenteLeitura === true ? [] : (Array.isArray(convite.perms) ? convite.perms : null)),
+          equipesExtras: Array.isArray(convite.ver) ? convite.ver.map((v) => v?.equipe).filter(Boolean) : [],
           usadoPor: this.aparelho.id,
           usadoEm: this.relogio().getTime(),
         }, this.carimboPara(mesclado));

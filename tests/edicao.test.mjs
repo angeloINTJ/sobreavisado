@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, consumirConvite, definirDias, ficarComDia, proximoCarimbo, registrarConvite, removerPessoa,
-  reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos, salvarAjustes, salvarExportacao, salvarPessoa,
-  tirarDoRevezamento,
+  atribuirDias, consumirConvite, definirDias, ficarComDia, ocultarConviteRevogado, ocultarConvitesRevogados,
+  proximoCarimbo, registrarConvite, removerPessoa, reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos,
+  salvarAjustes, salvarExportacao, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -317,8 +317,8 @@ test('edição: registrarConvite, consumirConvite, revogarConvite e revogarTodos
   const doc = congelar({ ...base2(), convites: {} });
   const comConvite = registrarConvite(doc, 'conv-1', { pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 100 }, C);
   assert.deepEqual(comConvite.convites['conv-1'], {
-    pessoa: 'ana', nome: 'Ana', superAdmin: false, criadoEm: 100,
-    usadoPor: null, usadoEm: null, revogado: false, revogadoEm: null, t: 200, por: 'eu',
+    pessoa: 'ana', nome: 'Ana', superAdmin: false, perms: null, equipesExtras: [], criadoEm: 100,
+    usadoPor: null, usadoEm: null, revogado: false, revogadoEm: null, oculto: false, t: 200, por: 'eu',
   });
   const consumido = consumirConvite(comConvite, 'conv-1', { usadoPor: 'ap-ana', usadoEm: 250 }, { t: 202, por: 'ap-ana' });
   assert.equal(consumido.motivo, null);
@@ -376,4 +376,34 @@ test('edicao: salvarExportacao grava campos e logo JPEG e não recarimba quando 
   const doc3 = salvarExportacao(doc1, { ...dados, logo: '' }, { t: 270, por: 'ap-admin' });
   assert.equal(doc3.exportacao.logo, null);
   assert.equal(doc3.exportacao.t, 270);
+});
+
+test('edicao: registrarConvite guarda perms/equipesExtras e ocultarConviteRevogado/ocultarConvitesRevogados só ocultam revogados', () => {
+  const comAtivo = registrarConvite({ ...base2(), convites: {} }, 'conv-ativo', {
+    pessoa: 'ana', nome: 'Ana', perms: ['widget', 'admin'], equipesExtras: ['Predial', 'Predial'], criadoEm: 100,
+  }, { t: 201, por: 'eu' });
+  assert.deepEqual(comAtivo.convites['conv-ativo'].perms, ['widget', 'admin']);
+  assert.deepEqual(comAtivo.convites['conv-ativo'].equipesExtras, ['Predial']);
+  assert.equal(comAtivo.convites['conv-ativo'].oculto, false);
+
+  // Não oculta convite que ainda não foi revogado.
+  assert.equal(ocultarConviteRevogado(comAtivo, 'conv-ativo', { t: 202, por: 'eu' }), comAtivo);
+
+  const comRev1 = revogarConvite(comAtivo, 'conv-ativo', 300, { t: 205, por: 'eu' });
+  const comAtivo2 = registrarConvite(comRev1, 'conv-2', { nome: 'Bruno', perms: ['widget'], criadoEm: 120 }, { t: 206, por: 'eu' });
+  const comRev2 = revogarConvite(comAtivo2, 'conv-2', 310, { t: 207, por: 'eu' });
+  const comAtivo3 = registrarConvite(comRev2, 'conv-3', { nome: 'Carla', perms: ['widget'], criadoEm: 130 }, { t: 208, por: 'eu' });
+
+  const ocultoUm = ocultarConviteRevogado(comAtivo3, 'conv-ativo', { t: 210, por: 'eu' });
+  assert.equal(ocultoUm.convites['conv-ativo'].oculto, true);
+  assert.equal(ocultoUm.convites['conv-ativo'].revogado, true);
+  // Não recarimba já oculto.
+  assert.equal(ocultarConviteRevogado(ocultoUm, 'conv-ativo', { t: 211, por: 'eu' }), ocultoUm);
+
+  const ocultosTodos = ocultarConvitesRevogados(ocultoUm, { t: 220, por: 'eu' });
+  assert.equal(ocultosTodos.convites['conv-ativo'].t, 210);
+  assert.equal(ocultosTodos.convites['conv-2'].oculto, true);
+  assert.equal(ocultosTodos.convites['conv-2'].t, 220);
+  assert.equal(ocultosTodos.convites['conv-3'].oculto, false);
+  assert.equal(ocultarConvitesRevogados(ocultosTodos, { t: 230, por: 'eu' }), ocultosTodos);
 });

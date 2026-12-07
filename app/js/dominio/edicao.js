@@ -29,6 +29,7 @@
  * o mesmo para a tela tratar as decisões de um jeito só.
  */
 import { motivoDaAusencia } from './ausencias.js';
+import { PERMISSOES_DO_CONVITE } from './convite.js';
 import { ehChave } from './datas.js';
 import {
   EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, ehId, nomeDe, pessoasAtivas,
@@ -225,28 +226,52 @@ export function definirDias(documento, mudancas, carimbo) {
   return { documento: { ...documento, dias }, motivo: null };
 }
 
+function normalizarPermsConvite(perms) {
+  if (!Array.isArray(perms)) return null;
+  const marcadas = new Set(perms);
+  return PERMISSOES_DO_CONVITE.filter((id) => marcadas.has(id));
+}
+
+function normalizarEquipesExtras(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistas = new Set();
+  const saida = [];
+  for (const item of lista.slice(0, 10)) {
+    const limpo = String(item ?? '').trim().slice(0, LIMITE_DO_NOME).trim();
+    if (limpo && !vistas.has(limpo)) {
+      vistas.add(limpo);
+      saida.push(limpo);
+    }
+  }
+  return saida;
+}
+
 /**
  * Registra um convite emitido no documento. Se o mesmo id já constar como
  * usado ou revogado, nunca volta atrás.
  * @param {object} documento
  * @param {string} id
- * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, criadoEm?: number}} [dados]
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], criadoEm?: number}} [dados]
  * @param {{t: number, por: string}} carimbo
  * @returns {object}
  */
-export function registrarConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, criadoEm } = {}, carimbo) {
+export function registrarConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], criadoEm } = {}, carimbo) {
   if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
   const existente = Object.hasOwn(documento.convites, id) ? documento.convites[id] : null;
   if (existente?.revogado || (existente?.usadoPor !== null && existente?.usadoPor !== undefined)) return documento;
+  const ehSuper = superAdmin === true;
   const registro = {
     pessoa: pessoa !== null && ehId(pessoa) ? pessoa : null,
     nome: String(nome ?? '').trim().slice(0, LIMITE_DO_NOME).trim(),
-    superAdmin: superAdmin === true,
+    superAdmin: ehSuper,
+    perms: ehSuper ? null : normalizarPermsConvite(perms),
+    equipesExtras: normalizarEquipesExtras(equipesExtras),
     criadoEm: Number.isSafeInteger(criadoEm) && criadoEm >= 0 ? criadoEm : carimbo.t,
     usadoPor: null,
     usadoEm: null,
     revogado: false,
     revogadoEm: null,
+    oculto: false,
     t: carimbo.t,
     por: carimbo.por,
   };
@@ -258,11 +283,11 @@ export function registrarConvite(documento, id, { pessoa = null, nome = '', supe
  * estiver revogado ou já usado.
  * @param {object} documento
  * @param {string} id
- * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, usadoPor: string, usadoEm?: number}} dados
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], usadoPor: string, usadoEm?: number}} dados
  * @param {{t: number, por: string}} carimbo
  * @returns {{documento: object, motivo: null|'revogado'|'usado'}}
  */
-export function consumirConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, usadoPor, usadoEm } = {}, carimbo) {
+export function consumirConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], usadoPor, usadoEm } = {}, carimbo) {
   if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
   if (typeof usadoPor !== 'string' || !usadoPor || usadoPor.length > 64) {
     throw new TypeError(`Id de aparelho inválido: ${usadoPor}`);
@@ -271,17 +296,32 @@ export function consumirConvite(documento, id, { pessoa = null, nome = '', super
   if (anterior?.revogado) return { documento, motivo: 'revogado' };
   if (anterior?.usadoPor !== null && anterior?.usadoPor !== undefined) return { documento, motivo: 'usado' };
   const quando = Number.isSafeInteger(usadoEm) && usadoEm >= 0 ? usadoEm : carimbo.t;
+  const ehSuper = superAdmin === true;
+  const permsNorm = ehSuper ? null : normalizarPermsConvite(perms);
+  const extrasNorm = normalizarEquipesExtras(equipesExtras);
   const registro = anterior
-    ? { ...anterior, usadoPor, usadoEm: quando, t: carimbo.t, por: carimbo.por }
+    ? {
+      ...anterior,
+      perms: anterior.perms !== null && anterior.perms !== undefined ? anterior.perms : (anterior.superAdmin ? null : permsNorm),
+      equipesExtras: anterior.equipesExtras?.length ? anterior.equipesExtras : extrasNorm,
+      oculto: anterior.oculto === true,
+      usadoPor,
+      usadoEm: quando,
+      t: carimbo.t,
+      por: carimbo.por,
+    }
     : {
       pessoa: pessoa !== null && ehId(pessoa) ? pessoa : null,
       nome: String(nome ?? '').trim().slice(0, LIMITE_DO_NOME).trim(),
-      superAdmin: superAdmin === true,
+      superAdmin: ehSuper,
+      perms: permsNorm,
+      equipesExtras: extrasNorm,
       criadoEm: quando,
       usadoPor,
       usadoEm: quando,
       revogado: false,
       revogadoEm: null,
+      oculto: false,
       t: carimbo.t,
       por: carimbo.por,
     };
@@ -303,10 +343,10 @@ export function revogarConvite(documento, id, revogadoEm, carimbo) {
   if (anterior?.revogado) return documento;
   const quando = Number.isSafeInteger(revogadoEm) && revogadoEm >= 0 ? revogadoEm : carimbo.t;
   const registro = anterior
-    ? { ...anterior, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por }
+    ? { ...anterior, revogado: true, revogadoEm: quando, oculto: anterior.oculto === true, t: carimbo.t, por: carimbo.por }
     : {
-      pessoa: null, nome: '', superAdmin: false, criadoEm: quando,
-      usadoPor: null, usadoEm: null, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por,
+      pessoa: null, nome: '', superAdmin: false, perms: null, equipesExtras: [], criadoEm: quando,
+      usadoPor: null, usadoEm: null, revogado: true, revogadoEm: quando, oculto: false, t: carimbo.t, por: carimbo.por,
     };
   return { ...documento, convites: { ...documento.convites, [id]: registro } };
 }
@@ -324,7 +364,45 @@ export function revogarTodosConvitesAtivos(documento, revogadoEm, carimbo) {
   const quando = Number.isSafeInteger(revogadoEm) && revogadoEm >= 0 ? revogadoEm : carimbo.t;
   const convites = { ...documento.convites };
   for (const [id, item] of ativos) {
-    convites[id] = { ...item, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por };
+    convites[id] = { ...item, revogado: true, revogadoEm: quando, oculto: item.oculto === true, t: carimbo.t, por: carimbo.por };
+  }
+  return { ...documento, convites };
+}
+
+/**
+ * Remove um convite já revogado da lista visível (`oculto: true`), mantendo-o
+ * no documento para bloquear o link permanentemente.
+ * @param {object} documento
+ * @param {string} id
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function ocultarConviteRevogado(documento, id, carimbo) {
+  if (!ehId(id) || !Object.hasOwn(documento.convites, id)) return documento;
+  const anterior = documento.convites[id];
+  if (!anterior.revogado || anterior.oculto) return documento;
+  return {
+    ...documento,
+    convites: {
+      ...documento.convites,
+      [id]: { ...anterior, oculto: true, t: carimbo.t, por: carimbo.por },
+    },
+  };
+}
+
+/**
+ * Remove todos os convites revogados da lista visível (`oculto: true`),
+ * mantendo o bloqueio permanente de seus links.
+ * @param {object} documento
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function ocultarConvitesRevogados(documento, carimbo) {
+  const visiveis = Object.entries(documento.convites ?? {}).filter(([, item]) => item.revogado && !item.oculto);
+  if (visiveis.length === 0) return documento;
+  const convites = { ...documento.convites };
+  for (const [id, item] of visiveis) {
+    convites[id] = { ...item, oculto: true, t: carimbo.t, por: carimbo.por };
   }
   return { ...documento, convites };
 }

@@ -104,16 +104,17 @@ export function venceNoPedido(x, y) {
 }
 
 function postoDoConvite(registro) {
+  if (registro.revogado && registro.oculto) return 3;
   if (registro.revogado) return 2;
   if (registro.usadoPor !== null) return 1;
   return 0;
 }
 
 /**
- * Diz se o convite `x` vence o convite `y`: disponível (0) < usado (1) < revogado (2);
+ * Diz se o convite `x` vence o convite `y`: disponível (0) < usado (1) < revogado (2) < revogado e oculto (3);
  * no mesmo posto, vale `vence`.
- * @param {{revogado: boolean, usadoPor: string|null, t: number, por: string}} x
- * @param {{revogado: boolean, usadoPor: string|null, t: number, por: string}} y
+ * @param {{revogado: boolean, oculto?: boolean, usadoPor: string|null, t: number, por: string}} x
+ * @param {{revogado: boolean, oculto?: boolean, usadoPor: string|null, t: number, por: string}} y
  * @returns {boolean}
  */
 export function venceNoConvite(x, y) {

@@ -6,7 +6,7 @@ import { h, icone } from './dom.js';
 import { podeVer } from './permissoes.js';
 
 /** A versão mostrada no rodapé do menu e em Ajustes. Acompanha o package.json. */
-export const VERSAO = '0.5.3';
+export const VERSAO = '0.5.4';
 
 /** As categorias da tela de Ajustes, na ordem de apresentação. */
 export const CATEGORIAS_DE_AJUSTES = [

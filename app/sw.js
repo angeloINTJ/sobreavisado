@@ -21,7 +21,7 @@
  * inclusive a navegação, vai à rede. */
 
 /* carimbo:inicio */
-const VERSAO = "18f721f812086b70";
+const VERSAO = "470585cb3ae81bbc";
 const ARQUIVOS = [
   "./",
   "assets/angulo.css",

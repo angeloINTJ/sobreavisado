@@ -241,8 +241,8 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 6, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_6 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
+/** As partes do documento do formato 7, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_7 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -827,7 +827,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_6, 'o documento guardado tem só as partes do formato 6');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_7, 'o documento guardado tem só as partes do formato 7');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -873,7 +873,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_6, 'o documento guardado tem só as partes do formato 6');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_7, 'o documento guardado tem só as partes do formato 7');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -3962,11 +3962,12 @@ async function principal() {
           await ctxSegundo.close();
         }
 
-        // Admin sincroniza e vê o selo "Usado", depois revoga o convite emitido em #/convite.
+        // Admin sincroniza e vê o selo "Usado" e as permissões concedidas, depois revoga o convite emitido em #/convite.
         await a.getByRole('button', { name: 'Sincronizar agora' }).click();
         await a.goto(`${base}#/convite`);
         const linhaAna = a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first();
         await linhaAna.getByText('Usado', { exact: true }).waitFor();
+        await linhaAna.getByText('Permissões: Widget na tela inicial · Equipes extras (consulta): Predial').waitFor();
         await linhaAna.getByRole('button', { name: 'Revogar' }).click();
         await a.locator('dialog').getByRole('button', { name: 'Revogar convite' }).click();
         await linhaAna.getByText('Revogado', { exact: true }).waitFor();
@@ -3982,7 +3983,13 @@ async function principal() {
         await pagRev.getByText(/Seu convite para .* foi revogado\. O acesso neste aparelho foi encerrado\./).waitFor();
         assert.equal(await pagRev.getByRole('button', { name: 'Sincronizar agora' }).count(), 0, 'após recarregar continua desconectado');
 
-        // Tentar reabrir o link revogado é bloqueado em #/entrar.
+        // Excluir histórico de revogados remove da lista visível, mas mantém o link bloqueado.
+        await a.getByRole('button', { name: 'Excluir histórico de revogados', exact: true }).click();
+        await a.locator('dialog').getByRole('button', { name: 'Excluir histórico' }).click();
+        await a.getByText('Histórico de convites revogados excluído.').waitFor();
+        assert.equal(await a.locator('.convite-linha[data-revogado="true"]').count(), 0, 'histórico de revogados removido da lista');
+
+        // Tentar reabrir o link revogado continua bloqueado em #/entrar mesmo após excluir o histórico.
         await pagRev.goto(linkRevogavel);
         await pagRev.getByText('Este convite foi revogado. Peça um novo convite a quem administra a equipe.').waitFor();
         assert.equal(new URL(pagRev.url()).hash, '#/entrar', 'link revogado é recusado em #/entrar');
@@ -4025,7 +4032,7 @@ async function principal() {
         assert.equal(bruto.includes(segredo), false, `"${segredo}" não vai às claras para o GitHub`);
       }
       const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
-      assert.equal(remoto.formato, 6, 'documento remoto gravado no formato 6');
+      assert.equal(remoto.formato, 7, 'documento remoto gravado no formato 7');
       assert.equal(remoto.exportacao?.area, 'MANUTENÇÃO');
       assert.equal(remoto.exportacao?.codigo, '0123');
       assert.match(remoto.exportacao?.logo || '', /^data:image\/jpeg;base64,/, 'logo JPEG salvo cifrado no JSON da equipe');

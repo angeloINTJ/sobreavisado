@@ -248,6 +248,7 @@ function vetoresDeLeitura() {
     ['formato 3 com leitura 1', doc({ formato: 3, leitura: 1 })],
     ['formato 5 com leitura 1', doc({ formato: 5, leitura: 1 })],
     ['formato 6 com leitura 1', doc({ formato: 6, leitura: 1 })],
+    ['formato 7 com leitura 1', doc({ formato: 7, leitura: 1 })],
     ['formato 2 com leitura 2', doc({ formato: 2, leitura: 2 })],
     ['formato 2 com leitura em texto (string)', doc({ formato: 2, leitura: '1' })],
     ['formato 2 com leitura quebrada (1.5)', doc({ formato: 2, leitura: 1.5 })],
