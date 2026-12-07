@@ -64,6 +64,17 @@
       "aceito": true
     },
     {
+      "motivo": "formato 6 com leitura 1",
+      "documento": {
+        "formato": 6,
+        "leitura": 1,
+        "pessoas": {},
+        "dias": {}
+      },
+      "exigida": 1,
+      "aceito": true
+    },
+    {
       "motivo": "formato 2 com leitura 2",
       "documento": {
         "formato": 2,

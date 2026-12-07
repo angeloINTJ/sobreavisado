@@ -7,7 +7,8 @@ import { test } from 'node:test';
 
 import {
   atribuirDias, consumirConvite, definirDias, ficarComDia, proximoCarimbo, registrarConvite, removerPessoa,
-  reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos, salvarAjustes, salvarPessoa, tirarDoRevezamento,
+  reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos, salvarAjustes, salvarExportacao, salvarPessoa,
+  tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
@@ -349,4 +350,30 @@ test('edição: registrarConvite, consumirConvite, revogarConvite e revogarTodos
   assert.equal(todosRevogados.convites['conv-2'].revogado, true);
   assert.equal(todosRevogados.convites['conv-2'].revogadoEm, 500);
   assert.equal(revogarTodosConvitesAtivos(todosRevogados, 600, { t: 240, por: 'eu' }), todosRevogados);
+});
+
+test('edicao: salvarExportacao grava campos e logo JPEG e não recarimba quando idêntico', () => {
+  const logo = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const dados = {
+    tipo: 'empresa',
+    area: '  MANUTENÇÃO ',
+    tituloLinha1: 'SISTEMA DE GESTÃO DA QUALIDADE',
+    tituloLinha2: 'SOBREAVISO',
+    codigo: '0123',
+    revisao: '01',
+    dataFormulario: '10/01/2026',
+    telefone: '(11) 99999-0000',
+    logo,
+  };
+  const doc1 = salvarExportacao(base(), dados, { t: 250, por: 'ap-admin' });
+  assert.equal(doc1.exportacao.area, 'MANUTENÇÃO');
+  assert.equal(doc1.exportacao.logo, logo);
+  assert.equal(doc1.exportacao.t, 250);
+
+  const doc2 = salvarExportacao(doc1, { ...dados, area: 'MANUTENÇÃO' }, { t: 260, por: 'ap-admin' });
+  assert.equal(doc2, doc1);
+
+  const doc3 = salvarExportacao(doc1, { ...dados, logo: '' }, { t: 270, por: 'ap-admin' });
+  assert.equal(doc3.exportacao.logo, null);
+  assert.equal(doc3.exportacao.t, 270);
 });

@@ -241,8 +241,8 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 5, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_5 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
+/** As partes do documento do formato 6, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_6 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -827,7 +827,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_5, 'o documento guardado tem só as partes do formato 5');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_6, 'o documento guardado tem só as partes do formato 6');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -873,7 +873,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_5, 'o documento guardado tem só as partes do formato 5');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_6, 'o documento guardado tem só as partes do formato 6');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -3991,7 +3991,7 @@ async function principal() {
       }
     });
 
-    await passo('Ajustes Exportar gera planilha mensal em PDF A4 no modelo da empresa', async () => {
+    await passo('Ajustes Exportar salva modelo e logo cifrados na equipe e restringe edição a administradores', async () => {
       await a.goto(`${base}#/ajustes/exportar`);
       await a.getByRole('heading', { level: 1, name: 'Exportar', exact: true }).waitFor();
       assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sem rolagem horizontal em Exportar');
@@ -4004,6 +4004,31 @@ async function principal() {
       await a.getByLabel('Revisão').fill('01');
       await a.getByLabel('Data do formulário').fill('10/01/2026');
       await a.getByLabel('Telefone de sobreaviso').fill('(11) 99999-0000');
+
+      const pngMinimo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW0cAAAAASUVORK5CYII=', 'base64');
+      await a.getByLabel('Logo da empresa (imagem)').setInputFiles({
+        name: 'logo.png',
+        mimeType: 'image/png',
+        buffer: pngMinimo,
+      });
+      await a.locator('.exportar-logo-previa').waitFor({ state: 'visible' });
+      const logoPrevia = await a.locator('.exportar-logo-previa').getAttribute('src');
+      assert.match(logoPrevia || '', /^data:image\/jpeg;base64,/, 'logo convertido para JPEG');
+
+      await a.getByRole('button', { name: 'Salvar modelo da equipe', exact: true }).click();
+      await a.getByText('Modelo de exportação salvo na equipe.').waitFor();
+      await a.getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarSemPendencia(a, 'modelo de exportação subiu');
+
+      const bruto = github.arquivos.get('escala.json').conteudo;
+      for (const segredo of ['MANUTENÇÃO', '0123', '99999-0000', 'data:image/jpeg']) {
+        assert.equal(bruto.includes(segredo), false, `"${segredo}" não vai às claras para o GitHub`);
+      }
+      const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
+      assert.equal(remoto.formato, 6, 'documento remoto gravado no formato 6');
+      assert.equal(remoto.exportacao?.area, 'MANUTENÇÃO');
+      assert.equal(remoto.exportacao?.codigo, '0123');
+      assert.match(remoto.exportacao?.logo || '', /^data:image\/jpeg;base64,/, 'logo JPEG salvo cifrado no JSON da equipe');
 
       const [download] = await Promise.all([
         a.waitForEvent('download'),
@@ -4018,6 +4043,90 @@ async function principal() {
       assert.equal(conteudoPdf.includes('FORM/RE: 0123/01'), true, 'inclui código e revisão');
       assert.equal(conteudoPdf.includes('MANUTENÇÃO'), true, 'inclui área');
       assert.equal(conteudoPdf.includes('\\(11\\) 99999-0000'), true, 'inclui telefone de sobreaviso');
+      assert.equal(conteudoPdf.includes('/Im1 Do'), true, 'inclui logo JPEG embutido');
+
+      // Gera dois convites de uso único distintos: um comum (não-admin) e outro com Modo administrador.
+      await a.goto(`${base}#/convite`);
+      await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
+      await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
+      await a.evaluate(() => {
+        window.__copiadoExp = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoExp = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkComum = await a.evaluate(() => window.__copiadoExp);
+      assert.match(linkComum || '', /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'convite comum copiado');
+
+      await a.goto(`${base}#/agora`);
+      await a.goto(`${base}#/convite`);
+      await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
+      await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
+      await a.getByLabel('Modo administrador').check();
+      await a.evaluate(() => {
+        window.__copiadoExpAdmin = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoExpAdmin = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      const linkAdmin = await a.evaluate(() => window.__copiadoExpAdmin);
+      assert.match(linkAdmin || '', /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'convite admin copiado');
+      assert.notEqual(lerConvite(linkAdmin).id, lerConvite(linkComum).id, 'convites têm ids distintos');
+
+      // 1) Outro usuário admin recebe tudo pré-preenchido (inclusive logo) e pode editar.
+      const ctxAdminExp = await navegador.newContext({
+        viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+        userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+      });
+      await ctxAdminExp.addInitScript(() => { localStorage.setItem('sobreavisado:api', 'falsa'); });
+      const pagAdminExp = await ctxAdminExp.newPage();
+      await pagAdminExp.clock.setFixedTime(AGORA);
+      try {
+        await pagAdminExp.goto(linkAdmin);
+        await pagAdminExp.getByText('De sobreaviso agora').waitFor();
+        await pagAdminExp.goto(`${base}#/ajustes/exportar`);
+        await pagAdminExp.getByRole('heading', { level: 1, name: 'Exportar', exact: true }).waitFor();
+        assert.equal(await pagAdminExp.getByLabel('Área').inputValue(), 'MANUTENÇÃO', 'admin convidado recebe área pré-preenchida');
+        assert.equal(await pagAdminExp.getByLabel('Código do formulário').inputValue(), '0123', 'admin convidado recebe código pré-preenchido');
+        assert.equal(await pagAdminExp.getByLabel('Telefone de sobreaviso').inputValue(), '(11) 99999-0000', 'admin convidado recebe telefone pré-preenchido');
+        await pagAdminExp.locator('.exportar-logo-previa').waitFor({ state: 'visible' });
+        assert.match(await pagAdminExp.locator('.exportar-logo-previa').getAttribute('src') || '', /^data:image\/jpeg;base64,/, 'admin convidado recebe logo pré-carregado');
+        assert.equal(await pagAdminExp.getByRole('button', { name: 'Salvar modelo da equipe', exact: true }).count(), 1, 'admin vê botão de salvar modelo');
+      } finally {
+        await ctxAdminExp.close();
+      }
+
+      // 2) Usuário comum vê apenas resumo somente leitura + logo e consegue exportar PDF sem editar.
+      const ctxComumExp = await navegador.newContext({
+        viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+        userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
+      });
+      await ctxComumExp.addInitScript(() => { localStorage.setItem('sobreavisado:api', 'falsa'); });
+      const pagComumExp = await ctxComumExp.newPage();
+      await pagComumExp.clock.setFixedTime(AGORA);
+      try {
+        await pagComumExp.goto(linkComum);
+        await pagComumExp.getByText('De sobreaviso agora').waitFor();
+        await pagComumExp.goto(`${base}#/ajustes/exportar`);
+        await pagComumExp.getByRole('heading', { level: 1, name: 'Exportar', exact: true }).waitFor();
+        assert.equal(await pagComumExp.getByLabel('Área').count(), 0, 'usuário comum não vê campos de edição');
+        assert.equal(await pagComumExp.getByRole('button', { name: 'Salvar modelo da equipe', exact: true }).count(), 0, 'usuário comum não vê botão salvar modelo');
+        await pagComumExp.getByText('Apenas administradores podem editar o modelo de exportação da equipe.').waitFor();
+        await pagComumExp.locator('.exportar-logo-previa').waitFor({ state: 'visible' });
+        const [downloadComum] = await Promise.all([
+          pagComumExp.waitForEvent('download'),
+          pagComumExp.getByRole('button', { name: 'Exportar PDF', exact: true }).click(),
+        ]);
+        const pdfComum = readFileSync(await downloadComum.path(), 'latin1');
+        assert.equal(pdfComum.includes('FORM/RE: 0123/01'), true, 'usuário comum exporta com modelo da equipe');
+        assert.equal(pdfComum.includes('/Im1 Do'), true, 'usuário comum exporta com logo da equipe');
+      } finally {
+        await ctxComumExp.close();
+      }
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

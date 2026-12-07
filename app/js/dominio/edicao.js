@@ -30,7 +30,9 @@
  */
 import { motivoDaAusencia } from './ausencias.js';
 import { ehChave } from './datas.js';
-import { ajustesDe, ehId, LIMITE_DO_NOME, nomeDe, pessoasAtivas } from './escala.js';
+import {
+  EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, ehId, nomeDe, pessoasAtivas,
+} from './escala.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
 
@@ -325,4 +327,40 @@ export function revogarTodosConvitesAtivos(documento, revogadoEm, carimbo) {
     convites[id] = { ...item, revogado: true, revogadoEm: quando, t: carimbo.t, por: carimbo.por };
   }
   return { ...documento, convites };
+}
+
+const LOGO_JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
+const CAMPOS_EXPORTACAO = [
+  'tipo', 'area', 'tituloLinha1', 'tituloLinha2', 'codigo', 'revisao', 'dataFormulario', 'telefone', 'logo',
+];
+
+function textoExportacao(valor, limite) {
+  return String(valor ?? '').trim().slice(0, limite).trim();
+}
+
+/**
+ * Grava a configuração do modelo de exportação em PDF no documento da equipe.
+ * Só carimba se algum campo tiver mudado em relação ao valor salvo.
+ * @param {object} documento
+ * @param {object} dados
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ */
+export function salvarExportacao(documento, dados = {}, carimbo) {
+  const atual = documento.exportacao;
+  const limpo = {
+    tipo: dados.tipo === 'empresa' ? 'empresa' : EXPORTACAO_PADRAO.tipo,
+    area: textoExportacao(dados.area, 80),
+    tituloLinha1: textoExportacao(dados.tituloLinha1, 120),
+    tituloLinha2: textoExportacao(dados.tituloLinha2, 120),
+    codigo: textoExportacao(dados.codigo, 40),
+    revisao: textoExportacao(dados.revisao, 20),
+    dataFormulario: textoExportacao(dados.dataFormulario, 20),
+    telefone: textoExportacao(dados.telefone, 40),
+    logo: typeof dados.logo === 'string' && dados.logo.length <= LIMITE_DA_FOTO && LOGO_JPEG.test(dados.logo) ? dados.logo : null,
+  };
+  if (atual && CAMPOS_EXPORTACAO.every((chave) => atual[chave] === limpo[chave])) {
+    return documento;
+  }
+  return { ...documento, exportacao: { ...limpo, t: carimbo.t, por: carimbo.por } };
 }

@@ -77,11 +77,18 @@
  * entrou com ele) e pode ser revogado (`revogado: true`), encerrando a sessão
  * local na próxima sincronia e bloqueando o link na entrada. Pessoas, dias e
  * ajustes continuam com o mesmo sentido, e `leitura` continua 1.
+ *
+ * O FORMATO 6
+ * -----------
+ * Soma `exportacao`, a configuração do modelo de exportação em PDF da equipe
+ * (tipo, área, títulos, código, revisão, data do formulário, telefone e logo
+ * em JPEG/base64, além de {t, por} para mesclagem). Pessoas, dias e ajustes
+ * continuam com o mesmo sentido, e `leitura` continua 1 para o widget Android.
  */
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 5;
+export const FORMATO = 6;
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
@@ -107,6 +114,20 @@ export const LIMITE_DA_FOTO = 200_000;
 /** O formato de um id de pessoa, de pedido ou de ausência. Quem decide se um texto é um id é `ehId`. */
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const FOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+const LOGO_JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
+
+/** Configuração padrão do modelo de exportação em PDF da equipe. */
+export const EXPORTACAO_PADRAO = Object.freeze({
+  tipo: 'padrao',
+  area: '',
+  tituloLinha1: 'SISTEMA DE GESTÃO DA QUALIDADE',
+  tituloLinha2: 'SOBREAVISO',
+  codigo: '',
+  revisao: '',
+  dataFormulario: '',
+  telefone: '',
+  logo: null,
+});
 
 /** A chave de um aceite: "AAAA-MM/<id da pessoa>". As duas partes são conferidas à parte. */
 const CHAVE_DO_ACEITE = /^([^/]*)\/([^/]*)$/;
@@ -140,7 +161,7 @@ export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {},
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null,
   };
 }
 
@@ -160,6 +181,26 @@ function carimboDe(bruto) {
 /** Um nome limpo: sem espaços nas pontas e no máximo LIMITE_DO_NOME caracteres. */
 function nomeLimpo(valor) {
   return String(valor ?? '').trim().slice(0, LIMITE_DO_NOME).trim();
+}
+
+function textoLimpo(valor, limite) {
+  return String(valor ?? '').trim().slice(0, limite).trim();
+}
+
+function normalizarExportacao(bruto) {
+  if (!ehObjeto(bruto)) return null;
+  return {
+    tipo: bruto.tipo === 'empresa' ? 'empresa' : 'padrao',
+    area: textoLimpo(bruto.area, 80),
+    tituloLinha1: textoLimpo(bruto.tituloLinha1, 120),
+    tituloLinha2: textoLimpo(bruto.tituloLinha2, 120),
+    codigo: textoLimpo(bruto.codigo, 40),
+    revisao: textoLimpo(bruto.revisao, 20),
+    dataFormulario: textoLimpo(bruto.dataFormulario, 20),
+    telefone: textoLimpo(bruto.telefone, 40),
+    logo: typeof bruto.logo === 'string' && bruto.logo.length <= LIMITE_DA_FOTO && LOGO_JPEG.test(bruto.logo) ? bruto.logo : null,
+    ...carimboDe(bruto),
+  };
 }
 
 function normalizarPessoa(bruto) {
@@ -418,6 +459,7 @@ export function normalizarDocumento(bruto) {
   }
   documento.ajustes = normalizarAjustes(bruto.ajustes);
   documento.propostaHora = normalizarPropostaHora(bruto.propostaHora);
+  documento.exportacao = normalizarExportacao(bruto.exportacao);
   for (const [colecao, normalizar] of COLECOES_NOVAS) {
     if (!ehObjeto(bruto[colecao])) continue;
     for (const [chave, valor] of Object.entries(bruto[colecao])) {
@@ -465,6 +507,27 @@ export function leituraExigida(bruto) {
 export function ajustesDe(documento) {
   const { ajustes } = documento;
   return ajustes ? { horaPassagem: ajustes.horaPassagem, primeiroDia: ajustes.primeiroDia } : { ...AJUSTES_PADRAO };
+}
+
+/**
+ * Configuração de exportação em PDF da equipe (ou o padrão quando ainda não foi salva).
+ * @param {object} documento
+ * @returns {object}
+ */
+export function exportacaoDe(documento) {
+  const exp = documento?.exportacao;
+  if (!exp) return { ...EXPORTACAO_PADRAO };
+  return {
+    tipo: exp.tipo,
+    area: exp.area,
+    tituloLinha1: exp.tituloLinha1,
+    tituloLinha2: exp.tituloLinha2,
+    codigo: exp.codigo,
+    revisao: exp.revisao,
+    dataFormulario: exp.dataFormulario,
+    telefone: exp.telefone,
+    logo: exp.logo,
+  };
 }
 
 /**
@@ -520,6 +583,7 @@ export function maiorCarimbo(documento) {
     documento.propostaHora?.t ?? 0,
     ...Object.values(documento.aceitesHora).map((registro) => registro.t),
     ...Object.values(documento.convites).map((registro) => registro.t),
+    documento.exportacao?.t ?? 0,
   ];
   return Math.max(0, ...carimbos);
 }

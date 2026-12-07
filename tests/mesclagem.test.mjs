@@ -336,3 +336,14 @@ test('mesclagem: convite segue ordem monotônica disponível < usado < revogado 
   assert.equal(mesclar(b, c).convites.c1.revogado, true);
   assert.equal(mesclar(c, b).convites.c1.revogado, true);
 });
+
+test('mesclagem: exportacao vence pelo maior carimbo nos dois sentidos', () => {
+  const antigo = { tipo: 'padrao', area: 'A', tituloLinha1: '', tituloLinha2: '', codigo: '', revisao: '', dataFormulario: '', telefone: '', logo: null, t: 10, por: 'cel-a' };
+  const novo = { tipo: 'empresa', area: 'MANUTENÇÃO', tituloLinha1: 'Q', tituloLinha2: 'S', codigo: '0123', revisao: '01', dataFormulario: '10/01/2026', telefone: '(11) 99999-0000', logo: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', t: 20, por: 'cel-b' };
+  const a = doc({ exportacao: antigo });
+  const b = doc({ exportacao: novo });
+  assert.deepEqual(mesclar(a, b).exportacao, novo);
+  assert.deepEqual(mesclar(b, a).exportacao, novo);
+  assert.deepEqual(mesclar(a, doc()).exportacao, antigo);
+  assert.deepEqual(mesclar(doc(), a).exportacao, antigo);
+});

@@ -162,5 +162,6 @@ export function mesclar(a, b) {
     propostaHora: vencedor(a.propostaHora, b.propostaHora),
     aceitesHora: mesclarMapa(a.aceitesHora, b.aceitesHora),
     convites: mesclarMapa(a.convites, b.convites, venceNoConvite),
+    exportacao: vencedor(a.exportacao, b.exportacao),
   };
 }

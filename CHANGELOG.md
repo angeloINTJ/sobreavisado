@@ -1,5 +1,25 @@
 # Mudanças
 
+## 0.5.3 — 2026-12-06
+
+Sincroniza de forma criptografada no JSON da equipe (`escala.json`, Formato 6) as configurações do modelo de exportação em PDF (incluindo o logo em JPEG) e restringe a edição a administradores.
+
+O que muda:
+
+- **Formato 6 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/edicao.js`).** Soma o bloco `exportacao` (tipo, área, títulos, código, revisão, data do formulário, telefone, `logo` JPEG em base64 até `200_000` caracteres e carimbo `{ t, por }` para mesclagem), mantendo `leitura: 1` para o widget Android.
+- **Exportar sincronizado e somente admin (`app/js/ui/exportar.js`).** Remove o armazenamento local (`localStorage`), passa a ler e salvar o modelo diretamente na escala da equipe (subindo cifrado em AES-GCM para o GitHub) e restringe edição, envio/remoção de logo e salvamento a administradores (`podeUsarAdmin`). Demais usuários veem o resumo somente leitura com o logo e exportam o PDF normalmente.
+
+O que foi medido em 2026-12-06 na versão 0.5.3 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 640 testes em 28 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 65 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.368 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.5.3` (`versionCode 97`), assinado v2/v3 | `npm run android` |
+
 ## 0.5.2 — 2026-12-06
 
 Aprimora o recurso **Exportar** em Ajustes (`#/ajustes/exportar`) com modelo corporativo completo em PDF A4 e embutimento de logo em JPEG.

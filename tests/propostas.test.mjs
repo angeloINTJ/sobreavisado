@@ -69,7 +69,7 @@ function registros(mapa) {
 
 function base() {
   return {
-    formato: 5,
+    formato: 6,
     leitura: 1,
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: registros({ ...ACEITA_DEZ, ...ACEITA_JAN }),
@@ -82,6 +82,7 @@ function base() {
     propostaHora: null,
     aceitesHora: {},
     convites: {},
+    exportacao: null,
   };
 }
 

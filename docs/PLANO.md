@@ -255,7 +255,7 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 ## 10. Como se prova
 
-Contagens medidas em 2026-12-06, na versão **0.5.2**. `npm run portoes` roda 637 testes em 28 arquivos, todos passando, e o portão do Ângulo, sem achado.
+Contagens medidas em 2026-12-06, na versão **0.5.3**. `npm run portoes` roda 640 testes em 28 arquivos, todos passando, e o portão do Ângulo, sem achado.
 
 | O quê | Como |
 | --- | --- |
@@ -268,7 +268,7 @@ Contagens medidas em 2026-12-06, na versão **0.5.2**. `npm run portoes` roda 63
 | A troca de formato | o formato 2 vira o 3 na normalização, sem conversão (`tests/escala.test.mjs`), e o formato mais novo para a sincronia sem gravar (`tests/sincronia.test.mjs`). Que a 0.3.0 só lendo não regrava o arquivo, e que a 0.2.0 para diante do formato 3 e sobe depois o que editou parada, foi conferido uma vez, em 2026-12-04, com o código das duas versões (`CHANGELOG.md`, 0.3.0): nenhum teste do repositório prende isso |
 | Padrão Ângulo | `tools/check_angulo.mjs`, com teste por mutação |
 | App inteiro | Playwright no Chromium, com o GitHub falso e dois aparelhos (e contextos adicionais de permissões/Super admin): 65 passos (`tests/e2e/fluxo.e2e.mjs`), da escala vazia ao construtor, proposta aceita, pedidos, ausências, feriados, múltiplas equipes, modo admin, permissões, responsividade e carrossel fluido sem saltos de semana/mês; além de 12 passos da prova isolada da passkey (`tests/e2e/prova.e2e.mjs`) |
-| Widget | vetores do JavaScript conferidos no JVM (2.364 verificações, 0 falhas); APK `0.5.2` (`versionCode 96`) compilado e assinado com suporte a múltiplas equipes e revogação de convite; a tela no celular de verdade ainda depende de conferência manual |
+| Widget | vetores do JavaScript conferidos no JVM (2.368 verificações, 0 falhas); APK `0.5.3` (`versionCode 97`) compilado e assinado com suporte a múltiplas equipes e revogação de convite; a tela no celular de verdade ainda depende de conferência manual |
 
 ## 11. Etapas
 

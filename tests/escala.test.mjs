@@ -16,9 +16,10 @@ import { test } from 'node:test';
 
 import { somarDias } from '../app/js/dominio/datas.js';
 import {
-  AJUSTES_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO, ajustesDe, conviteRevogado,
-  conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio, leituraExigida, maiorCarimbo, nomeDe,
-  normalizarDocumento, ordemDoRodizio, pessoasAtivas, validarPessoa,
+  AJUSTES_PADRAO, EXPORTACAO_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO,
+  ajustesDe, conviteRevogado, conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio,
+  exportacaoDe, leituraExigida, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas,
+  validarPessoa,
 } from '../app/js/dominio/escala.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 
@@ -68,7 +69,7 @@ function feriado() {
 
 function valido() {
   return {
-    formato: 5,
+    formato: 6,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -94,6 +95,7 @@ function valido() {
     propostaHora: null,
     aceitesHora: {},
     convites: {},
+    exportacao: null,
   };
 }
 
@@ -118,6 +120,7 @@ function doFormato2() {
   delete documento.propostaHora;
   delete documento.aceitesHora;
   delete documento.convites;
+  delete documento.exportacao;
   return documento;
 }
 
@@ -125,7 +128,7 @@ test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {},
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null,
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -135,34 +138,35 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 5, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 6, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 5);
+  assert.equal(documento.formato, 6);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
   assert.equal(documento.propostaHora, null);
+  assert.equal(documento.exportacao, null);
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 5, a leitura continua 1, e o 6 é recusado', () => {
-  assert.equal(FORMATO, 5);
+test('escala: o formato é o 6, a leitura continua 1, e o 7 é recusado', () => {
+  assert.equal(FORMATO, 6);
   assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 5);
+  assert.equal(documento.formato, 6);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 6 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 7 }), ErroDeFormato);
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 5 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 6 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
-  assert.deepEqual(documento, { ...resto, formato: 5, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {} }, 'o resto fica igual');
+  assert.deepEqual(documento, { ...resto, formato: 6, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
 
@@ -604,4 +608,44 @@ test('escala: normalizarConvite descarta registros inválidos e helpers leem uso
   assert.equal(conviteRevogado(norm, 'inexistente'), false);
   assert.equal(maiorCarimbo({ ...documentoVazio(), convites: { c3: rev } }), 15);
   assert.deepEqual(convitesDoDocumento(norm).map((c) => c.id), ['c1', 'c2', 'c3'], 'ativos vêm antes dos revogados');
+});
+
+test('escala: normalizarExportacao preserva campos e logo JPEG, descarta logo inválido e conta no maiorCarimbo', () => {
+  assert.deepEqual(exportacaoDe(documentoVazio()), EXPORTACAO_PADRAO);
+  const norm = normalizarDocumento({
+    ...valido(),
+    exportacao: {
+      tipo: 'empresa',
+      area: '  MANUTENÇÃO  ',
+      tituloLinha1: 'SISTEMA DE GESTÃO DA QUALIDADE',
+      tituloLinha2: 'SOBREAVISO',
+      codigo: '0123',
+      revisao: '01',
+      dataFormulario: '10/01/2026',
+      telefone: '(11) 99999-0000',
+      logo: FOTO,
+      t: 42,
+      por: 'ap-admin',
+    },
+  });
+  assert.equal(norm.exportacao.area, 'MANUTENÇÃO');
+  assert.equal(norm.exportacao.logo, FOTO);
+  assert.equal(maiorCarimbo(norm), 42);
+  assert.deepEqual(exportacaoDe(norm), {
+    tipo: 'empresa',
+    area: 'MANUTENÇÃO',
+    tituloLinha1: 'SISTEMA DE GESTÃO DA QUALIDADE',
+    tituloLinha2: 'SOBREAVISO',
+    codigo: '0123',
+    revisao: '01',
+    dataFormulario: '10/01/2026',
+    telefone: '(11) 99999-0000',
+    logo: FOTO,
+  });
+
+  const comLogoPng = normalizarDocumento({
+    ...valido(),
+    exportacao: { tipo: 'empresa', logo: 'data:image/png;base64,AAAA', t: 10, por: 'a' },
+  });
+  assert.equal(comLogoPng.exportacao.logo, null);
 });
