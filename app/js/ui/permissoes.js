@@ -1,13 +1,29 @@
 /**
  * permissoes.js — leitura e verificação das permissões concedidas no convite
  * (e bloqueio de rotas/ações fora do que foi liberado).
+ *
+ * As permissões de cada equipe são as que valem nela (equipes.js): as do
+ * registro de acesso da escala, quando quem convidou as mudou depois de emitir
+ * o convite, ou as guardadas na entrada. A Escala livre (`livre`) dá também
+ * Montar escalas: quem publica o mês sem aceite monta o mês.
  */
+import { acessoDaLicenca, permissoesDoPrincipal } from '../dominio/acessos.js';
 import { PERMISSOES_DO_CONVITE } from '../dominio/convite.js';
+import { listarNomes } from '../dominio/textos.js';
 import { botao, cabecalho, estadoVazio } from './componentes.js';
 import { modoAdmin } from './preferencias.js';
 
-const EXIGEM_EDICAO = new Set(['escala', 'feriados', 'pessoas', 'montar', 'convidar']);
+const EXIGEM_EDICAO = new Set(['escala', 'feriados', 'pessoas', 'montar', 'livre', 'convidar']);
 const LIVRES_DE_EDICAO = new Set(['equipes', 'sincronia', 'widget', 'admin']);
+
+/**
+ * Diz se a permissão só vale onde o aparelho edita a escala (podeVer): numa
+ * equipe só de consulta ela não serve, a não ser pelo Modo administrador, que
+ * libera tudo sozinho.
+ */
+export function exigeEdicao(permissao) {
+  return EXIGEM_EDICAO.has(permissao);
+}
 
 /** Descrição de cada permissão selecionável ao gerar um convite. */
 export const DESCRICAO_DAS_PERMISSOES = [
@@ -16,18 +32,19 @@ export const DESCRICAO_DAS_PERMISSOES = [
   { id: 'feriados', rotulo: 'Feriados', ajuda: 'Ligar, desligar ou marcar feriados na escala.', padrao: false },
   { id: 'pessoas', rotulo: 'Cadastro de pessoas', ajuda: 'Cadastrar, editar, reordenar ou remover pessoas do revezamento.', padrao: false },
   { id: 'montar', rotulo: 'Montar escalas', ajuda: 'Montar, refazer e descartar propostas mensais da escala.', padrao: false },
+  { id: 'livre', rotulo: 'Escala livre', ajuda: 'Publicar a escala do mês e mudar dias que ainda não passaram, sem o aceite dos colegas.', padrao: false },
   { id: 'sincronia', rotulo: 'Sincronia e GitHub', ajuda: 'Ver dados do repositório, trocar chave/token ou sair da escala.', padrao: false },
   { id: 'convidar', rotulo: 'Convidar colegas', ajuda: 'Gerar e compartilhar links de convite para outras pessoas.', padrao: false },
   { id: 'widget', rotulo: 'Widget na tela inicial', ajuda: 'Baixar e configurar o widget Android com a escala.', padrao: true },
   { id: 'admin', rotulo: 'Modo administrador', ajuda: 'Ativar modo administrador para editar qualquer dia e histórico.', padrao: false },
 ];
 
-/** Verdadeiro se a equipe permite a permissão informada (null = irrestrito). */
+/** Verdadeiro se a equipe permite a permissão informada (null = irrestrito). A Escala livre dá Montar escalas. */
 export function temPermissao(ctx, permissao, equipeId = ctx.equipes?.ativa.id) {
   if (ctx.equipes?.ehSuperAdmin) return true;
   const lista = ctx.equipes?.permissoes?.(equipeId) ?? null;
   if (lista === null) return true;
-  return lista.includes(permissao);
+  return lista.includes(permissao) || (permissao === 'montar' && lista.includes('livre'));
 }
 
 /** Verdadeiro se este convite autoriza o uso do modo administrador na equipe. */
@@ -36,13 +53,17 @@ export function podeUsarAdmin(ctx, equipeId = ctx.equipes?.ativa.id) {
   return temPermissao(ctx, 'admin', equipeId);
 }
 
-/** Lista de permissões que este aparelho pode conceder em convites da equipe. */
+/**
+ * Lista de permissões que este aparelho pode conceder em convites da equipe:
+ * as que ele tem, e Montar escalas quando tem a Escala livre, que a dá
+ * (temPermissao). Ninguém concede o que não tem.
+ */
 export function permissoesQuePodeConceder(ctx, equipeId = ctx.equipes?.ativa.id) {
   if (ctx.equipes?.ehSuperAdmin) return [...PERMISSOES_DO_CONVITE];
   if (!podeVer(ctx, 'convidar', equipeId)) return [];
   const proprias = ctx.equipes?.permissoes?.(equipeId) ?? null;
   if (proprias === null) return [...PERMISSOES_DO_CONVITE];
-  return PERMISSOES_DO_CONVITE.filter((id) => proprias.includes(id));
+  return PERMISSOES_DO_CONVITE.filter((id) => proprias.includes(id) || (id === 'montar' && proprias.includes('livre')));
 }
 
 /** Verdadeiro se este aparelho tem acesso irrestrito/completo na equipe. */
@@ -114,6 +135,100 @@ export function listarPermissoesDaEquipe(ctx, equipeId = ctx.equipes?.ativa.id) 
       habilitada: podeVer(ctx, perm.id, equipeId),
     })),
   ];
+}
+
+/**
+ * Verdadeiro se alguma equipe do aparelho permite o modo administrador: o
+ * Super administrador, a equipe sem convite (a que o próprio aparelho criou) e
+ * a que tem `admin` no acesso que vale. Sem nenhuma, app.js desliga a
+ * preferência, para o modo não voltar calado se a permissão voltar.
+ */
+export function adminPermitidoEmAlguma(ctx) {
+  if (ctx.equipes?.ehSuperAdmin) return true;
+  return (ctx.equipes?.todas ?? []).some((entrada) => entrada.permissoes === null || entrada.permissoes?.includes('admin'));
+}
+
+const ROTULO = new Map(DESCRICAO_DAS_PERMISSOES.map((perm) => [perm.id, perm.rotulo]));
+const rotulos = (ids) => listarNomes(ids.map((id) => ROTULO.get(id) ?? id));
+
+const SEM_CONVIDAR = 'Este aparelho não pode convidar nesta equipe, e por isso não muda o acesso dos convites dela.';
+
+/**
+ * Por que este aparelho não pode dar um acesso numa equipe, numa frase para a
+ * tela; null quando pode. Ninguém concede o que não tem: quem dá precisa de
+ * Convidar colegas na equipe, e o acesso cabe nas permissões que ele concede lá
+ * (permissoesQuePodeConceder). É a conferência do convite que se emite agora
+ * (telas/conexao.js grava o acesso de uma equipe extra), e a parte do acesso
+ * novo de podeEditarAcesso.
+ * @param {object} ctx
+ * @param {string} equipeId
+ * @param {{somenteLeitura: boolean, perms: string[]}} novo
+ * @returns {string|null}
+ */
+export function podeDarAcesso(ctx, equipeId, novo) {
+  if (!podeVer(ctx, 'convidar', equipeId)) return SEM_CONVIDAR;
+  const teto = new Set(permissoesQuePodeConceder(ctx, equipeId));
+  const novas = novo.perms.filter((perm) => !teto.has(perm));
+  if (novas.length > 0) return `Você não pode conceder ${rotulos(novas)}.`;
+  return null;
+}
+
+/**
+ * Por que este aparelho não pode mudar o acesso de um convite emitido numa
+ * equipe (dominio/acessos.js), numa frase para a tela; null quando pode.
+ * Ninguém concede o que não tem: quem muda precisa de Convidar colegas na
+ * equipe, e o acesso de agora e o novo (`novo`, quando a tela já o tem) cabem
+ * nas permissões que ele concede (permissoesQuePodeConceder). O convite do
+ * próprio aparelho não se muda daqui, e o de Super administrador e o revogado
+ * só se revogam. O acesso de agora é o de dominio/acessos.js (acessoDaLicenca:
+ * o registrado; sem registro, o que o link deu, com o Modo administrador que a
+ * equipe extra leva do principal); sem as permissões registradas (o convite de
+ * antes da 0.5.4), só quem concede tudo o muda.
+ * @param {object} ctx
+ * @param {string} equipeId
+ * @param {string} conviteId
+ * @param {{somenteLeitura: boolean, perms: string[]}|null} [novo]
+ * @returns {string|null}
+ */
+export function podeEditarAcesso(ctx, equipeId, conviteId, novo = null) {
+  if (!podeVer(ctx, 'convidar', equipeId)) return SEM_CONVIDAR;
+  const entrada = ctx.equipes?.porId?.(equipeId);
+  const documento = entrada?.estado?.documento;
+  const convite = documento?.convites && Object.hasOwn(documento.convites, conviteId) ? documento.convites[conviteId] : null;
+  if (!convite) return 'Este convite não está nesta equipe.';
+  if (conviteId === (entrada.conviteId ?? entrada.estado?.conexao?.conviteId)) {
+    return 'Este é o convite deste aparelho. Para mudar o seu acesso, peça a quem convidou você.';
+  }
+  if (convite.superAdmin) return 'O acesso de Super administrador não muda. Para mudar, revogue este convite e mande outro.';
+  if (convite.revogado) return 'Este convite foi revogado. Para dar acesso de novo, mande outro convite.';
+  const teto = new Set(permissoesQuePodeConceder(ctx, equipeId));
+  const documentos = (ctx.equipes?.todas ?? []).map((item) => item.estado?.documento);
+  const atual = acessoDaLicenca(documento, conviteId, permissoesDoPrincipal(documentos, conviteId)).perms;
+  if (atual === null) {
+    if (PERMISSOES_DO_CONVITE.every((perm) => teto.has(perm))) return null;
+    return 'Este convite tem permissões que não foram registradas. Só quem tem acesso total na equipe muda o acesso dele.';
+  }
+  const alemDoTeto = atual.filter((perm) => !teto.has(perm));
+  if (alemDoTeto.length > 0) return `Este convite tem ${rotulos(alemDoTeto)}, que você não pode conceder.`;
+  return novo ? podeDarAcesso(ctx, equipeId, novo) : null;
+}
+
+/**
+ * A conferência de antes de GRAVAR um acesso (dominio/acessos.js, definirAcesso):
+ * a de podeEditarAcesso, com o acesso novo obrigatório, para o teto dele nunca
+ * ficar de fora. A tela que só pergunta se mostra o editor usa podeEditarAcesso.
+ * @param {object} ctx
+ * @param {string} equipeId
+ * @param {string} conviteId
+ * @param {{somenteLeitura: boolean, perms: string[]}} novo
+ * @returns {string|null}
+ * @throws {TypeError} sem o acesso novo
+ */
+export function podeGravarAcesso(ctx, equipeId, conviteId, novo) {
+  if (!novo || typeof novo.somenteLeitura !== 'boolean' || !Array.isArray(novo.perms)) {
+    throw new TypeError('Para gravar um acesso, diga qual é o acesso novo.');
+  }
+  return podeEditarAcesso(ctx, equipeId, conviteId, novo);
 }
 
 /** Verdadeiro quando o modo administrador está ligado E permitido pelo convite. */

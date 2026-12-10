@@ -66,7 +66,8 @@ import { abrirFolha, avisar, botao, faixa } from './componentes.js';
 import { podeVer } from './permissoes.js';
 import { h, icone } from './dom.js';
 import { LEGENDA_DO_FERIADO, feriadosAtivosEntre, fraseDoFeriado } from './feriado.js';
-import { avatar } from './pessoa.js';
+import { avatar, pessoaDoAparelho } from './pessoa.js';
+import { escalasDeFora } from './vinculo.js';
 
 /**
  * O ano e o número de um mês.
@@ -323,8 +324,11 @@ export function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
  * A folha comum de um dia em que se escolhe quem fica com o celular (o
  * construtor e a proposta): as frases do dia, "Quem fica com o celular", com
  * quem não pode ficar com ele desabilitado e com o motivo
- * (validarDiaDaProposta), e "Ninguém"; embaixo, uma ação a mais, se vier
- * ("Soltar este dia", só no dia fixo do construtor). Escolher e a ação fecham
+ * (validarDiaDaProposta, com as escalas das outras equipes lidas na hora do
+ * desenho: quem está de plantão lá num horário que cruza o dia também fica
+ * desabilitado), e "Ninguém"; embaixo, uma ação a mais, se vier ("Soltar este
+ * dia", só no dia fixo do construtor). O motivo de quem usa o aparelho fala
+ * com ele ("Você está de férias..."). Escolher e a ação fecham
  * a folha antes de chamar quem a abriu, que redesenha a tela e leva o foco:
  * fechar devolve o foco ao dia que abriu a folha, e o redesenho o tira do ar.
  * @param {object} ctx
@@ -338,6 +342,8 @@ export function opcaoDoDia({ pessoa, rotulo, motivo, escolhida, aoEscolher }) {
  */
 export function abrirFolhaDoDia(ctx, { dia, linhas, atual, aoEscolher, extra = null }) {
   const documento = ctx.estado.documento;
+  const quemLe = pessoaDoAparelho(ctx.estado)?.id ?? null;
+  const escalas = escalasDeFora(ctx);
   return abrirFolha({
     titulo: maiuscula(diaLongo(dia)),
     conteudo: (fechar) => {
@@ -351,7 +357,7 @@ export function abrirFolhaDoDia(ctx, { dia, linhas, atual, aoEscolher, extra = n
           h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular'),
           h('ul', { class: 'lista-pessoas' },
             pessoasAtivas(documento).map((pessoa) => opcaoDoDia({
-              pessoa, rotulo: pessoa.nome, motivo: validarDiaDaProposta(documento, dia, pessoa.id),
+              pessoa, rotulo: pessoa.nome, motivo: validarDiaDaProposta(documento, dia, pessoa.id, quemLe, escalas),
               escolhida: pessoa.id === atual, aoEscolher: depoisDeFechar(() => aoEscolher(pessoa.id)),
             })),
             opcaoDoDia({ pessoa: null, rotulo: 'Ninguém', motivo: null, escolhida: atual === null, aoEscolher: depoisDeFechar(() => aoEscolher(null)) }))),
@@ -383,23 +389,32 @@ function agrupar(itens, chaveDe) {
 /**
  * As substituições (rebasearProposta e o começo do rascunho do construtor,
  * dominio/rascunho.js) em frases, uma por quem cede e quem fica: "Ana está de
- * férias: Bruno fica com seg, 7 e qui, 10 de dez." e "Velho saiu do
- * revezamento: Bruno fica com sáb, 9 de jan." Com todos ausentes, a sugestão
- * deixa o dia sem ninguém, também o de quem saiu do revezamento ("Velho saiu
- * do revezamento: sáb, 9 de jan fica sem ninguém.").
+ * férias: Bruno fica com seg, 7 e qui, 10 de dez.", "Velho saiu do
+ * revezamento: Bruno fica com sáb, 9 de jan." e, de quem está de plantão em
+ * outra equipe num horário que cruza o dia (dominio/vinculos.js), "Ana está de
+ * sobreaviso na equipe Predial: Bruno fica com qua, 10 de mar." Com todos
+ * ausentes, a sugestão deixa o dia sem ninguém, também o de quem saiu do
+ * revezamento ("Velho saiu do revezamento: sáb, 9 de jan fica sem ninguém.") e
+ * o de quem está na outra equipe.
  * @param {object} documento
- * @param {Array<{dia: string, de: string, para: string|null, motivo: string}>} substituicoes
+ * @param {Array<{dia: string, de: string, para: string|null, motivo: string, equipe?: string}>} substituicoes
+ *   `equipe`: o nome da outra equipe, no motivo 'outra-equipe'
  * @returns {string[]}
  */
 export function frasesDasSubstituicoes(documento, substituicoes) {
   const chaveDaTroca = (troca) => {
-    // Sem ninguém, a chave termina vazia: nenhum id é vazio.
+    // Sem ninguém, a chave termina vazia: nenhum id é vazio. O nome da equipe vem por último: ele pode ter barra.
+    if (troca.motivo === 'outra-equipe') return `outra/${troca.de}/${troca.para ?? ''}/${troca.equipe}`;
     if (troca.motivo !== 'ausente') return `fora/${troca.de}/${troca.para ?? ''}`;
     if (troca.para === null) return 'todos';
     return `ausente/${troca.de}/${comoEstaAusente(documento, troca.de, troca.dia)}/${troca.para}`;
   };
   return agrupar(substituicoes, chaveDaTroca).map(({ item, dias }) => {
     const ficam = dias.length === 1 ? 'fica' : 'ficam';
+    if (item.motivo === 'outra-equipe') {
+      const fora = `${maiuscula(quem(documento, item.de))} está de sobreaviso na equipe ${item.equipe}:`;
+      return item.para === null ? `${fora} ${listarDias(dias)} ${ficam} sem ninguém.` : `${fora} ${quem(documento, item.para)} fica com ${listarDias(dias)}.`;
+    }
     if (item.motivo !== 'ausente') {
       const saiu = `${maiuscula(quem(documento, item.de))} saiu do revezamento:`;
       return item.para === null ? `${saiu} ${listarDias(dias)} ${ficam} sem ninguém.` : `${saiu} ${quem(documento, item.para)} fica com ${listarDias(dias)}.`;

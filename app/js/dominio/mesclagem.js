@@ -164,5 +164,9 @@ export function mesclar(a, b) {
     aceitesHora: mesclarMapa(a.aceitesHora, b.aceitesHora),
     convites: mesclarMapa(a.convites, b.convites, venceNoConvite),
     exportacao: vencedor(a.exportacao, b.exportacao),
+    // O acesso de um convite e a marca de vínculo são edições do mesmo registro, sem um estado que só anda para a
+    // frente: vale o carimbo, como no feriado. O acesso mora fora de `convites` por isso (escala.js, formato 8).
+    acessos: mesclarMapa(a.acessos, b.acessos),
+    vinculos: mesclarMapa(a.vinculos, b.vinculos),
   };
 }

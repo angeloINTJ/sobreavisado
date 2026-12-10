@@ -10,6 +10,10 @@
  * só aquela regra: tirar a regra do código faz o caso dela falhar. O formato
  * 3 também tirou a semana modelo (`modelo`): os testes do fim do arquivo
  * provam que a de um documento antigo cai na normalização e não volta.
+ *
+ * O formato 8 trouxe `acessos` (o acesso de cada convite, por equipe) e
+ * `vinculos` (a marca de quem também está na escala de outra equipe), e a
+ * permissão `livre`: os testes deles também violam uma regra por caso.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,14 +21,17 @@ import { test } from 'node:test';
 import { somarDias } from '../app/js/dominio/datas.js';
 import {
   AJUSTES_PADRAO, EXPORTACAO_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO,
-  ajustesDe, conviteRevogado, conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio,
-  exportacaoDe, leituraExigida, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio, pessoasAtivas,
-  validarPessoa,
+  ajustesDe, chaveDoVinculo, conviteRevogado, conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio,
+  exportacaoDe, leituraExigida, lerChaveDoVinculo, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio,
+  pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora', 'convites'];
+const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora', 'convites', 'acessos', 'vinculos'];
+
+/** O arquivo da escala da Predial no GitHub: a identidade dela em qualquer aparelho. */
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
 
 /** `quantos` dias seguidos a partir de `inicio`. */
 function seguidos(inicio, quantos) {
@@ -67,9 +74,19 @@ function feriado() {
   return { nome: 'Natal', ativo: false, t: 8, por: 'cel-a' };
 }
 
+/** O acesso do convite c1 nesta equipe: participa, monta e publica sem aceite. */
+function acesso() {
+  return { somenteLeitura: false, perms: ['montar', 'livre', 'widget'], t: 8, por: 'cel-a' };
+}
+
+/** A Ana também está na escala da Predial, com o mesmo id. */
+function vinculo() {
+  return { nome: 'Predial', pessoa: 'ana', ativo: true, t: 8, por: 'cel-a' };
+}
+
 function valido() {
   return {
-    formato: 7,
+    formato: 8,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -96,6 +113,8 @@ function valido() {
     aceitesHora: {},
     convites: {},
     exportacao: null,
+    acessos: { c1: acesso() },
+    vinculos: { [`ana/${PREDIAL}`]: vinculo() },
   };
 }
 
@@ -121,6 +140,8 @@ function doFormato2() {
   delete documento.aceitesHora;
   delete documento.convites;
   delete documento.exportacao;
+  delete documento.acessos;
+  delete documento.vinculos;
   return documento;
 }
 
@@ -128,7 +149,7 @@ test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null,
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -138,10 +159,10 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 7, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 8, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 7);
+  assert.equal(documento.formato, 8);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
@@ -150,23 +171,25 @@ test('escala: o formato 1 vira o formato 7, e os dias dele passam a ser a escala
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 7, a leitura continua 1, e o 8 é recusado', () => {
-  assert.equal(FORMATO, 7);
-  assert.equal(LEITURA, 1, 'os feriados não mudam o sentido de pessoas, dias e ajustes');
+test('escala: o formato é o 8, a leitura continua 1, e o 9 é recusado', () => {
+  assert.equal(FORMATO, 8);
+  assert.equal(LEITURA, 1, 'acessos e vínculos não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 7);
+  assert.equal(documento.formato, 8);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 8 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 9 }), ErroDeFormato);
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 7 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 8 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
-  assert.deepEqual(documento, { ...resto, formato: 7, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null }, 'o resto fica igual');
+  assert.deepEqual(documento, {
+    ...resto, formato: 8, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
+  }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
 
@@ -415,7 +438,7 @@ test('escala: maiorCarimbo olha pessoas, dias e ajustes', () => {
   assert.equal(maiorCarimbo(documentoVazio()), 0);
 });
 
-test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências e feriados', () => {
+test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências, feriados, acessos e vínculos', () => {
   // Em valido() o maior carimbo é 9; em cada caso, o maior está numa coleção só.
   const casos = {
     pedidos: { troca: { ...pedido(), t: 50 } },
@@ -423,6 +446,8 @@ test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências e feriado
     aceites: { '2027-02/ana': { ...aceite(), t: 52 } },
     ausencias: { 'ferias-bruno': { ...ausencia(), t: 53 } },
     feriados: { '2026-12-25': { ...feriado(), t: 54 } },
+    acessos: { c1: { ...acesso(), t: 55 } },
+    vinculos: { [`ana/${PREDIAL}`]: { ...vinculo(), t: 56 } },
   };
   for (const [colecao, registros] of Object.entries(casos)) {
     const [registro] = Object.values(registros);
@@ -522,6 +547,9 @@ const COM_ID_HERDADO = [
   ['ausencias', ausencia()],
   // A chave de um feriado é um dia, e nenhum nome herdado tem a forma de um dia.
   ['feriados', feriado()],
+  ['acessos', acesso()],
+  // A chave de um vínculo tem barras, e nenhum nome herdado as tem: ele sai por não ter a forma da chave.
+  ['vinculos', vinculo()],
 ];
 
 for (const id of IDS_HERDADOS) {
@@ -552,6 +580,8 @@ const LUGARES_DE_ID = [
   ['um dia de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('dias', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
   ['um dia da base de uma proposta', (b, id) => { b.propostas['2027-02'] = propostaCom('base', { '2027-02-01': id }); }, (d) => Object.hasOwn(d.propostas, '2027-02')],
   ['a pessoa de um aceite', (b, id) => { b.aceites[`2027-02/${id}`] = aceite(); }, (d, id) => Object.hasOwn(d.aceites, `2027-02/${id}`)],
+  ['a pessoa daqui na chave de um vínculo', (b, id) => { b.vinculos[`${id}/${PREDIAL}`] = vinculo(); }, (d, id) => Object.hasOwn(d.vinculos, `${id}/${PREDIAL}`)],
+  ['a pessoa de lá num vínculo', (b, id) => { b.vinculos[`ana/${PREDIAL}`] = { ...vinculo(), pessoa: id }; }, (d) => Object.hasOwn(d.vinculos, `ana/${PREDIAL}`)],
 ];
 
 for (const [onde, aplicar, sobrou] of LUGARES_DE_ID) {
@@ -653,4 +683,73 @@ test('escala: normalizarExportacao preserva campos e logo JPEG, descarta logo in
     exportacao: { tipo: 'empresa', logo: 'data:image/png;base64,AAAA', t: 10, por: 'a' },
   });
   assert.equal(comLogoPng.exportacao.logo, null);
+});
+
+// Controles negativos: aceitar um acesso com permissão desconhecida (ele passaria a valer para quem não a conhece),
+// aceitar `somenteLeitura` que não é booleano, ou não pôr as permissões na ordem de PERMISSOES_DO_CONVITE.
+test('escala: o acesso de um convite sai inteiro quando malformado, e as permissões saem em ordem e sem repetição', () => {
+  const bom = acesso();
+  const norm = normalizarDocumento({
+    ...valido(),
+    acessos: {
+      c1: { ...bom, perms: ['widget', 'livre', 'montar', 'livre'] },
+      consulta: { somenteLeitura: true, perms: [], t: 9, por: 'cel-b' },
+      carimboRuim: { ...bom, t: -3, por: 7 },
+      'id ruim': bom,
+      leituraTexto: { ...bom, somenteLeitura: 'sim' },
+      semLeitura: { perms: ['widget'], t: 1, por: 'a' },
+      permsTexto: { ...bom, perms: 'montar' },
+      permsSemLista: { somenteLeitura: false, t: 1, por: 'a' },
+      permDesconhecida: { ...bom, perms: ['montar', 'pilotar'] },
+      permNaoTexto: { ...bom, perms: ['montar', 3] },
+      naoObjeto: 'participa',
+    },
+  });
+  assert.deepEqual(Object.keys(norm.acessos).sort(), ['c1', 'carimboRuim', 'consulta']);
+  assert.deepEqual(norm.acessos.c1, { somenteLeitura: false, perms: ['montar', 'livre', 'widget'], t: 8, por: 'cel-a' });
+  assert.deepEqual(norm.acessos.consulta, { somenteLeitura: true, perms: [], t: 9, por: 'cel-b' });
+  assert.deepEqual(norm.acessos.carimboRuim, { somenteLeitura: false, perms: ['montar', 'livre', 'widget'], t: 0, por: '' },
+    'o carimbo ruim ganha o padrão, como nas outras coleções');
+});
+
+// Controles negativos: aceitar uma chave sem o arquivo inteiro, um caminho que sobe de pasta, um `ativo` que não é
+// booleano ou uma pessoa de lá que não é id.
+test('escala: o vínculo confere as quatro partes da chave e sai inteiro quando malformado', () => {
+  const bom = vinculo();
+  const norm = normalizarDocumento({
+    ...valido(),
+    vinculos: {
+      [`ana/${PREDIAL}`]: { ...bom, nome: '  Predial e Obras civis da unidade central de manutenção  ' },
+      'bruno/angelo/sobreavisado-dados/equipes/frota.json': { ...bom, pessoa: 'bruno-frota', ativo: false },
+      'ana/angelo/sobreavisado-dados': bom,
+      'ana/angelo/sobreavisado-dados/../segredo.json': bom,
+      'ana/angelo/sobreavisado-dados//predial.json': bom,
+      'ana/-angelo/sobreavisado-dados/predial.json': bom,
+      'ana/angelo/../predial.json': bom,
+      'ana/angelo/sobre avisado/predial.json': bom,
+      'a b/angelo/sobreavisado-dados/predial.json': bom,
+      'carla/angelo/sobreavisado-dados/predial.json': { ...bom, ativo: 'sim' },
+      'davi/angelo/sobreavisado-dados/predial.json': { ...bom, pessoa: 'a b' },
+      'eva/angelo/sobreavisado-dados/predial.json': { ...bom, nome: 42 },
+      'fabio/angelo/sobreavisado-dados/predial.json': { ativo: true, t: 1, por: 'a' },
+    },
+  });
+  assert.deepEqual(Object.keys(norm.vinculos).sort(), [`ana/${PREDIAL}`, 'bruno/angelo/sobreavisado-dados/equipes/frota.json']);
+  assert.equal(norm.vinculos[`ana/${PREDIAL}`].nome, 'Predial e Obras civis da unidade central',
+    'o nome sai aparado e com até 40 letras');
+  assert.deepEqual(norm.vinculos['bruno/angelo/sobreavisado-dados/equipes/frota.json'],
+    { nome: 'Predial', pessoa: 'bruno-frota', ativo: false, t: 8, por: 'cel-a' }, 'um caminho com pastas vale');
+});
+
+test('escala: a chave do vínculo vai e volta, e a que não forma um arquivo válido é null', () => {
+  const equipe = { dono: 'angelo', repo: 'sobreavisado-dados', caminho: 'equipes/frota.json' };
+  const chave = chaveDoVinculo('bruno', equipe);
+  assert.equal(chave, 'bruno/angelo/sobreavisado-dados/equipes/frota.json');
+  assert.deepEqual(lerChaveDoVinculo(chave), { pessoa: 'bruno', equipe: 'angelo/sobreavisado-dados/equipes/frota.json', ...equipe });
+  assert.equal(chaveDoVinculo('constructor', equipe), null, 'um nome herdado não é id');
+  assert.equal(chaveDoVinculo('bruno', { ...equipe, caminho: '../x.json' }), null);
+  assert.equal(chaveDoVinculo('bruno', { ...equipe, repo: '..' }), null);
+  for (const ruim of ['', 'bruno', 'bruno/angelo', 'bruno/angelo/sobreavisado-dados', '/angelo/repo/x.json', 42, null]) {
+    assert.equal(lerChaveDoVinculo(ruim), null, JSON.stringify(ruim));
+  }
 });

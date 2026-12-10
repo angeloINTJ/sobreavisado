@@ -14,8 +14,9 @@
  * dia FIXO, com o alfinete; "Soltar este dia" tira o alfinete. "Sugerir de
  * novo" refaz só os dias soltos, em volta dos fixos, e "Soltar os dias fixos"
  * solta todos. O painel "Como fica o saldo" (ui/justica.js) acompanha cada
- * escolha. "Propor a escala de janeiro" é o primário; "Cancelar" descarta o
- * rascunho do mês e volta a Mês.
+ * escolha. "Propor a escala de janeiro" é o primário; com a Escala livre
+ * (veja PUBLICAR), "Publicar a escala de janeiro" passa a ser, e o Propor fica
+ * secundário. "Cancelar" descarta o rascunho do mês e volta a Mês.
  *
  * O RASCUNHO
  * ----------
@@ -58,6 +59,27 @@
  * e por isso a tela precisa saber quem usa o aparelho: sem isso, pergunta ali
  * mesmo.
  *
+ * PUBLICAR
+ * --------
+ * Com a permissão Escala livre, e o modo administrador desligado, o mês vale
+ * sem o aceite dos colegas: "Publicar a escala de janeiro" pede uma
+ * confirmação que diz isso (e que a proposta do mês que espera aceite, se
+ * houver, é descartada) e grava por estado.decidir(publicarEscala), que
+ * confere o rascunho como o Propor. Valendo, o rascunho sai, como no Propor, a
+ * tela vai para o Mês e o aviso diz que a escala foi publicada; recusada, a
+ * frase entra na região viva do resultado, a mesma do Propor.
+ *
+ * AS OUTRAS EQUIPES
+ * -----------------
+ * Uma pessoa pode estar também na escala de outra equipe (dominio/vinculos.js):
+ * a sugestão, a folha do dia, o Propor e o Publicar recebem as escalas de fora
+ * deste aparelho (ui/vinculo.js), lidas na hora de cada conta, e dentro da
+ * transformação ao gravar; antes de gravar, a tela sincroniza as outras
+ * equipes. Quando alguém do revezamento está numa equipe que este aparelho não
+ * lê (bloqueioDoMes), o mês fica travado: o Propor e o Publicar ficam
+ * desabilitados, com a frase que pede a consulta logo acima deles, e o painel
+ * do saldo mostra a mesma frase numa faixa.
+ *
  * AS REGIÕES VIVAS
  * ----------------
  * Três, nenhuma dentro de outra: os avisos da sugestão, junto de "Sugerir de
@@ -71,8 +93,9 @@
  * Escolher e soltar redesenham o calendário, e o dia tocado sai do ar: o foco
  * volta ao botão do mesmo dia (idDoDia). "Soltar os dias fixos" fica
  * desabilitado sem fixo, e o navegador tira o foco do botão desabilitado: ele
- * vai para "Sugerir de novo". O Propor desabilita o botão enquanto grava; se
- * a gravação falha ou é recusada, o foco volta a ele. Trocar o mês muda a rota,
+ * vai para "Sugerir de novo". O Propor e o Publicar desabilitam os dois
+ * botões enquanto gravam; se a gravação falha ou é recusada, o foco volta ao
+ * botão tocado. Trocar o mês muda a rota,
  * e o foco volta ao seletor, e não ao título. "Começar pela proposta" sai da
  * tela com a faixa que o tinha: o foco vai para o título.
  *
@@ -90,29 +113,34 @@ import { nomeDe, pessoasAtivas } from '../../dominio/escala.js';
 import { salvarProposta, situacaoDaProposta } from '../../dominio/propostas.js';
 import {
   avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia, fraseDaEscolha, fraseDoSoltar,
-  frasesDosAvisos, mostraAProposta, rascunhoDaEscala, soltarDia, soltarTodos, sugerirDeNovo,
+  frasesDosAvisos, mostraAProposta, publicarEscala, rascunhoDaEscala, soltarDia, soltarTodos, sugerirDeNovo,
 } from '../../dominio/rascunho.js';
 import { maiuscula } from '../../dominio/textos.js';
 import { ausentesDoDia } from '../ausencia.js';
 import { avisar, botao, cabecalho, campo, confirmar, estadoVazio, faixa } from '../componentes.js';
+import { fraseDaFalha, tomDaRecusa } from '../decisao.js';
 import { h, preencher } from '../dom.js';
 import { feriadoDoDia, fraseDoFeriado } from '../feriado.js';
 import { painelDoSaldo } from '../justica.js';
-import { acessoIndisponivel, podeVer } from '../permissoes.js';
+import { acessoIndisponivel, adminAtivo, podeVer } from '../permissoes.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import {
   abrirFolhaDoDia, calendarioDaProposta, fazerValerNoAparelho, frasesDasMarcas, frasesDasSubstituicoes, idDoDia, mesesDoConstrutor,
   nomeDoMes, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
 } from '../proposta.js';
+import { bloqueioDaEquipe, escalasDeFora, sincronizarOutras } from '../vinculo.js';
 import { rotaDoMes } from './mes.js';
 
 const TITULO = 'Montar a escala do mês';
 const FALHA_AO_GUARDAR = 'Não foi possível guardar a proposta neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira o mês.';
 
 const ID_DO_MES = 'construtor-mes';
 const ID_DE_SUGERIR = 'construtor-sugerir';
 const ID_DE_SOLTAR = 'construtor-soltar';
 const ID_DE_PROPOR = 'construtor-propor';
+const ID_DE_PUBLICAR = 'construtor-publicar';
+const ID_DO_BLOQUEIO = 'construtor-bloqueio';
 const ID_DOS_AVISOS = 'construtor-avisos';
 const ID_DO_RESULTADO = 'construtor-resultado';
 
@@ -129,14 +157,30 @@ const SOLTO = { sugestao: 'Na sugestão', proposta: 'Na proposta', aceita: 'Na e
  * recusa ou a falha do último Propor ({texto, tom}), que volta a cada desenho.
  */
 const rascunhos = new Map();
-/** A chave (equipe/mês) que está sendo proposta, para o botão continuar "Propondo…" se a tela for redesenhada no meio. */
-let propondo = null;
+/**
+ * O que está sendo gravado, {chave, acao}: a chave (equipe/mês) e 'propor' ou 'publicar', para o botão continuar
+ * "Propondo…" ou "Publicando…", e o outro desabilitado, se a tela for redesenhada no meio.
+ */
+let emCurso = null;
 /** O seletor trocou o mês: o foco volta a ele no desenho do mês novo. */
 let focarNoMes = false;
 
 /** Chave única do rascunho por equipe e mês. */
 function chaveDoRascunho(ctx, mes) {
   return `${ctx.equipes?.ativa.id ?? 'principal'}/${mes}`;
+}
+
+/** Os rótulos do Propor e do Publicar, pelo id do botão, e o rótulo de cada um enquanto grava. */
+function rotulosDasAcoes(doMes) {
+  return {
+    [ID_DE_PROPOR]: { rotulo: `Propor a escala de ${doMes}`, emCurso: 'Propondo…' },
+    [ID_DE_PUBLICAR]: { rotulo: `Publicar a escala de ${doMes}`, emCurso: 'Publicando…' },
+  };
+}
+
+/** Diz se a Escala livre vale nesta tela: a permissão, com o modo administrador desligado (ele edita o mês em Mês). */
+function comEscalaLivre(ctx) {
+  return !adminAtivo(ctx) && podeVer(ctx, 'livre');
 }
 
 /** As frases do começo de um rascunho: quem saiu de um dia da origem e os avisos da sugestão, sem repetir. */
@@ -193,7 +237,7 @@ export function telaConstrutor(ctx, parametro) {
 
   const chave = chaveDoRascunho(ctx, mes);
   if (!rascunhos.has(chave) || !rascunhoDaEscala(documento, rascunhos.get(chave).rascunho)) {
-    const comeco = comecarRascunho(documento, mes, agora);
+    const comeco = comecarRascunho(documento, mes, agora, escalasDeFora(ctx));
     rascunhos.set(chave, { rascunho: comeco.rascunho, avisos: avisosDoComeco(documento, comeco), resultado: null });
   }
   const { resultado } = rascunhos.get(chave);
@@ -254,12 +298,13 @@ export function telaConstrutor(ctx, parametro) {
     }
     soltar.disabled = Object.keys(rascunho.fixos).length === 0;
     painel.atualizar(rascunho);
+    atualizarAcoes();
   };
 
   /** Escolhe quem fica com o dia: o dia fica fixo, ou a frase diz por que não pode. */
   const escolher = (dia, pessoa) => {
     const atual = estado.documento;
-    const { rascunho, motivo } = escolherNoDia(atual, rascunhos.get(chave).rascunho, dia, pessoa, new Date());
+    const { rascunho, motivo } = escolherNoDia(atual, rascunhos.get(chave).rascunho, dia, pessoa, new Date(), escalasDeFora(ctx));
     if (motivo) {
       // A folha mostrou a pessoa como possível, e a escala mudou depois (uma sincronia): o calendário se redesenha com ela.
       desenharRascunho();
@@ -287,7 +332,7 @@ export function telaConstrutor(ctx, parametro) {
    */
   function comecarPelaProposta() {
     const atual = estado.documento;
-    const comeco = comecarRascunho(atual, mes, new Date());
+    const comeco = comecarRascunho(atual, mes, new Date(), escalasDeFora(ctx));
     rascunhos.set(chave, { rascunho: comeco.rascunho, avisos: avisosDoComeco(atual, comeco), resultado: null });
     document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
     desenharRascunho();
@@ -324,7 +369,7 @@ export function telaConstrutor(ctx, parametro) {
     rotulo: 'Sugerir de novo', icone: 'sincronizar',
     aoClicar: () => {
       const atual = estado.documento;
-      const refeito = sugerirDeNovo(atual, rascunhos.get(chave).rascunho, new Date());
+      const refeito = sugerirDeNovo(atual, rascunhos.get(chave).rascunho, new Date(), escalasDeFora(ctx));
       guardar({ rascunho: refeito.rascunho, avisos: frasesDosAvisos(atual, refeito.avisos) });
       desenharRascunho();
       avisar(refeito.frase);
@@ -346,15 +391,39 @@ export function telaConstrutor(ctx, parametro) {
   });
   soltar.id = ID_DE_SOLTAR;
 
-  // ---- propor
-  const rotuloDoPropor = `Propor a escala de ${doMes}`;
+  // ---- propor e publicar
+  const rotulos = rotulosDasAcoes(doMes);
   const regiaoDoResultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite', id: ID_DO_RESULTADO },
     resultado && faixa(resultado.texto, resultado.tom));
+  const livre = comEscalaLivre(ctx);
   const propor = botao({
-    rotulo: propondo === chave ? 'Propondo…' : rotuloDoPropor, peso: 'primario', icone: 'modelo', desabilitado: propondo === chave,
-    aoClicar: () => proporEsteMes(ctx, mes, rotuloDoPropor, desenharRascunho),
+    rotulo: rotulos[ID_DE_PROPOR].rotulo, peso: livre ? 'secundario' : 'primario', icone: 'modelo',
+    aoClicar: () => proporEsteMes(ctx, mes, desenharRascunho),
   });
   propor.id = ID_DE_PROPOR;
+  const publicar = livre && botao({
+    rotulo: rotulos[ID_DE_PUBLICAR].rotulo, peso: 'primario', icone: 'feito',
+    aoClicar: () => publicarEsteMes(ctx, mes, desenharRascunho),
+  });
+  if (publicar) publicar.id = ID_DE_PUBLICAR;
+  // A frase do mês travado, logo acima dos botões que ela desabilita; sem bloqueio, fica fora da tela.
+  const travado = h('p', { class: 'apoio-texto', id: ID_DO_BLOQUEIO, hidden: true });
+
+  /** Os botões do Propor e do Publicar com o que vale agora: gravando um deles, ou travados pelo mês (bloqueioDoMes). */
+  function atualizarAcoes() {
+    const bloqueio = bloqueioDaEquipe(ctx);
+    const noAr = emCurso?.chave === chave ? emCurso.acao : null;
+    travado.textContent = bloqueio ?? '';
+    travado.hidden = !bloqueio;
+    for (const [elemento, acao] of [[propor, 'propor'], [publicar, 'publicar']]) {
+      if (!elemento) continue;
+      const { rotulo, emCurso: gravando } = rotulos[elemento.id];
+      elemento.lastChild.textContent = noAr === acao ? gravando : rotulo;
+      elemento.disabled = noAr !== null || Boolean(bloqueio);
+      if (bloqueio) elemento.setAttribute('aria-describedby', ID_DO_BLOQUEIO);
+      else elemento.removeAttribute('aria-describedby');
+    }
+  }
   // Cancelar descarta o rascunho do mês (os dos outros meses ficam) e volta a Mês, pelo link. Abrir o link noutra aba
   // (com Ctrl, Cmd ou Shift) deixa esta tela aberta, e com ela o rascunho.
   const cancelar = botao({
@@ -368,7 +437,9 @@ export function telaConstrutor(ctx, parametro) {
     cabeca,
     campo({
       id: ID_DO_MES, rotulo: 'Mês', controle: escolhaDoMes,
-      ajuda: 'A proposta cobre o mês inteiro e só vale quando todos com dia no mês aceitarem. Os dias que já passaram ficam como estão.',
+      ajuda: livre
+        ? 'Publicar faz o mês valer na hora, para todos; a proposta só vale quando todos com dia no mês aceitarem. Os dias que já passaram ficam como estão.'
+        : 'A proposta cobre o mês inteiro e só vale quando todos com dia no mês aceitarem. Os dias que já passaram ficam como estão.',
     }),
     lugarDasFaixas,
     lugarDoCalendario,
@@ -376,7 +447,7 @@ export function telaConstrutor(ctx, parametro) {
     // A região dos avisos e as ações são UM item da grade: vazia, a região não abre uma folga a mais.
     h('div', {}, regiaoDosAvisos, h('div', { class: 'acoes' }, sugerir, soltar)),
     painel.elemento,
-    h('div', {}, regiaoDoResultado, h('div', { class: 'acoes' }, propor, cancelar)),
+    h('div', {}, regiaoDoResultado, h('div', { class: 'pilha-curta' }, travado, h('div', { class: 'acoes' }, publicar, propor, cancelar))),
   ];
   desenharRascunho();
   return { titulo: TITULO, formulario: true, conteudo };
@@ -394,27 +465,51 @@ function mostrarResultado(chave, texto, tom) {
   regiao?.scrollIntoView({ block: 'nearest' });
 }
 
-/** Devolve o botão do Propor ao ar, com o rótulo e o foco: a falha e a recusa deixam a pessoa tentar de novo. */
-function devolverOPropor(rotulo) {
-  const botaoDoPropor = document.getElementById(ID_DE_PROPOR);
-  if (!botaoDoPropor) return;
-  botaoDoPropor.disabled = false;
-  botaoDoPropor.lastChild.textContent = rotulo;
-  botaoDoPropor.focus();
+/**
+ * Marca a gravação no ar: os dois botões desabilitados, e o tocado com o
+ * rótulo em curso ("Propondo…", ANGULO.md §4.1).
+ */
+function marcarEmCurso(ctx, mes, acao) {
+  const chave = chaveDoRascunho(ctx, mes);
+  emCurso = { chave, acao };
+  const rotulos = rotulosDasAcoes(nomeDoMes(mes));
+  for (const id of [ID_DE_PROPOR, ID_DE_PUBLICAR]) {
+    const alvo = document.getElementById(id);
+    if (!alvo) continue;
+    alvo.disabled = true;
+    if ((id === ID_DE_PROPOR) === (acao === 'propor')) alvo.lastChild.textContent = rotulos[id].emCurso;
+  }
+}
+
+/**
+ * Devolve os botões do Propor e do Publicar ao ar, com os rótulos, e o foco
+ * ao tocado: a falha e a recusa deixam a pessoa tentar de novo. O mês que
+ * ficou travado no meio deixa os dois desabilitados.
+ */
+function devolverAsAcoes(ctx, mes, focar) {
+  emCurso = null;
+  const travado = Boolean(bloqueioDaEquipe(ctx));
+  for (const [id, { rotulo }] of Object.entries(rotulosDasAcoes(nomeDoMes(mes)))) {
+    const alvo = document.getElementById(id);
+    if (!alvo) continue;
+    alvo.disabled = travado;
+    alvo.lastChild.textContent = rotulo;
+  }
+  document.getElementById(focar)?.focus();
 }
 
 /**
  * Propõe o rascunho do mês (veja PROPOR, no começo do arquivo).
  * @param {object} ctx
  * @param {string} mes
- * @param {string} rotulo o rótulo do botão, para quando ele volta
  * @param {() => void} redesenhar redesenha o rascunho com o documento de agora: a recusa mostra no calendário o que mudou
  */
-async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
+async function proporEsteMes(ctx, mes, redesenhar) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const chave = chaveDoRascunho(ctx, mes);
   const entrada = rascunhos.get(chave);
-  if (propondo || !entrada) return;
+  if (emCurso || !entrada) return;
   const { rascunho } = entrada;
   const doMes = nomeDoMes(mes);
   const agoraDoToque = new Date();
@@ -424,7 +519,7 @@ async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
 
   // A escala pode ter mudado em outro aparelho depois do rascunho: conferir antes evita gravar (e subir) nada. A tela,
   // que a sincronia não redesenhou, passa a mostrar a ausência (o ponto e o rótulo) no dia que a recusa cita.
-  const recusa = conferirRascunho(estado.documento, rascunho, agoraDoToque);
+  const recusa = conferirRascunho(estado.documento, rascunho, agoraDoToque, escalasDeFora(ctx, equipeId));
   if (recusa) {
     redesenhar();
     mostrarResultado(chave, recusa, 'alerta');
@@ -441,34 +536,92 @@ async function proporEsteMes(ctx, mes, rotulo, redesenhar) {
     mostrarResultado(chave, 'Quem usa este aparelho saiu do revezamento. Escolha outra pessoa em Ajustes e tente de novo.', 'perigo');
     return;
   }
+  if (emCurso) return;
 
-  propondo = chave;
-  const botaoDoPropor = document.getElementById(ID_DE_PROPOR);
-  if (botaoDoPropor) {
-    botaoDoPropor.disabled = true;
-    botaoDoPropor.lastChild.textContent = 'Propondo…';
-  }
+  marcarEmCurso(ctx, mes, 'propor');
   let motivo = null;
   try {
+    // A cópia das outras equipes fica a mais nova que dá para ter: o Propor confere o plantão de lá.
+    await sincronizarOutras(ctx, equipeId);
     await estado.editar((documento, carimbo) => {
-      motivo = conferirRascunho(documento, rascunho, agoraDoToque);
-      return motivo ? documento : salvarProposta(documento, mes, rascunho.dias, autor.id, agoraDoToque, carimbo);
+      const escalas = escalasDeFora(ctx, equipeId);
+      motivo = conferirRascunho(documento, rascunho, agoraDoToque, escalas);
+      return motivo ? documento : salvarProposta(documento, mes, rascunho.dias, autor.id, agoraDoToque, carimbo, escalas);
     });
   } catch (erro) {
     console.error(erro);
-    propondo = null;
     mostrarResultado(chave, FALHA_AO_GUARDAR, 'perigo');
-    devolverOPropor(rotulo);
+    devolverAsAcoes(ctx, mes, ID_DE_PROPOR);
     return;
   }
-  propondo = null;
   if (motivo) {
     mostrarResultado(chave, motivo, 'alerta');
-    devolverOPropor(rotulo);
+    devolverAsAcoes(ctx, mes, ID_DE_PROPOR);
     return;
   }
+  emCurso = null;
   rascunhos.delete(chave);
   avisar(`Proposta de ${doMes} salva. Ela vale quando todos com dia no mês aceitarem.`);
   ctx.navegar(rotaDaProposta(mes));
   await fazerValerNoAparelho(ctx, mes);
+}
+
+/**
+ * Publica o rascunho do mês, com a Escala livre (veja PUBLICAR, no começo do
+ * arquivo): a escala vale para todos agora, sem o aceite dos colegas.
+ * @param {object} ctx
+ * @param {string} mes
+ * @param {() => void} redesenhar redesenha o rascunho com o documento de agora: a recusa mostra no calendário o que mudou
+ */
+async function publicarEsteMes(ctx, mes, redesenhar) {
+  const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
+  const chave = chaveDoRascunho(ctx, mes);
+  const entrada = rascunhos.get(chave);
+  if (emCurso || !entrada) return;
+  const { rascunho } = entrada;
+  const doMes = nomeDoMes(mes);
+  const agoraDoToque = new Date();
+  // Uma tentativa nova: o resultado da anterior sai da tela e da memória (um redesenho no meio o traria de volta).
+  rascunhos.set(chave, { ...entrada, resultado: null });
+  document.getElementById(ID_DO_RESULTADO)?.replaceChildren();
+
+  // Conferir antes evita pedir confirmação de um mês que seria recusado; a decisão confere de novo, no documento que lê.
+  const recusa = conferirRascunho(estado.documento, rascunho, agoraDoToque, escalasDeFora(ctx, equipeId));
+  if (recusa) {
+    redesenhar();
+    mostrarResultado(chave, recusa, 'alerta');
+    return;
+  }
+  const pendente = situacaoDaProposta(estado.documento, mes, agoraDoToque).estado === 'pendente';
+  const confirmado = await confirmar({
+    titulo: `Publicar a escala de ${doMes}?`,
+    texto: `A escala de ${doMes} passa a valer para todos agora, sem o aceite dos colegas.${
+      pendente ? ` A proposta de ${doMes} que espera aceite será descartada.` : ''}`,
+    rotulo: 'Publicar a escala',
+  });
+  if (!confirmado || emCurso) return;
+
+  marcarEmCurso(ctx, mes, 'publicar');
+  let resultado;
+  try {
+    await sincronizarOutras(ctx, equipeId);
+    resultado = await estado.decidir((documento, carimbo, agora) => publicarEscala(documento, rascunho, agora, carimbo,
+      escalasDeFora(ctx, equipeId)));
+  } catch (erro) {
+    console.error(erro);
+    resultado = { feito: false, motivo: null };
+  }
+  if (!resultado.feito) {
+    const frase = resultado.motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+    mostrarResultado(chave, frase, tomDaRecusa(resultado.motivo));
+    devolverAsAcoes(ctx, mes, ID_DE_PUBLICAR);
+    // A cópia local não se atualiza sozinha depois de uma decisão recusada.
+    estado.sincronizarAgora();
+    return;
+  }
+  emCurso = null;
+  rascunhos.delete(chave);
+  avisar(`Escala de ${doMes} publicada. Ela já vale para todos.`);
+  ctx.navegar(rotaDoMes(...partesDoMes(mes)));
 }

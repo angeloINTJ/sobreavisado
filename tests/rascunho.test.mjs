@@ -45,7 +45,7 @@ import { listarDias, maiuscula } from '../app/js/dominio/textos.js';
 // Os nomes saem do módulo inteiro: uma função que falta falha só no teste que a chama.
 const {
   alertaDoSaldo, alertaDoSaldoDaProposta, avisoDaPropostaDoMes, avisoDoMesAnterior, comecarRascunho, conferirRascunho, escolherNoDia,
-  fraseDaEscolha, fraseDoSoltar, frasesDosAvisos, soltarDia, soltarTodos, sugerirDeNovo,
+  fraseDaEscolha, fraseDoSoltar, frasesDosAvisos, publicarEscala, soltarDia, soltarTodos, sugerirDeNovo,
 } = modulo;
 
 // ---------------------------------------------------------------- Documentos
@@ -348,6 +348,14 @@ test('rascunho: os avisos da sugestão nas frases do plano', () => {
   ]);
 });
 
+// Controle negativo: cair na frase de quem saiu do revezamento (o último `return`) para o motivo 'outra-equipe'.
+test('rascunho: o fixo de quem está de plantão em outra equipe diz a equipe', () => {
+  const doc = documento();
+  assert.deepEqual(frasesDosAvisos(doc, [
+    { tipo: 'fixo-descartado', dia: '2027-01-11', pessoa: 'bruno', motivo: 'outra-equipe', equipe: 'Predial' },
+  ]), ['Bruno está de sobreaviso na equipe Predial em seg, 11 de jan: o dia deixou de ser fixo.']);
+});
+
 // Controle negativo: tirar a primeira e a última data de outro lugar (sexta e domingo do bloco) erra o de Corpus Christi.
 test('rascunho: o bloco dividido de verdade, no fim de semana e no que emenda num feriado, com as pontas reais', () => {
   // Ninguém pode ficar com a sexta, o sábado e o domingo de 8 a 10/1/2027, e cada dia tem alguém.
@@ -644,4 +652,117 @@ test('rascunho: a régua da data deste arquivo confere com o calendário', () =>
   assert.equal(diaCurtoDe('2027-08-01'), 'dom, 1 de ago');
   assert.equal(diaCurtoDe('2027-08-11'), 'qua, 11 de ago');
   assert.equal(somarDias('2027-08-01', 10), '2027-08-11');
+});
+
+// ---------------------------------------------------------------- Outras equipes e a escala livre (formato 8)
+
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
+const FROTA = 'angelo/sobreavisado-dados/frota.json';
+
+/** A escala de outra equipe como as telas a passam: o arquivo, o nome e o documento, com os dias e a hora dados. */
+function outraEquipe(equipe, nome, dias = {}, horaPassagem = '08:00') {
+  return { equipe, nome, documento: { ...documento({ dias }), ajustes: { horaPassagem, primeiroDia: 1, t: 1, por: 'x' }, vinculos: {} } };
+}
+
+/** O documento com a marca de que `pessoa` também está na equipe do arquivo `equipe`. */
+const comVinculo = (doc, pessoa, equipe, nome) => ({
+  ...doc, vinculos: { ...(doc.vinculos ?? {}), [`${pessoa}/${equipe}`]: { nome, pessoa, ativo: true, t: 1, por: 'x' } },
+});
+
+// Controle negativo: não conferir as outras equipes no Propor (o rascunho velho passa).
+test('rascunho: o Propor recusa o dia que passa a ser de quem está de plantão em outra equipe', () => {
+  const doc = comVinculo(documento(), 'bruno', PREDIAL, 'Predial');
+  const predial = outraEquipe(PREDIAL, 'Predial', { '2027-08-10': 'bruno', '2027-08-11': 'bruno' });
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO, [predial]);
+  assert.equal(conferirRascunho(doc, rascunho, ANTES_DE_AGOSTO, [predial]), null, 'a sugestão já não dá esses dias ao Bruno');
+  assert.notEqual(rascunho.dias['2027-08-10'], 'bruno');
+  const velho = { ...rascunho, dias: { ...rascunho.dias, '2027-08-10': 'bruno', '2027-08-11': 'bruno' } };
+  assert.equal(conferirRascunho(doc, velho, ANTES_DE_AGOSTO, [predial]),
+    `Bruno está de sobreaviso na equipe Predial em ${listarDias(['2027-08-10', '2027-08-11'])}. Toque em Sugerir de novo para refazer esses dias.`);
+});
+
+// Controle negativo: deixar o Propor passar com alguém do revezamento numa equipe que o aparelho não lê (a justiça
+// dela sairia errada).
+test('rascunho: o Propor recusa o mês quando alguém do revezamento está numa equipe que o aparelho não lê', () => {
+  const doc = comVinculo(documento(), 'carla', FROTA, 'Frota');
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO, []);
+  assert.equal(conferirRascunho(doc, rascunho, ANTES_DE_AGOSTO, []),
+    'Carla também está na escala da equipe Frota, que este aparelho não lê. Para montar o mês, peça a quem administra as equipes um convite de consulta à equipe Frota.');
+  assert.equal(conferirRascunho(doc, rascunho, ANTES_DE_AGOSTO, [{ equipe: FROTA, nome: 'Frota', documento: null }]),
+    'Carla também está na escala da equipe Frota, e este aparelho ainda não conseguiu ler essa escala. Sincronize e tente de novo.');
+  assert.equal(conferirRascunho(doc, rascunho, ANTES_DE_AGOSTO, [outraEquipe(FROTA, 'Frota')]), null, 'com a escala de lá, o mês passa');
+});
+
+// Controle negativo: conferir também o dia que o rascunho deixa como está na escala aceita (um conflito antigo
+// travaria o mês inteiro).
+test('rascunho: o Propor não recusa o dia que fica como já está na escala aceita, mesmo cruzando', () => {
+  const doc = comVinculo(documento({ dias: { '2027-08-10': 'bruno' } }), 'bruno', PREDIAL, 'Predial');
+  const predial = outraEquipe(PREDIAL, 'Predial', { '2027-08-10': 'bruno' });
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO, [predial]);
+  const igual = { ...rascunho, dias: { ...rascunho.dias, '2027-08-10': 'bruno' } };
+  assert.equal(conferirRascunho(doc, igual, ANTES_DE_AGOSTO, [predial]), null);
+});
+
+// Controle negativo: escolherNoDia sem passar `escalas` a validarDiaDaProposta.
+test('rascunho: escolher recusa quem está de plantão em outra equipe no horário do dia, com o mesmo rascunho', () => {
+  const doc = comVinculo(documento(), 'bruno', PREDIAL, 'Predial');
+  const predial = outraEquipe(PREDIAL, 'Predial', { '2027-08-10': 'bruno' }, '18:00');
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO, [predial]);
+  const { rascunho: mesmo, motivo } = escolherNoDia(doc, rascunho, '2027-08-11', 'bruno', ANTES_DE_AGOSTO, [predial]);
+  assert.equal(mesmo, rascunho);
+  assert.equal(motivo, 'Bruno já está de sobreaviso na equipe Predial de ter, 10 de ago, às 18:00 até qua, 11 de ago, às 18:00, '
+    + 'horário que cruza com o plantão de qua, 11 de ago. Escolha outra pessoa para este dia.');
+  assert.equal(escolherNoDia(doc, rascunho, '2027-08-12', 'bruno', ANTES_DE_AGOSTO, [predial]).motivo, null, 'o dia 12 não cruza');
+});
+
+// Controle negativo: deixar presa, da escala aceita, a pessoa que está de plantão em outra equipe.
+test('rascunho: começar pela escala aceita substitui o dia de quem está de plantão em outra equipe', () => {
+  const aceitos = rodizio(diasDoMes(AGOSTO), ['ana', 'bruno', 'carla']);
+  const doc = comVinculo(documento({ dias: aceitos }), 'bruno', PREDIAL, 'Predial');
+  const predial = outraEquipe(PREDIAL, 'Predial', { '2027-08-02': 'bruno' });
+  const { rascunho, substituicoes } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO, [predial]);
+  assert.notEqual(rascunho.dias['2027-08-02'], 'bruno');
+  assert.deepEqual(substituicoes, [{ dia: '2027-08-02', de: 'bruno', para: rascunho.dias['2027-08-02'], motivo: 'outra-equipe', equipe: 'Predial' }]);
+  const { rascunho: refeito } = sugerirDeNovo(doc, { ...rascunho, dias: { ...rascunho.dias, '2027-08-02': 'bruno' } }, ANTES_DE_AGOSTO, [predial]);
+  assert.notEqual(refeito.dias['2027-08-02'], 'bruno', 'Sugerir de novo também não o dá ao Bruno');
+});
+
+// Controles negativos: não descartar a proposta pendente; gravar o dia encerrado que o rascunho mudou; carimbar o dia
+// que o rascunho deixa como está.
+test('rascunho: publicar grava só os dias não encerrados que mudam e descarta a proposta pendente do mês', () => {
+  const aceitos = rodizio(diasDoMes(AGOSTO), ['ana', 'bruno', 'carla'], 1);
+  const doc = comProposta(documento({ dias: aceitos }));
+  const agora = new Date(2027, 7, 10, 12, 0);
+  const { rascunho } = comecarRascunho(doc, AGOSTO, agora);
+  // O dia 5 já acabou: o rascunho o muda para outra pessoa, e publicar não pode gravá-lo.
+  const outra = ['ana', 'bruno', 'carla'].find((pessoa) => pessoa !== aceitos['2027-08-05']);
+  const mudado = { ...rascunho, dias: { ...rascunho.dias, '2027-08-05': outra, '2027-08-20': aceitos['2027-08-20'] } };
+  assert.notEqual(mudado.dias['2027-08-05'], doc.dias['2027-08-05'].p, 'o arnês: o rascunho muda mesmo o dia encerrado');
+  const { documento: publicado, motivo } = publicarEscala(doc, mudado, agora, CARIMBO);
+  assert.equal(motivo, null);
+  assert.deepEqual(publicado.dias['2027-08-05'], doc.dias['2027-08-05'], 'o dia encerrado fica como estava');
+  assert.deepEqual(publicado.dias['2027-08-20'], doc.dias['2027-08-20'], 'o dia que não muda não é carimbado');
+  for (const dia of diasDoMes(AGOSTO).filter((d) => d >= '2027-08-10' && d !== '2027-08-20')) {
+    assert.deepEqual(publicado.dias[dia], { p: mudado.dias[dia], t: CARIMBO.t, por: CARIMBO.por }, dia);
+  }
+  assert.equal(publicado.propostas[AGOSTO].estado, 'descartada');
+  assert.equal(publicado.propostas[AGOSTO].t, CARIMBO.t);
+  const deNovo = publicarEscala(publicado, mudado, agora, { t: 9, por: 'outro' });
+  assert.deepEqual(deNovo, { documento: publicado, motivo: null }, 'publicar de novo o mesmo mês não muda nada');
+});
+
+// Controle negativo: publicar sem conferir o rascunho (a ausência marcada depois passaria).
+test('rascunho: publicar recusa como o Propor e devolve o mesmo documento', () => {
+  const doc = documento();
+  const { rascunho } = comecarRascunho(doc, AGOSTO, ANTES_DE_AGOSTO);
+  const comAna = { ...rascunho, dias: { ...rascunho.dias, '2027-08-11': 'ana' } };
+  const depois = comAusencias(doc, { f: ausencia('ana', '2027-08-11', '2027-08-11') });
+  const resultado = publicarEscala(depois, comAna, ANTES_DE_AGOSTO, CARIMBO);
+  assert.equal(resultado.documento, depois);
+  assert.equal(resultado.motivo, conferirRascunho(depois, comAna, ANTES_DE_AGOSTO));
+  assert.match(resultado.motivo, /^Ana marcou férias em qua, 11 de ago depois que você montou o mês\./);
+  const predial = outraEquipe(PREDIAL, 'Predial', { '2027-08-12': 'bruno' });
+  const comBruno = { ...rascunho, dias: { ...rascunho.dias, '2027-08-12': 'bruno' } };
+  const cruzado = publicarEscala(comVinculo(doc, 'bruno', PREDIAL, 'Predial'), comBruno, ANTES_DE_AGOSTO, CARIMBO, [predial]);
+  assert.match(cruzado.motivo ?? '', /^Bruno está de sobreaviso na equipe Predial em qui, 12 de ago\./);
 });

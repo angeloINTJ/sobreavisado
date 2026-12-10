@@ -10,7 +10,7 @@ import { test } from 'node:test';
 
 import {
   chaveDe, dataDe, diaDaSemana, diasCentrados, diasDaSemana, diasDoMes, diasEntre, ehChave, ehHora, ehMes, gradeDoMes,
-  inicioDaSemana, instante, somarDias, ultimoDiaDoMes,
+  inicioDaSemana, instante, minutosDaHora, numeroDoDia, somarDias, ultimoDiaDoMes,
 } from '../app/js/dominio/datas.js';
 
 test('datas: chaveDe usa o fuso local e completa com zeros', () => {
@@ -152,4 +152,26 @@ test('datas: diasDoMes lista os dias do mês em ordem, de 28 a 31', () => {
 test('datas: diasDoMes recusa o que não é mês, em vez de inventar um dia', () => {
   // Sem a conferência, "2027-13" daria ["2027-13-01"], um dia que não existe.
   for (const ruim of ['2027-13', 'constructor', '', null]) assert.throws(() => diasDoMes(ruim), TypeError, String(ruim));
+});
+
+// O número do dia é a régua do cruzamento entre equipes (dominio/vinculos.js). O oráculo é a regra do bissexto
+// escrita aqui, sem a régua do app. Controle negativo: um número do dia com o bissexto por `% 4` apenas (erra 1900 e
+// 2100) ou que conta do dia 1 de janeiro de 1970 como 1.
+test('datas: o número do dia conta de 1970-01-01, ano a ano de 1900 a 2100, com a regra do bissexto', () => {
+  assert.equal(numeroDoDia('1970-01-01'), 0);
+  assert.equal(numeroDoDia('1969-12-31'), -1);
+  assert.equal(numeroDoDia('2000-03-01'), 11017, '10957 dias até 2000 e mais 31 + 29');
+  const bissexto = (ano) => (ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0;
+  for (let ano = 1900; ano <= 2100; ano += 1) {
+    const tamanho = numeroDoDia(`${ano + 1}-01-01`) - numeroDoDia(`${ano}-01-01`);
+    assert.equal(tamanho, bissexto(ano) ? 366 : 365, String(ano));
+    assert.equal(numeroDoDia(`${ano}-03-01`) - numeroDoDia(`${ano}-02-28`), bissexto(ano) ? 2 : 1, `${ano}: fevereiro`);
+  }
+});
+
+test('datas: os minutos de uma hora contam da meia-noite', () => {
+  assert.equal(minutosDaHora('00:00'), 0);
+  assert.equal(minutosDaHora('08:00'), 480);
+  assert.equal(minutosDaHora('18:30'), 1110);
+  assert.equal(minutosDaHora('23:59'), 1439);
 });

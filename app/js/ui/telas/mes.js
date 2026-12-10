@@ -29,10 +29,29 @@
  * ficam sem ninguém). "Montar a escala do mês" abre o construtor da escala
  * (telas/construtor.js) já neste mês.
  * Embaixo das ações, o acesso aos pedidos de troca (ui/pedido.js).
+ *
+ * A EDIÇÃO EM LOTE
+ * ----------------
+ * "Editar planilha deste mês" escolhe uma pessoa (ou "Ninguém") e pinta os
+ * dias tocados; "Salvar alterações" grava tudo numa decisão. Há dois modos:
+ *   - o do modo administrador (definirDias), que muda qualquer dia, inclusive
+ *     os que já passaram: ele corrige a história, e o plantão em outra equipe
+ *     só é conferido nos dias que não acabaram;
+ *   - o da Escala livre (mudarDiasLivre), sem o modo administrador: só os dias
+ *     que não acabaram, sem o aceite dos colegas. O dia que já passou fica
+ *     recuado e desabilitado, e uma frase diz que o passado é do modo
+ *     administrador; o mês que já passou inteiro não oferece a edição.
+ * Antes de gravar, a tela sincroniza as outras equipes, e a decisão lê as
+ * cópias delas dentro da transformação (ui/vinculo.js).
+ *
+ * Quem está de plantão em duas equipes em horários que se cruzam (o conflito
+ * que passou pela corrida entre dois arquivos, dominio/vinculos.js) aparece
+ * numa faixa no alto, para quem lê as duas escalas: em Mês, os da equipe
+ * ativa.
  */
-import { definirDias } from '../../dominio/edicao.js';
+import { definirDias, mudarDiasLivre } from '../../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
-import { chaveDe, diaDaSemana, diasDaSemana } from '../../dominio/datas.js';
+import { chaveDe, diaDaSemana, diasDaSemana, diasDoMes } from '../../dominio/datas.js';
 import { criarPedido } from '../../dominio/pedidos.js';
 import { contagemDoMes, diaEncerrado, mes as gradeDoMes, pessoaDoDia } from '../../dominio/plantao.js';
 import { DIAS_CURTOS, diaCurto, diaLongo, maiuscula, primeiroNome, tituloDoMes } from '../../dominio/textos.js';
@@ -50,6 +69,7 @@ import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { adminAtivo, podeVer } from '../permissoes.js';
 import { faixaDoMes, mesDePlantao, rotaDoConstrutor } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+import { escalasDeFora, faixaDosConflitos, sincronizarOutras } from '../vinculo.js';
 
 /** O carimbo da conferência que não grava (a prévia do pedido de troca). */
 const SEM_GRAVAR = Object.freeze({ t: 0, por: '' });
@@ -57,14 +77,25 @@ const FALHA_AO_GUARDAR = 'Não foi possível guardar o pedido neste aparelho. Li
 
 const FORMATO = /^(\d{4})-(\d{2})$/;
 
-/** Estado da edição rápida em lote pelo modo administrador: `{chaveMes, equipeId, pincel, mudancas, erro}` ou null. */
-let edicaoAdmin = null;
-window.addEventListener('hashchange', () => { edicaoAdmin = null; });
+/**
+ * A edição em lote do mês (veja A EDIÇÃO EM LOTE, no começo do arquivo):
+ * `{chaveMes, equipeId, modo, pincel, mudancas, erro}` ou null.
+ */
+let edicaoEmLote = null;
+window.addEventListener('hashchange', () => { edicaoEmLote = null; });
 
-function adminAtivoNoMes(ctx, chaveMes) {
-  if (!adminAtivo(ctx) || !edicaoAdmin) return false;
+/** Como este aparelho edita o mês em lote: 'admin' (o modo administrador), 'livre' (a Escala livre) ou null. */
+function modoDaEdicao(ctx) {
+  if (adminAtivo(ctx)) return 'admin';
+  return podeVer(ctx, 'livre') ? 'livre' : null;
+}
+
+/** A edição em lote deste mês e desta equipe, no modo que vale agora, ou null. */
+function edicaoNoMes(ctx, chaveMes) {
+  const modo = modoDaEdicao(ctx);
   const equipeId = ctx.equipes?.ativa.id ?? 'principal';
-  return edicaoAdmin.chaveMes === chaveMes && edicaoAdmin.equipeId === equipeId;
+  const vale = modo && edicaoEmLote?.chaveMes === chaveMes && edicaoEmLote.equipeId === equipeId && edicaoEmLote.modo === modo;
+  return vale ? edicaoEmLote : null;
 }
 
 /** O mês pedido na rota ("2026-12"), ou o mês de hoje. */
@@ -101,6 +132,7 @@ function mostrarMotivoDaTroca(motivo) {
  */
 async function fazerTroca(ctx, chave) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa.id;
   const origem = ctx.troca;
   const eu = pessoaDoAparelho(estado);
   if (origem === chave || !eu) {
@@ -118,7 +150,7 @@ async function fazerTroca(ctx, chave) {
   else if (dono === null) motivo = `${doDia} está sem ninguém, e não há com quem trocar. Toque num dia de outra pessoa.`;
   else if (dono === eu.id) motivo = `${doDia} também é seu. Toque num dia de outra pessoa.`;
   // As regras do pedido (o dia de origem ainda é seu, ausências, outro pedido no dia) são as do domínio.
-  else motivo = criarPedido(documento, id, dados, agora, SEM_GRAVAR).motivo;
+  else motivo = criarPedido(documento, id, dados, agora, SEM_GRAVAR, escalasDeFora(ctx, equipeId)).motivo;
   if (motivo) {
     mostrarMotivoDaTroca(motivo);
     return;
@@ -129,7 +161,7 @@ async function fazerTroca(ctx, chave) {
   let recusado = null;
   try {
     await estado.editar((doc, carimbo) => {
-      const resultado = criarPedido(doc, id, dados, agora, carimbo);
+      const resultado = criarPedido(doc, id, dados, agora, carimbo, escalasDeFora(ctx, equipeId));
       recusado = resultado.motivo;
       return resultado.documento;
     });
@@ -148,11 +180,18 @@ async function fazerTroca(ctx, chave) {
   ctx.navegar(rotaDoPedido(id));
 }
 
-/** A grade do mês. */
-function calendario(ctx, ano, mes, emEdicaoAdmin) {
+/**
+ * A grade do mês.
+ * @param {object} ctx
+ * @param {number} ano
+ * @param {number} mes
+ * @param {object|null} edicao a edição em lote deste mês (edicaoNoMes), ou null
+ * @returns {HTMLElement}
+ */
+function calendario(ctx, ano, mes, edicao) {
   const { estado, agora } = ctx;
   const documento = estado.documento;
-  const { primeiroDia } = ajustesDe(documento);
+  const { primeiroDia, horaPassagem } = ajustesDe(documento);
   const hoje = chaveDe(agora);
   const cabecalhoDosDias = diasDaSemana(hoje, primeiroDia).map((chave) => diaDaSemana(chave));
   const semanas = gradeDoMes(documento, ano, mes, hoje, primeiroDia);
@@ -164,8 +203,10 @@ function calendario(ctx, ano, mes, emEdicaoAdmin) {
       cabecalhoDosDias.map((dia) => h('span', {}, DIAS_CURTOS[dia]))),
     semanas.map((semana) => h('div', { class: 'calendario-semana' },
       semana.map((dia) => {
-        const alterado = emEdicaoAdmin && Object.hasOwn(edicaoAdmin.mudancas, dia.chave);
-        const pessoaId = alterado ? edicaoAdmin.mudancas[dia.chave] : dia.pessoa;
+        const alterado = edicao !== null && Object.hasOwn(edicao.mudancas, dia.chave);
+        const pessoaId = alterado ? edicao.mudancas[dia.chave] : dia.pessoa;
+        // Na Escala livre, o dia que já passou não se pinta: ele fica recuado e desabilitado.
+        const travado = edicao?.modo === 'livre' && diaEncerrado(dia.chave, agora, horaPassagem);
         const pessoa = pessoaId && documento.pessoas[pessoaId] ? documento.pessoas[pessoaId] : null;
         const nome = pessoa ? pessoa.nome : 'ninguém';
         // Quem está ausente no dia: o ponto é para quem vê, os nomes vão no rótulo.
@@ -173,24 +214,28 @@ function calendario(ctx, ano, mes, emEdicaoAdmin) {
         const feriado = feriados.get(dia.chave);
         return h('button', {
           class: 'calendario-dia', type: 'button',
+          disabled: travado,
           dataset: {
             fora: dia.doMes ? undefined : '',
             troca: ctx.troca === dia.chave ? '' : undefined,
             alterado: alterado ? '' : undefined,
+            encerrado: travado ? '' : undefined,
             ausencia: ausentes.length ? '' : undefined,
             feriado: feriado === undefined ? undefined : '',
           },
           'aria-current': dia.hoje ? 'date' : null,
           'aria-label': [
             `${maiuscula(diaLongo(dia.chave))}${dia.hoje ? ', hoje' : ''}: ${nome}`,
+            travado && 'Já passou',
             feriado !== undefined && fraseDoFeriado(feriado),
             ausentes.length > 0 && `Ausentes: ${ausentes.join(', ')}`,
           ].filter(Boolean).join('. '),
           onclick: () => {
-            if (emEdicaoAdmin) {
-              if (edicaoAdmin.pincel === dia.pessoa) delete edicaoAdmin.mudancas[dia.chave];
-              else edicaoAdmin.mudancas[dia.chave] = edicaoAdmin.pincel;
-              edicaoAdmin.erro = null;
+            if (edicao) {
+              if (travado) return;
+              if (edicao.pincel === dia.pessoa) delete edicao.mudancas[dia.chave];
+              else edicao.mudancas[dia.chave] = edicao.pincel;
+              edicao.erro = null;
               ctx.navegar(location.hash || rotaDoMes(ano, mes));
               return;
             }
@@ -269,7 +314,7 @@ export function telaMes(ctx, parametro) {
       evento.preventDefault();
       const diff = (anoHoje - ano) * 12 + (mesHoje - mes);
       if (diff === 0) return;
-      const painelAlvo = Math.abs(diff) > 1 ? calendario(ctx, anoHoje, mesHoje, false) : null;
+      const painelAlvo = Math.abs(diff) > 1 ? calendario(ctx, anoHoje, mesHoje, null) : null;
       carrossel.irPara(diff, painelAlvo);
     },
   }, 'Hoje');
@@ -289,14 +334,16 @@ export function telaMes(ctx, parametro) {
   }
 
   const chave = `${ano}-${String(mes).padStart(2, '0')}`;
-  const admin = adminAtivo(ctx);
-  const emEdicaoAdmin = adminAtivoNoMes(ctx, chave);
-  if (admin && !emEdicaoAdmin && edicaoAdmin) edicaoAdmin = null;
-  if (!admin && edicaoAdmin) edicaoAdmin = null;
+  const modo = modoDaEdicao(ctx);
+  const edicao = edicaoNoMes(ctx, chave);
+  if (!edicao) edicaoEmLote = null;
+  const { horaPassagem } = ajustesDe(estado.documento);
+  // A Escala livre só muda o que ainda não acabou: o mês que já passou inteiro não oferece a edição.
+  const temDiaAberto = diasDoMes(chave).some((dia) => !diaEncerrado(dia, agora, horaPassagem));
 
-  const grade = calendario(ctx, ano, mes, emEdicaoAdmin);
+  const grade = calendario(ctx, ano, mes, edicao);
   let areaCalendario = grade;
-  if (!emEdicaoAdmin) {
+  if (!edicao) {
     const atualizarTituloAoVivo = (deslocCont) => {
       const alvo = vizinho(ano, mes, deslocCont);
       const h1 = cabeca.querySelector('h1');
@@ -316,7 +363,7 @@ export function telaMes(ctx, parametro) {
       painelAtual: grade,
       criarVizinho: (relativo) => {
         const alvo = vizinho(ano, mes, relativo);
-        return calendario(ctx, alvo.ano, alvo.mes, false);
+        return calendario(ctx, alvo.ano, alvo.mes, null);
       },
       aoPassoContinuo: atualizarTituloAoVivo,
       aoConfirmar: (passoTotal) => {
@@ -327,15 +374,15 @@ export function telaMes(ctx, parametro) {
     areaCalendario = carrossel.elemento;
   }
   const ativas = pessoasAtivas(estado.documento);
-  const totalAlteracoes = emEdicaoAdmin ? Object.keys(edicaoAdmin.mudancas).length : 0;
+  const totalAlteracoes = edicao ? Object.keys(edicao.mudancas).length : 0;
 
-  let painelAdmin = null;
-  if (emEdicaoAdmin) {
+  let painelDaEdicao = null;
+  if (edicao) {
     const rotuloSalvar = totalAlteracoes === 0
       ? 'Salvar alterações'
       : totalAlteracoes === 1 ? 'Salvar 1 alteração' : `Salvar ${totalAlteracoes} alterações`;
     const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' },
-      edicaoAdmin.erro && faixa(edicaoAdmin.erro.texto, edicaoAdmin.erro.tom));
+      edicao.erro && faixa(edicao.erro.texto, edicao.erro.tom));
     const salvar = botao({
       rotulo: rotuloSalvar, peso: 'primario', icone: 'feito',
       desabilitado: totalAlteracoes === 0,
@@ -343,15 +390,21 @@ export function telaMes(ctx, parametro) {
         if (salvar.disabled || !totalAlteracoes) return;
         salvar.disabled = true;
         salvar.lastChild.textContent = 'Salvando…';
+        // O que se grava é o que estava pintado no toque: a edição pode sair da memória no meio (outra rota).
+        const mudancas = { ...edicao.mudancas };
+        const equipeId = ctx.equipes?.ativa.id;
         let resultado;
         try {
-          resultado = await estado.decidir((doc, carimbo) => definirDias(doc, edicaoAdmin.mudancas, carimbo));
+          await sincronizarOutras(ctx, equipeId);
+          resultado = await estado.decidir((doc, carimbo, quando) => (edicao.modo === 'admin'
+            ? definirDias(doc, mudancas, carimbo, { agora: quando, escalas: escalasDeFora(ctx, equipeId) })
+            : mudarDiasLivre(doc, mudancas, quando, carimbo, escalasDeFora(ctx, equipeId))));
         } catch (erro) {
           console.error(erro);
           resultado = { feito: false, motivo: null };
         }
         if (resultado.feito) {
-          edicaoAdmin = null;
+          if (edicaoEmLote === edicao) edicaoEmLote = null;
           avisar('Planilha do mês atualizada.');
           ctx.navegar(location.hash || rotaDoMes(ano, mes));
           return;
@@ -359,20 +412,27 @@ export function telaMes(ctx, parametro) {
         const frase = resultado.motivo === null
           ? 'Não foi possível salvar a planilha neste aparelho.'
           : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
-        edicaoAdmin.erro = { texto: frase, tom: tomDaRecusa(resultado.motivo) };
+        edicao.erro = { texto: frase, tom: tomDaRecusa(resultado.motivo) };
         ctx.navegar(location.hash || rotaDoMes(ano, mes));
+        // A cópia local não se atualiza sozinha depois de uma decisão recusada.
+        estado.sincronizarAgora();
       },
     });
-    painelAdmin = h('section', { class: 'cartao pilha-curta' },
-      h('p', { class: 'corpo-texto' }, 'Modo administrador: escolha a pessoa abaixo e toque nos dias do calendário para preencher a planilha. Depois toque em Salvar alterações.'),
+    const temDiaPassado = grade.querySelector('.calendario-dia[data-encerrado]') !== null;
+    const explicacao = edicao.modo === 'admin'
+      ? 'Modo administrador: escolha a pessoa abaixo e toque nos dias do calendário para preencher a planilha. Depois toque em Salvar alterações.'
+      : `Escala livre: escolha a pessoa abaixo e toque nos dias que ainda não passaram. A mudança vale na hora, sem o aceite dos colegas. Depois toque em Salvar alterações.${
+        temDiaPassado ? ' Os dias que já passaram ficam como estão: só o modo administrador muda o passado.' : ''}`;
+    painelDaEdicao = h('section', { class: 'cartao pilha-curta' },
+      h('p', { class: 'corpo-texto' }, explicacao),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Pessoa para preencher os dias' },
         ativas.map((pessoa) => h('button', {
-          class: 'chip', type: 'button', 'aria-pressed': edicaoAdmin.pincel === pessoa.id ? 'true' : 'false',
-          onclick: () => { edicaoAdmin.pincel = pessoa.id; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+          class: 'chip', type: 'button', 'aria-pressed': edicao.pincel === pessoa.id ? 'true' : 'false',
+          onclick: () => { edicao.pincel = pessoa.id; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
         }, pessoa.nome)),
         h('button', {
-          class: 'chip', type: 'button', 'aria-pressed': edicaoAdmin.pincel === null ? 'true' : 'false',
-          onclick: () => { edicaoAdmin.pincel = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+          class: 'chip', type: 'button', 'aria-pressed': edicao.pincel === null ? 'true' : 'false',
+          onclick: () => { edicao.pincel = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
         }, 'Ninguém'),
       ),
       regiao,
@@ -380,7 +440,7 @@ export function telaMes(ctx, parametro) {
         salvar,
         botao({
           rotulo: 'Cancelar edição', peso: 'discreto',
-          aoClicar: () => { edicaoAdmin = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
+          aoClicar: () => { edicaoEmLote = null; ctx.navegar(location.hash || rotaDoMes(ano, mes)); },
         }),
       ),
     );
@@ -393,6 +453,7 @@ export function telaMes(ctx, parametro) {
     conteudo: [
       cabeca,
       faixaDaHora(ctx),
+      faixaDosConflitos(ctx),
       // O motivo de um dia que não serve entra sob a instrução, no mesmo item da grade: vazio, não abre folga.
       ctx.troca && faixa(h('div', { class: 'pilha-curta' },
         h('div', {},
@@ -401,20 +462,21 @@ export function telaMes(ctx, parametro) {
         botao({ rotulo: 'Cancelar troca', aoClicar: () => ctx.cancelarTroca() })), 'neutro', { role: 'status' }),
       h('div', { class: 'grade-painel' },
         h('div', { class: 'painel-principal' },
-          painelAdmin,
+          painelDaEdicao,
           areaCalendario,
           legenda(grade),
           // "Ainda não tem escala aceita" só a partir do mês de agora: um mês que já passou não vai ter.
           faixaDoMes(ctx, chave, { semEscala: chave >= mesDePlantao(ctx), montar: false }),
-          !emEdicaoAdmin && podeEditar && h('div', { class: 'acoes' },
+          !edicao && podeEditar && h('div', { class: 'acoes' },
             podeVer(ctx, 'montar') && botao({ rotulo: 'Montar a escala do mês', peso: 'primario', icone: 'modelo', href: rotaDoConstrutor(chave) }),
             botao({ rotulo: 'Passar dias para outra pessoa', icone: 'passar', href: '#/passar' }),
-            admin && botao({
+            (modo === 'admin' || (modo === 'livre' && temDiaAberto)) && botao({
               rotulo: 'Editar planilha deste mês', icone: 'editar',
               aoClicar: () => {
-                edicaoAdmin = {
+                edicaoEmLote = {
                   chaveMes: chave,
                   equipeId: ctx.equipes?.ativa.id ?? 'principal',
+                  modo,
                   pincel: ativas[0]?.id ?? null,
                   mudancas: {},
                   erro: null,

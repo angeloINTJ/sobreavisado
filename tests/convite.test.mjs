@@ -12,7 +12,8 @@ import { test } from 'node:test';
 
 import { deBase64, deBase64Url, paraBase64, paraBase64Url } from '../app/js/dominio/base64.js';
 import {
-  PACOTE_ANDROID, PERMISSOES_DO_CONVITE, PERMISSOES_PADRAO, criarConvite, lerConvite, linkDoConvite, linkParaWidget,
+  PACOTE_ANDROID, PERMISSOES_DO_CONVITE, PERMISSOES_PADRAO, arquivoDaEquipe, criarConvite, lerArquivoDaEquipe, lerConvite,
+  linkDoConvite, linkParaWidget,
   validarConexao,
 } from '../app/js/dominio/convite.js';
 
@@ -168,6 +169,14 @@ test('convite: perms filtra desconhecidas, preserva lista vazia e não vai no wi
   assert.equal(Object.hasOwn(legado, 'perms'), false);
 });
 
+// Controle negativo: tirar `livre` de PERMISSOES_DO_CONVITE (o link perde a permissão na leitura) ou pô-la fora de
+// ordem (a lista do link sai em outra ordem que a do documento).
+test('convite: a Escala livre vai no link, logo depois de Montar escalas', () => {
+  assert.deepEqual(PERMISSOES_DO_CONVITE, ['equipes', 'escala', 'feriados', 'pessoas', 'montar', 'livre', 'sincronia', 'convidar', 'widget', 'admin']);
+  const lido = lerConvite(linkDoConvite({ ...DADOS, perms: ['widget', 'livre', 'montar'] }));
+  assert.deepEqual(lido.perms, ['montar', 'livre', 'widget']);
+});
+
 test('convite: superAdmin omite trava de pessoa/perms/somenteLeitura, preserva ver e widget preserva equipes sem superAdmin', () => {
   const extra = {
     dono: DADOS.dono,
@@ -223,4 +232,25 @@ test('convite: id válido é preservado no convite e no link do widget; id invá
 
   const invalido = lerConvite(linkDoConvite({ ...DADOS, id: 'constructor' }));
   assert.equal(Object.hasOwn(invalido, 'id'), false);
+});
+
+// Controle negativo: validar dono e repositório convertendo em texto (`DONO.test(dono ?? '')`, o código de antes): o
+// número 123 e a lista ['ana'] passariam como dono, e um convite com eles valeria.
+test('convite: dono e repositório que não são texto não formam uma conexão', () => {
+  const base = { dono: 'angelo', repo: 'dados', caminho: 'escala.json', token: DADOS.token };
+  for (const ruim of [123, true, ['angelo'], { toString: () => 'angelo' }]) {
+    assert.ok(Object.hasOwn(validarConexao({ ...base, dono: ruim }), 'dono'), `dono ${JSON.stringify(ruim)}`);
+    assert.ok(Object.hasOwn(validarConexao({ ...base, repo: ruim }), 'repo'), `repo ${JSON.stringify(ruim)}`);
+  }
+  assert.deepEqual(validarConexao(base), {});
+});
+
+// Controle negativo: guardar dono e repositório como vieram (a mesma equipe digitada com outra caixa em dois aparelhos
+// viraria duas, e a conferência entre equipes não as juntaria).
+test('convite: o arquivo da equipe tem dono e repositório em minúsculas, como o GitHub os trata', () => {
+  assert.equal(arquivoDaEquipe({ dono: 'Angelo', repo: 'Sobreavisado-Dados', caminho: 'Equipes/Predial.json' }),
+    'angelo/sobreavisado-dados/Equipes/Predial.json', 'o caminho do arquivo distingue a caixa no GitHub, e fica como está');
+  assert.deepEqual(lerArquivoDaEquipe('angelo/sobreavisado-dados/Equipes/Predial.json'),
+    { dono: 'angelo', repo: 'sobreavisado-dados', caminho: 'Equipes/Predial.json' });
+  assert.equal(lerArquivoDaEquipe('Angelo/sobreavisado-dados/predial.json'), null, 'a forma com maiúsculas não é a da identidade');
 });

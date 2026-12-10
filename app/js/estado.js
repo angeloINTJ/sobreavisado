@@ -79,6 +79,7 @@
 import { ErroDeCifra, cifrar, gerarChave } from './dados/cripto.js';
 import { API_DO_GITHUB, ErroDoGitHub, criarClienteGitHub } from './dados/github.js';
 import { sincronizar } from './dados/sincronia.js';
+import { MARCA_DA_EXTRA } from './dominio/acessos.js';
 import { deBase64Url, paraBase64Url } from './dominio/base64.js';
 import { consumirConvite, proximoCarimbo, revogarTodosConvitesAtivos } from './dominio/edicao.js';
 import { ErroDeFormato, conviteRevogado, conviteUsadoPorOutro, documentoVazio, maiorCarimbo, normalizarDocumento } from './dominio/escala.js';
@@ -277,7 +278,11 @@ export class Estado extends EventTarget {
 
   /**
    * Aplica uma edição do domínio, na fila, guarda e agenda a sincronia. A
-   * edição não pode mudar a escala aceita (veja EDITAR no topo).
+   * edição não pode mudar a escala aceita (veja EDITAR no topo). A que devolve
+   * o mesmo documento (o domínio devolve o recebido quando nada muda) não
+   * grava, não fica pendente nem avisa: quem reage a 'edicao' com outra edição
+   * que também não muda nada, como a reconciliação das marcas de vínculo
+   * (equipes.js), entraria num laço sem fim.
    * @param {(documento: object, carimbo: {t: number, por: string}) => object} transformar
    * @returns {Promise<void>}
    * @throws {TypeError} quando a transformação muda `dias`: nada é guardado, e o erro volta a quem editou
@@ -285,6 +290,7 @@ export class Estado extends EventTarget {
   editar(transformar) {
     return this.naFila(async () => {
       const novo = transformar(this.documento, this.carimbo());
+      if (novo === this.documento) return;
       if (!mesmoConteudo(novo?.dias, this.documento.dias)) {
         throw new TypeError('Uma edição não muda a escala aceita (dias): isso é uma decisão, por estado.decidir.');
       }
@@ -542,13 +548,17 @@ export class Estado extends EventTarget {
       chave: deBase64Url(conexaoLimpa.chave),
       aposMesclar: (mesclado) => {
         if (!conexaoLimpa.conviteId) return mesclado;
+        // Na equipe extra (só consulta), o registro que o uso cria diz o que o link deu lá, como o da emissão
+        // (ui/acesso.js): a marca de extra no nome, que é a pista de dominio/acessos.js, e as permissões que a entrada
+        // levou (equipes.js passa as da extra em `perms`).
+        const extra = convite.somenteLeitura === true && convite.superAdmin !== true;
         const { documento: consumido, motivo } = consumirConvite(mesclado, conexaoLimpa.conviteId, {
           pessoa: convite.pessoa ?? null,
-          nome: convite.superAdmin ? 'Super administrador' : (convite.pessoaNome || 'Convite aberto'),
+          nome: convite.superAdmin ? 'Super administrador' : `${convite.pessoaNome || 'Convite aberto'}${extra ? MARCA_DA_EXTRA : ''}`,
           superAdmin: convite.superAdmin === true,
           perms: convite.superAdmin === true
             ? null
-            : (convite.somenteLeitura === true ? [] : (Array.isArray(convite.perms) ? convite.perms : null)),
+            : (Array.isArray(convite.perms) ? convite.perms : (extra ? [] : null)),
           equipesExtras: Array.isArray(convite.ver) ? convite.ver.map((v) => v?.equipe).filter(Boolean) : [],
           usadoPor: this.aparelho.id,
           usadoEm: this.relogio().getTime(),

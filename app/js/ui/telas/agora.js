@@ -15,6 +15,12 @@
  * "Esperando você": os pedidos de troca que quem usa o aparelho pode aceitar
  * agora (ui/pedido.js).
  *
+ * Com mais de uma equipe, quem está de plantão em duas delas em horários que
+ * se cruzam (o conflito que passou pela corrida entre dois arquivos,
+ * dominio/vinculos.js) aparece numa faixa, logo depois das faixas dos meses:
+ * os de todas as equipes que este aparelho lê, cada cruzamento uma vez
+ * (ui/vinculo.js).
+ *
  * Sem ninguém agora, o botão abre a folha do dia de hoje, onde quem usa o
  * aparelho pode ficar com o dia (por decisão, ui/dia.js): ninguém escolhe o
  * dia por outra pessoa.
@@ -41,6 +47,7 @@ import { esperandoVoce } from '../pedido.js';
 import { adminAtivo, podeVer } from '../permissoes.js';
 import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+import { faixaDosConflitos } from '../vinculo.js';
 
 /** A pessoa do documento com o id junto, ou null. */
 function pessoaDe(documento, id) {
@@ -370,6 +377,7 @@ export function telaAgora(ctx) {
       h('div', { class: 'agora-equipes' }, cartoes),
       faixaDaHora(ctx),
       faixasDasPropostas(ctx),
+      faixaDosConflitos(ctx, { todas: true }),
     ];
     if (semanas.length > 0 || pessoasAtivas(ativa.estado.documento).length > 0) {
       conteudo.push(

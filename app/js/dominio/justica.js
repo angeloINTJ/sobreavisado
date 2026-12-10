@@ -11,6 +11,16 @@
  * ausente ganha o dia inteiro. Os feriados têm um saldo à parte, com a mesma
  * conta feita só nos dias de feriado ativo (feriadosEntre).
  *
+ * O plantão em outra equipe conta como ausência (decisão do dono do projeto,
+ * 2026-12-10): o dia daqui que cruza no relógio com um dia da pessoa na escala
+ * aceita de outra equipe (dominio/vinculos.js, ocupacaoDeFora) a deixa
+ * indisponível, na janela e no mês, como uma ausência "indisponível" nos
+ * mesmos dias e com a mesma regra (só para quem está no revezamento). As
+ * escalas das outras equipes chegam em `escalas`, as cópias deste aparelho; a
+ * marca de uma equipe que ele não lê não muda a conta, e quem a recusa é o
+ * Propor e o Publicar (rascunho.js, conferirRascunho). Sem `escalas`, nada
+ * muda: a mesma entrada continua dando a mesma sugestão, em qualquer aparelho.
+ *
  * O "antes" de um mês olha JANELA_EM_MESES para trás, do dia 1 do mês de 12
  * meses antes até a véspera do mês, e lê só a escala aceita (`dias`): uma
  * proposta pendente não conta. Na janela, cada pessoa conta a partir do
@@ -132,6 +142,7 @@ import { diaDaSemana, diasDoMes, diasEntre, ehMes, somarDias } from './datas.js'
 import { ajustesDe } from './escala.js';
 import { feriadosEntre } from './feriados.js';
 import { diaEncerrado } from './plantao.js';
+import { ocupacaoDeFora } from './vinculos.js';
 
 /**
  * Quantos meses o saldo olha para trás.
@@ -272,7 +283,7 @@ function blocosQueTocam(primeiro, ultimo, feriados) {
  * unidade L, o saldo "antes", quem está disponível em cada dia do mês, os
  * feriados e os blocos. É calculado uma vez por chamada.
  */
-function contextoDoMes(documento, mes) {
+function contextoDoMes(documento, mes, escalas = []) {
   conferirMes(mes);
   const pessoas = pessoasEmOrdem(documento);
   const n = pessoas.length;
@@ -283,7 +294,18 @@ function contextoDoMes(documento, mes) {
   // A folga em volta: os blocos do mês e os vizinhos a ele crescem até duas semanas para cada lado, e os da janela
   // (no desempate) até uma semana antes dela.
   const feriados = feriadosAtivosEntre(documento, somarDias(inicioDaJanela, -14), somarDias(ultimo, 16));
-  const ausentes = ausentesEntre(documento, inicioDaJanela, ultimo);
+  // As ausências e o plantão em outra equipe, de quem está no revezamento: os dois tiram a pessoa do dia.
+  const ausencias = ausentesEntre(documento, inicioDaJanela, ultimo);
+  const deFora = ocupacaoDeFora(documento, escalas, inicioDaJanela, ultimo);
+  const ausentes = new Map([...ausencias].map(([dia, quem]) => [dia, new Set(quem)]));
+  const doRevezamento = new Set(pessoas);
+  for (const [dia, quem] of deFora.ocupados) {
+    for (const pessoa of quem) {
+      if (!doRevezamento.has(pessoa)) continue;
+      if (!ausentes.has(dia)) ausentes.set(dia, new Set());
+      ausentes.get(dia).add(pessoa);
+    }
+  }
   const aceita = (dia) => (Object.hasOwn(documento.dias, dia) ? documento.dias[dia].p : null);
 
   // Os códigos: as pessoas do revezamento são 0..n−1, na ordem; quem saiu e os ids de ninguém ganham os seguintes,
@@ -392,6 +414,8 @@ function contextoDoMes(documento, mes) {
     feriados,
     feriadoNoMes: doMes.map((dia) => feriados.has(dia)),
     disponivelNoMes,
+    // Por que a pessoa do revezamento não está disponível no dia do mês: a ausência vem antes da outra equipe.
+    foraPorQue: (dia, pessoa) => (ausencias.get(dia)?.has(pessoa) ? null : deFora.onde.get(dia)?.get(pessoa) ?? null),
     naParteNoMes,
     antesTotal: pessoas.map((id) => saldoAntes(id, 0)),
     antesFeriados: pessoas.map((id) => saldoAntes(id, 1)),
@@ -441,7 +465,10 @@ function estruturaDaSugestao(contexto, agora, fixos) {
     if (codigo === NINGUEM) {
       avisos.push({ tipo: 'fixo-descartado', dia, pessoa, motivo: 'fora' });
     } else if (!disponivelNoMes[posicao].includes(codigo)) {
-      avisos.push({ tipo: 'fixo-descartado', dia, pessoa, motivo: 'ausente' });
+      const equipe = contexto.foraPorQue(dia, pessoa);
+      avisos.push(equipe === null
+        ? { tipo: 'fixo-descartado', dia, pessoa, motivo: 'ausente' }
+        : { tipo: 'fixo-descartado', dia, pessoa, motivo: 'outra-equipe', equipe });
     } else {
       preso[posicao] = true;
       escala[posicao] = codigo;
@@ -775,12 +802,13 @@ const diaDoAviso = (aviso) => aviso.dia ?? aviso.dias[0];
  * não no resultado.
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {{unidade: number, total: Record<string, number>, feriados: Record<string, number>}}
  *   `unidade` é L, e cada saldo é um inteiro: −9 com L = 6 é um dia e meio a menos
  * @throws {TypeError} se o mês não existe
  */
-export function saldos(documento, mes) {
-  const contexto = contextoDoMes(documento, mes);
+export function saldos(documento, mes, escalas = []) {
+  const contexto = contextoDoMes(documento, mes, escalas);
   return {
     unidade: contexto.L,
     total: Object.fromEntries(contexto.pessoas.map((id, pessoa) => [id, contexto.antesTotal[pessoa]])),
@@ -801,13 +829,14 @@ export function saldos(documento, mes) {
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Record<string, string|null>} dias a escala do mês, dia -> id ou null
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {{unidade: number, pessoas: Array<{pessoa: string, dias: number, feriados: number,
  *   antes: {total: number, feriados: number}, depois: {total: number, feriados: number}}>}}
  *   os saldos são inteiros em 1/`unidade` de dia
  * @throws {TypeError} se o mês não existe
  */
-export function balancoDoMes(documento, mes, dias) {
-  const contexto = contextoDoMes(documento, mes);
+export function balancoDoMes(documento, mes, dias, escalas = []) {
+  const contexto = contextoDoMes(documento, mes, escalas);
   const escala = codigosDe(contexto, dias);
   const depois = saldosDepois(contexto, escala);
   return {
@@ -850,8 +879,9 @@ export function blocosDoMes(documento, mes) {
  * Avisos, em ordem de dia (são dados; as frases ficam com a tela):
  *   - {tipo: 'fixo-descartado', dia, pessoa, motivo}: o fixo não vale e o dia
  *     ficou livre; `motivo` é 'encerrado' (o dia já acabou e fica com a escala
- *     aceita), 'fora' (a pessoa não está no revezamento, ou não existe) ou
- *     'ausente';
+ *     aceita), 'fora' (a pessoa não está no revezamento, ou não existe),
+ *     'ausente' ou 'outra-equipe' (com `equipe`, o nome dela: a pessoa está de
+ *     plantão lá num horário que cruza o dia);
  *   - {tipo: 'bloco-dividido', dias}: ninguém podia ficar com o trecho inteiro
  *     do bloco, e ele foi dividido; `dias` são os dias livres do trecho;
  *   - {tipo: 'todos-ausentes', dia}: o dia livre ficou sem ninguém.
@@ -859,6 +889,7 @@ export function blocosDoMes(documento, mes) {
  * @param {string} mes "AAAA-MM"
  * @param {Date} agora para saber que dias já se encerraram (diaEncerrado, com a hora da passagem dos ajustes)
  * @param {Record<string, string|null>} [fixos] dia -> id, ou null para "Ninguém"; os dias de outro mês não contam
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {{dias: Record<string, string|null>, avisos: object[],
  *   unidades: Array<{dias: string[], candidatos: string[], pessoa: string, bloco: boolean}>}}
  *   `dias` tem todos os dias do mês, em ordem, e o dia encerrado com a pessoa da escala aceita; `unidades` são os
@@ -866,8 +897,8 @@ export function blocosDoMes(documento, mes) {
  *   e com a pessoa que ficou com ele (`bloco` diz se a unidade é de um bloco de fim de semana)
  * @throws {TypeError} se o mês não existe
  */
-export function sugerirEscala(documento, mes, agora, fixos = {}) {
-  const contexto = contextoDoMes(documento, mes);
+export function sugerirEscala(documento, mes, agora, fixos = {}, escalas = []) {
+  const contexto = contextoDoMes(documento, mes, escalas);
   const estrutura = estruturaDaSugestao(contexto, agora, fixos ?? {});
   const escala = otimizar(contexto, estrutura);
   const avisos = estrutura.avisos
@@ -898,11 +929,12 @@ export function sugerirEscala(documento, mes, agora, fixos = {}) {
  * @param {Date} agora
  * @param {Record<string, string|null>} dias a escala do mês, dia -> id ou null
  * @param {Record<string, string|null>} [fixos]
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {[number, number, number]} inteiros
  * @throws {TypeError} se o mês não existe
  */
-export function custoDaEscala(documento, mes, agora, dias, fixos = {}) {
-  const contexto = contextoDoMes(documento, mes);
+export function custoDaEscala(documento, mes, agora, dias, fixos = {}, escalas = []) {
+  const contexto = contextoDoMes(documento, mes, escalas);
   const estrutura = estruturaDaSugestao(contexto, agora, fixos ?? {});
   return custo(contexto, estrutura, codigosDe(contexto, dias));
 }

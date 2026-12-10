@@ -28,6 +28,11 @@
  * Um mês com proposta esperando aceite ganha um aviso: aceitar o pedido muda
  * a escala aceita do mês, e a proposta precisa ser refeita.
  *
+ * Quem recebe um dia tem de estar livre nele nas outras equipes
+ * (dominio/vinculos.js): a situação do pedido confere as escalas de fora deste
+ * aparelho lidas na hora do desenho (ui/vinculo.js), e o aceite sincroniza as
+ * outras equipes antes e as lê dentro da transformação, a cada tentativa.
+ *
  * O PEDIDO QUE AINDA NÃO CHEGOU
  * -----------------------------
  * O link pode chegar antes do pedido: quem pediu estava sem rede, ou a
@@ -81,17 +86,26 @@ import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
 import { podeEditarEquipe } from '../permissoes.js';
 import { nomeDoMes } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+import { escalasDeFora, sincronizarOutras } from '../vinculo.js';
 import { enderecoDoApp } from './conexao.js';
 
 const ID_DA_REGIAO = 'pedido-avisos';
 const VOLTAR = { href: '#/pedidos', rotulo: 'Pedidos' };
 const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira o pedido.';
 
-/** As três decisões: a função do domínio, o rótulo em curso e o que dizer quando ela vale. */
+/**
+ * As três decisões: a função do domínio, o rótulo em curso e o que dizer quando ela vale. Só o aceite dá dias, e só
+ * ele confere as outras equipes (`daDias`): a tela as sincroniza antes, e a transformação as lê.
+ */
 const DECISOES = {
-  aceitar: { fazer: aceitarPedido, emCurso: 'Aceitando…', feita: (troca) => (troca ? 'Troca aceita. A escala já mudou.' : 'Pedido aceito. A escala já mudou.') },
-  recusar: { fazer: recusarPedido, emCurso: 'Recusando…', feita: () => 'Pedido recusado. A escala não mudou.' },
-  cancelar: { fazer: cancelarPedido, emCurso: 'Cancelando…', feita: () => 'Pedido cancelado.' },
+  aceitar: {
+    fazer: (documento, id, pessoa, agora, carimbo, escalas) => aceitarPedido(documento, id, pessoa, agora, carimbo, escalas),
+    daDias: true,
+    emCurso: 'Aceitando…',
+    feita: (troca) => (troca ? 'Troca aceita. A escala já mudou.' : 'Pedido aceito. A escala já mudou.'),
+  },
+  recusar: { fazer: recusarPedido, daDias: false, emCurso: 'Recusando…', feita: () => 'Pedido recusado. A escala não mudou.' },
+  cancelar: { fazer: cancelarPedido, daDias: false, emCurso: 'Cancelando…', feita: () => 'Pedido cancelado.' },
 };
 
 /** O resultado da última ação, que volta a cada desenho da mesma rota: {rota, tom, frase}. */
@@ -165,6 +179,7 @@ function recusada(ctx, id, motivo) {
 /** Aceita, recusa ou cancela o pedido por quem usa o aparelho (estado.decidir). */
 async function decidirPedido(ctx, id, acao) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu || emCurso) return;
   const troca = (pedidoGravado(estado.documento, id)?.recebe.length ?? 0) > 0;
@@ -173,7 +188,9 @@ async function decidirPedido(ctx, id, acao) {
   marcarEmCurso(acao);
   let resultado;
   try {
-    resultado = await estado.decidir((documento, carimbo, agora) => DECISOES[acao].fazer(documento, id, eu.id, agora, carimbo));
+    if (DECISOES[acao].daDias) await sincronizarOutras(ctx, equipeId);
+    resultado = await estado.decidir((documento, carimbo, agora) => DECISOES[acao].fazer(documento, id, eu.id, agora, carimbo,
+      escalasDeFora(ctx, equipeId)));
   } catch (erro) {
     console.error(erro);
     resultado = { feito: false, motivo: null };
@@ -316,7 +333,7 @@ function telaDoPedido(ctx, id, pedido) {
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   let papel = null;
   if (eu) papel = eu.id === pedido.de ? 'de' : eu.id === pedido.para ? 'para' : 'outra';
-  const situacao = situacaoDoPedido(documento, id, agora, eu?.id);
+  const situacao = situacaoDoPedido(documento, id, agora, eu?.id, escalasDeFora(ctx));
   const troca = pedido.recebe.length > 0;
   const titulo = troca ? 'Pedido de troca' : 'Pedido para passar dias';
   const [de, para] = [nome(documento, pedido.de), nome(documento, pedido.para)];

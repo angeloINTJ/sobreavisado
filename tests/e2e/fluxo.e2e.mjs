@@ -136,6 +136,28 @@
  *      já passou diz por quê e leva ao mês, sem montar; o rascunho que C monta na
  *      escala dele fica para trás quando ele entra pelo convite na de A e B;
  *   6. o link do widget (aparelho Android) e o app abrindo sem rede;
+ *   6b. pessoas em duas equipes (a Eletrônica passa às 08:00, a Predial às
+ *      18:00): Ana entra na Predial por "Adicionar de outra equipe", com o
+ *      mesmo id e a marca nas duas escalas, gravadas e sincronizadas antes do
+ *      aviso; com Ana de plantão na Predial em D (dado pelo aparelho B, pela
+ *      Escala livre, com a folha do dia aberta em A), "Ficar com este dia" na
+ *      Eletrônica é recusado em D, pela decisão, e em D+1, pela folha, com a
+ *      frase do cruzamento, e vale em D+2; o aparelho C, que não lê a
+ *      Predial, não dá dia a Ana (a folha e a escolha da Escala livre pedem a
+ *      consulta) e trava o mês no construtor, com a frase junto dos botões e
+ *      no painel do saldo; o plantão que cruza, gravado por outro aparelho,
+ *      aparece na faixa de conflito em Mês e uma vez em Agora, em A e em B, e
+ *      não em C; um aparelho que entra por um convite com a Escala livre
+ *      publica o mês sem aceite (a proposta pendente é descartada) e, na
+ *      edição do mês, não pinta o dia que já passou; sem a Escala livre, nada
+ *      disso aparece; vincular dois cadastros feitos à mão grava a marca dos
+ *      dois lados, e desfazer, com confirmação, desliga as duas;
+ *   6c. a licença (o convite emitido): o convite dá à Predial, equipe extra,
+ *      Participa com a Escala livre, num registro de acesso que sobe antes do
+ *      convidado entrar; "Mudar acesso" põe a Eletrônica em consulta, tira a
+ *      Escala livre da Predial e o Modo administrador das duas, e o aparelho
+ *      do convidado segue na sincronia dele, com o modo administrador
+ *      desligado;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP, e
  *      o único 409 do GitHub é o das edições simultâneas.
  * Depois de cada ação que tira o botão tocado da tela (aceitar, recusar,
@@ -180,12 +202,12 @@ import { fileURLToPath } from 'node:url';
 
 import { criarServidor } from '../../tools/servir.mjs';
 import { criarGitHubFalso } from '../apoio/github_falso.mjs';
-import { decifrar } from '../../app/js/dados/cripto.js';
+import { cifrar, decifrar } from '../../app/js/dados/cripto.js';
 import { deBase64Url } from '../../app/js/dominio/base64.js';
 import { linkDoWhatsApp } from '../../app/js/dominio/contatos.js';
 import { lerConvite, linkDoConvite } from '../../app/js/dominio/convite.js';
 import { chaveDe, diasDoMes, gradeDoMes, somarDias } from '../../app/js/dominio/datas.js';
-import { proximoCarimbo } from '../../app/js/dominio/edicao.js';
+import { atribuirDias, proximoCarimbo } from '../../app/js/dominio/edicao.js';
 import { ajustesDe, maiorCarimbo } from '../../app/js/dominio/escala.js';
 import { ausentesNoDia } from '../../app/js/dominio/ausencias.js';
 import { ehFeriado, feriadosDoAno, feriadosEntre } from '../../app/js/dominio/feriados.js';
@@ -242,7 +264,7 @@ const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses 
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 /** As partes do documento do formato 7, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_7 = ['aceites', 'aceitesHora', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas'];
+const CHAVES_DO_FORMATO_8 = ['aceites', 'aceitesHora', 'acessos', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas', 'vinculos'];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -396,9 +418,18 @@ async function principal() {
 
   try {
     const { contexto: contextoA, pagina: a } = await abrirAparelho(navegador, base, problemas, { nome: 'A', android: true });
+    // A captura espera as transições de CSS da troca de tema terminarem (o fundo do botão tem uma de 0,15 s): sem isso,
+    // o tema escuro saía fotografado no meio dela, com o fundo cinza e o texto já claro. Só as transições, porque uma
+    // animação sem fim nunca termina.
     const capturar = async (pagina, nome) => {
       for (const tema of ['claro', 'escuro']) {
-        await pagina.evaluate((valor) => { document.documentElement.dataset.theme = valor; }, tema);
+        await pagina.evaluate(async (valor) => {
+          document.documentElement.dataset.theme = valor;
+          getComputedStyle(document.documentElement).color;
+          await Promise.all(document.getAnimations()
+            .filter((animacao) => animacao instanceof CSSTransition)
+            .map((animacao) => animacao.finished.catch(() => {})));
+        }, tema);
         await pagina.screenshot({ path: join(SAIDA, `${nome}-${tema}.png`), fullPage: true });
       }
       await pagina.evaluate(() => { document.documentElement.dataset.theme = 'claro'; });
@@ -812,7 +843,13 @@ async function principal() {
       assert.deepEqual(await pessoasDoCalendario(a, inicial, mesA), sugestao, 'o calendário é a sugestão do domínio');
       assert.equal(await a.locator('.calendario-dia[data-fixo]').count(), 0, 'nenhum dia começa fixo');
       assert.equal(await a.locator('.calendario-dia[data-muda]').count(), 0, 'o construtor não pinta o que muda em relação à escala aceita');
-      assert.match(await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).getAttribute('class'), /\bbotao-primario\b/, 'Propor é o primário');
+      // Quem criou a equipe entrou sem convite, e tem todas as permissões, a Escala livre inclusive: o Publicar é o
+      // primário, e o Propor fica secundário (telas/construtor.js, PUBLICAR). Sem a Escala livre, o Propor é o primário
+      // (o passo do convite sem ela, no fim).
+      assert.match(await a.getByRole('button', { name: `Publicar a escala de ${nomeDoMes(mesA)}` }).getAttribute('class'), /\bbotao-primario\b/,
+        'com a Escala livre, Publicar é o primário');
+      assert.match(await a.getByRole('button', { name: `Propor a escala de ${nomeDoMes(mesA)}` }).getAttribute('class'), /\bbotao-secundario\b/,
+        'e o Propor, secundário');
       assert.equal(await a.locator('main .botao-primario').count(), 1, 'e o único primário da tela');
       assert.equal(await a.getByRole('button', { name: 'Soltar os dias fixos' }).isDisabled(), true, 'sem dia fixo, não há o que soltar');
       await capturar(a, '04-construtor');
@@ -827,7 +864,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_7, 'o documento guardado tem só as partes do formato 7');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_8, 'o documento guardado tem só as partes do formato 8');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -873,7 +910,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_7, 'o documento guardado tem só as partes do formato 7');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_8, 'o documento guardado tem só as partes do formato 8');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -1794,9 +1831,10 @@ async function principal() {
         /Ponto: alguém ausente\./, 'a legenda da proposta explica o ponto com a frase do construtor');
 
       // Num dia das férias, Ana aparece desabilitada, com o motivo, e a folha comum diz quem está ausente, como no construtor.
+      // Ana usa o aparelho, e o motivo fala com ela (validarDiaDaProposta, com quem lê).
       await a.locator(`.calendario-dia[aria-label^="${rotuloDoDia(inicio)}"]`).click();
       const folha = a.locator('dialog.folha');
-      await folha.getByText(`Ana Lima está de férias em ${diaCurto(inicio)}.`).waitFor();
+      await folha.getByRole('button', { name: /Ana Lima/ }).getByText(`Você está de férias em ${diaCurto(inicio)}.`, { exact: true }).waitFor();
       assert.equal(await folha.getByRole('button', { name: /Ana Lima/ }).isDisabled(), true, 'quem está ausente não pode ser escolhido');
       assert.equal(await folha.getByRole('button', { name: /Bruno Reis/ }).isDisabled(), false);
       const ausentesNoInicio = ausentesNoDia(documento, inicio).map(({ pessoa, tipo }) => `${documento.pessoas[pessoa].nome} (${tipoDeAusencia(tipo)})`);
@@ -2417,7 +2455,7 @@ async function principal() {
       assert.deepEqual(await fixosDoCalendario(a), [fixado], 'o rascunho velho, com o dia fixo');
       const comecar = a.getByRole('button', { name: 'Começar pela proposta', exact: true });
       assert.match(await comecar.getAttribute('class'), /\bbotao-discreto\b/, '"Começar pela proposta" é discreto');
-      assert.equal(await a.locator('main .botao-primario').count(), 1, 'e o Propor continua o único primário');
+      assert.equal(await a.locator('main .botao-primario').count(), 1, 'e a tela continua com um primário só');
       await capturar(a, '20c-construtor-rascunho-velho');
       // Começar pela proposta: o calendário é o da proposta de agora, sem alfinete, e o foco vai para o título.
       await comAviso(a, `O rascunho de ${doMes} recomeçou pela proposta.`, () => comecar.click());
@@ -3256,7 +3294,7 @@ async function principal() {
       await a.goto(`${base}#/convite`);
       await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Bruno Reis' });
       await a.getByText('Ao abrir este link, o app já entra validado como Bruno Reis (sem deixar trocar de pessoa em Ajustes).').waitFor();
-      await a.getByLabel('Predial').check();
+      await a.getByLabel('Predial', { exact: true }).check();
 
       // 1) Convite padrão (apenas Widget marcado): tudo fora do convite fica invisível e bloqueado.
       const hrefPadrao = await a.getByRole('link', { name: 'Mandar pelo WhatsApp de Bruno' }).getAttribute('href');
@@ -3272,8 +3310,9 @@ async function principal() {
       // 3) Convite de Super administrador (acesso total em todas as equipes).
       await a.getByLabel('Super administrador (acesso total em todas as equipes)').check();
       assert.equal(await a.getByLabel('Para quem é este convite?').isDisabled(), true, 'seletor de pessoa desabilitado no Super admin');
-      assert.equal(await a.getByLabel('Predial').isChecked(), true, 'Predial marcada automaticamente');
-      assert.equal(await a.getByLabel('Predial').isDisabled(), true, 'Predial travada no Super admin');
+      assert.equal(await a.getByLabel('Predial', { exact: true }).isChecked(), true, 'Predial marcada automaticamente');
+      assert.equal(await a.getByLabel('Predial', { exact: true }).isDisabled(), true, 'Predial travada no Super admin');
+      assert.equal(await a.getByLabel('Acesso em Predial').isVisible(), false, 'no Super admin, sem escolha de acesso');
       assert.equal(await a.getByLabel('Modo administrador').isChecked(), true, 'Modo admin marcado automaticamente');
       assert.equal(await a.getByLabel('Modo administrador').isDisabled(), true, 'Modo admin travado no Super admin');
       await a.evaluate(() => {
@@ -3288,11 +3327,14 @@ async function principal() {
       assert.match(linkSuper, /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'link de Super administrador copiado');
       await a.locator('.convite-linha').filter({ hasText: 'Super administrador' }).first().getByText('Disponível', { exact: true }).waitFor();
 
+      // O relógio parado no AGORA, como o dos outros aparelhos (O RELÓGIO, no começo do arquivo): sem isso, os aparelhos D
+      // rodavam na hora real, e o uso e os convites deles saíam com a data de quem roda o teste.
       const abrirContextoD = async () => {
         const contexto = await navegador.newContext({
           viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
           userAgent: UA_ANDROID, locale: 'pt-BR', timezoneId: FUSO, serviceWorkers: 'allow',
         });
+        await contexto.clock.setFixedTime(AGORA);
         await contexto.addInitScript(() => {
           localStorage.setItem('sobreavisado:api', 'falsa');
         });
@@ -3672,11 +3714,18 @@ async function principal() {
         const mesLayout = await a.evaluate(() => {
           const cal = document.querySelector('.calendario')?.getBoundingClientRect();
           const lat = document.querySelector('.painel-lateral')?.getBoundingClientRect();
-          const botoes = [...document.querySelectorAll('.painel-principal .acoes > .botao')].map((el) => Math.round(el.getBoundingClientRect().y));
+          const botoes = [...document.querySelectorAll('.painel-principal .acoes > .botao')]
+            .map((el) => ({ texto: el.textContent.trim(), y: Math.round(el.getBoundingClientRect().y) }));
           return { calX: cal?.x ?? 0, latX: lat?.x ?? 0, botoes };
         });
         assert.ok(mesLayout.latX > mesLayout.calX, 'desktop: resumo/pedidos de Mês ficam na coluna lateral');
-        assert.ok(Math.max(...mesLayout.botoes) - Math.min(...mesLayout.botoes) <= 2, 'desktop: botões de ação de Mês ficam em 1 única linha');
+        // As duas ações de quem monta a escala ficam numa linha. A edição do mês (a da Escala livre, que o aparelho de
+        // quem criou a equipe tem, e a do modo administrador) vem depois delas e, na coluna de 684 px, desce para a
+        // linha de baixo: três não cabem numa.
+        const [montar, passar, ...outros] = mesLayout.botoes;
+        assert.deepEqual([montar.texto, passar.texto], ['Montar a escala do mês', 'Passar dias para outra pessoa'], 'desktop: as ações de Mês, na ordem');
+        assert.ok(Math.abs(montar.y - passar.y) <= 2, 'desktop: Montar e Passar ficam na mesma linha');
+        assert.deepEqual(outros.map((botao) => botao.texto), ['Editar planilha deste mês'], 'desktop: com a Escala livre, a edição do mês vem por último');
         await capturar(a, '21-desktop-mes');
 
         await a.goto(`${base}#/pessoas`);
@@ -3916,7 +3965,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: /Convidar colegas/ }).waitFor();
       await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
       await a.getByLabel('Para quem é este convite?').selectOption({ label: 'Ana Lima' });
-      await a.getByLabel('Predial').check();
+      await a.getByLabel('Predial', { exact: true }).check();
       await a.evaluate(() => {
         window.__copiadoRevogacao = null;
         Object.defineProperty(navigator, 'clipboard', {
@@ -3967,7 +4016,7 @@ async function principal() {
         await a.goto(`${base}#/convite`);
         const linhaAna = a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first();
         await linhaAna.getByText('Usado', { exact: true }).waitFor();
-        await linhaAna.getByText('Permissões: Widget na tela inicial · Equipes extras (consulta): Predial').waitFor();
+        await linhaAna.getByText('Eletrônica: participa, com Widget na tela inicial · Predial: só consulta', { exact: true }).waitFor();
         await linhaAna.getByRole('button', { name: 'Revogar' }).click();
         await a.locator('dialog').getByRole('button', { name: 'Revogar convite' }).click();
         await linhaAna.getByText('Revogado', { exact: true }).waitFor();
@@ -4032,7 +4081,7 @@ async function principal() {
         assert.equal(bruto.includes(segredo), false, `"${segredo}" não vai às claras para o GitHub`);
       }
       const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
-      assert.equal(remoto.formato, 7, 'documento remoto gravado no formato 7');
+      assert.equal(remoto.formato, 8, 'documento remoto gravado no formato 8');
       assert.equal(remoto.exportacao?.area, 'MANUTENÇÃO');
       assert.equal(remoto.exportacao?.codigo, '0123');
       assert.match(remoto.exportacao?.logo || '', /^data:image\/jpeg;base64,/, 'logo JPEG salvo cifrado no JSON da equipe');
@@ -4136,6 +4185,477 @@ async function principal() {
       }
     });
 
+    // ---- pessoas em duas equipes, e a Escala livre
+    /** O que os passos das duas equipes guardam: as equipes de A, Ana, os dias do mês e as conexões. */
+    const duas = {};
+    /** O documento de uma equipe de um aparelho, pelo prefixo dela no armazém ('' para a primeira equipe). */
+    const documentoDe = (pagina, prefixo) => lerDoArmazem(pagina, `${prefixo}documento`);
+    /** O que o GitHub falso guarda no arquivo de uma equipe, decifrado com a chave dela. */
+    const noArquivo = async (caminho, chave) => decifrar(deBase64Url(chave), JSON.parse(github.arquivos.get(caminho).conteudo));
+    /** Espera o aviso passageiro sair, para a captura mostrar o que ele cobre. */
+    const semAviso = (pagina) => pagina.locator('#avisos .aviso').waitFor({ state: 'detached', timeout: 10_000 });
+    /** Espera a equipe do prefixo sem nada para subir. */
+    const esperarEquipeSemPendencia = (pagina, prefixo, descricao) => esperarAte(
+      async () => (await lerDoArmazem(pagina, `${prefixo}sincronia`))?.pendente === false, descricao, 15_000);
+    /** Escolhe a equipe ativa de um aparelho em Ajustes, pelo nome ou pela posição na lista. */
+    const escolherEquipe = async (pagina, equipe) => {
+      await pagina.goto(`${base}#/ajustes/aparelho`);
+      await pagina.getByLabel('Equipe', { exact: true }).selectOption(typeof equipe === 'number' ? { index: equipe } : { label: equipe });
+    };
+    /**
+     * Um convite de A, na equipe ativa dele, para uma pessoa, com as permissões marcadas além das do padrão e as equipes
+     * extras (o nome, para consulta, ou {nome, acesso}, com o valor do campo "Acesso em"); devolve o link, depois de o
+     * registro do convite subir (o aparelho novo o consome em seguida).
+     */
+    const conviteDeA = async ({ pessoa, permissoes, extras = [] }) => {
+      await a.goto(`${base}#/convite`);
+      await a.getByRole('heading', { level: 1, name: /Convidar colegas/ }).waitFor();
+      await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
+      await a.getByLabel('Para quem é este convite?').selectOption({ label: pessoa });
+      for (const permissao of permissoes) await a.getByLabel(permissao, { exact: true }).check();
+      for (const extra of extras) {
+        const { nome, acesso = null } = typeof extra === 'string' ? { nome: extra } : extra;
+        await a.getByLabel(nome, { exact: true }).check();
+        if (acesso) await a.getByLabel(`Acesso em ${nome}`, { exact: true }).selectOption(acesso);
+      }
+      await a.evaluate(() => {
+        window.__copiadoDuas = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (texto) => { window.__copiadoDuas = texto; } },
+          configurable: true,
+        });
+      });
+      await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
+      await esperarAte(async () => Boolean(await a.evaluate(() => window.__copiadoDuas)), 'o convite foi copiado');
+      const link = await a.evaluate(() => window.__copiadoDuas);
+      await esperarSemPendencia(a, 'o registro do convite subiu');
+      return link;
+    };
+
+    await passo('pessoas em duas equipes: a Predial passa às 18:00, e Ana entra nela por "Adicionar de outra equipe", com o mesmo id e a marca nas duas escalas', async () => {
+      const lista = (await lerDoArmazem(a, 'equipes')).lista;
+      const [eletronica, predial] = ['Eletrônica', 'Predial'].map((nome) => lista.find((item) => item.nome === nome));
+      const [conexaoE, conexaoP] = [await lerDoArmazem(a, `${eletronica.prefixo}conexao`), await lerDoArmazem(a, `${predial.prefixo}conexao`)];
+      const arquivo = ({ dono, repo, caminho }) => `${dono}/${repo}/${caminho}`;
+      const docE = await documentoDe(a, eletronica.prefixo);
+      const ana = idDe(docE, 'Ana Lima');
+      Object.assign(duas, { eletronica, predial, conexaoE, conexaoP, arquivoE: arquivo(conexaoE), arquivoP: arquivo(conexaoP), ana });
+      assert.equal(ajustesDe(docE).horaPassagem, '08:00', 'a Eletrônica passa o celular às 08:00');
+
+      // A hora da Predial muda na hora com o modo administrador (sem ele, ela vira uma proposta, como no passo da hora).
+      await escolherEquipe(a, 'Predial');
+      await a.getByLabel('Modo administrador').check();
+      await a.goto(`${base}#/ajustes/escala`);
+      await a.getByLabel('Hora da passagem do celular').fill('18:00');
+      await a.getByRole('button', { name: 'Salvar ajustes da escala', exact: true }).click();
+      await avisoDe(a, 'Ajustes da escala salvos.').waitFor();
+      await a.goto(`${base}#/ajustes/aparelho`);
+      await a.getByLabel('Modo administrador').uncheck();
+      assert.equal(ajustesDe(await documentoDe(a, predial.prefixo)).horaPassagem, '18:00', 'a Predial passa o celular às 18:00');
+
+      // Em Pessoas, na Predial, "Adicionar de outra equipe" oferece quem da Eletrônica ainda não está nela (Carla saiu).
+      await a.goto(`${base}#/pessoas`);
+      await a.getByText('Diego Alves').waitFor();
+      await a.getByRole('button', { name: 'Adicionar de outra equipe', exact: true }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Equipe Eletrônica' }).waitFor();
+      assert.deepEqual(await folha.locator('.opcao-pessoa-nome').allInnerTexts(), ['Ana Lima', 'Bruno Reis'], 'quem da Eletrônica não está na Predial');
+      assert.deepEqual(await regioesVivasEm(a, 'dialog.folha'), UMA_REGIAO_VIVA, 'a folha tem uma região viva só');
+      await capturar(a, '23a-adicionar-de-outra-equipe');
+      await folha.getByRole('button', { name: /^Ana Lima/ }).click();
+      // O aviso só sai depois das duas escalas gravadas e sincronizadas.
+      await avisoDe(a, 'Ana Lima entrou no revezamento, com o cadastro da equipe Eletrônica.').waitFor();
+      await folha.waitFor({ state: 'detached' });
+      await esperarFoco(a, 'H1', 'depois de adicionar de outra equipe');
+
+      const [depoisE, depoisP] = [await documentoDe(a, eletronica.prefixo), await documentoDe(a, predial.prefixo)];
+      assert.equal(depoisP.pessoas[ana]?.nome, 'Ana Lima', 'Ana entra na Predial com o id da Eletrônica');
+      assert.equal(depoisP.vinculos[`${ana}/${duas.arquivoE}`]?.ativo, true, 'a marca da Predial aponta para a Eletrônica');
+      assert.equal(depoisE.vinculos[`${ana}/${duas.arquivoP}`]?.ativo, true, 'e a da Eletrônica, a equipe de origem, para a Predial');
+      const [remotoE, remotoP] = [await noArquivo('escala.json', conexaoE.chave), await noArquivo('predial.json', conexaoP.chave)];
+      assert.equal(remotoP.pessoas[ana]?.nome, 'Ana Lima', 'Ana subiu na Predial');
+      assert.equal(remotoP.vinculos[`${ana}/${duas.arquivoE}`]?.ativo, true, 'as duas marcas subiram antes do aviso');
+      assert.equal(remotoE.vinculos[`${ana}/${duas.arquivoP}`]?.ativo, true);
+
+      // A tela de Ana, na Predial, diz que ela está também na Eletrônica, com o mesmo cadastro, que não se desfaz.
+      await a.goto(`${base}#/pessoas/${ana}`);
+      await a.getByRole('heading', { level: 2, name: 'Outras equipes' }).waitFor();
+      await a.getByText('Também na equipe Eletrônica', { exact: true }).waitFor();
+      await a.getByText('O mesmo cadastro nas duas equipes.', { exact: true }).waitFor();
+      assert.equal(await a.getByRole('button', { name: 'Desfazer vínculo' }).count(), 0, 'o mesmo id é a mesma pessoa');
+      await semAviso(a);
+      await capturar(a, '23b-pessoa-em-duas-equipes');
+    });
+
+    await passo('com Ana de plantão na Predial (18:00) no dia D, "Ficar com este dia" na Eletrônica (08:00) é recusado em D e em D+1, com a frase do cruzamento, e vale em D+2', async () => {
+      const { eletronica, predial, ana } = duas;
+      // Um mês que nenhum passo usou, longe do AGORA: os dias D a D+3 estão sem ninguém nas duas equipes.
+      let mesG = proposta.mesA;
+      for (let meses = 0; meses < 6; meses += 1) mesG = mesSeguinte(mesG);
+      const D = `${mesG}-10`;
+      const dias = [0, 1, 2, 3].map((passos) => somarDias(D, passos));
+      Object.assign(duas, { mesG, dias });
+      const docE = await documentoDe(a, eletronica.prefixo);
+      assert.deepEqual(dias.filter((dia) => docE.dias[dia]?.p), [], 'os dias da Eletrônica estão sem ninguém');
+      assert.deepEqual(dias.filter((dia) => ausenteNoDia(docE, ana, dia)), [], 'e Ana não está ausente neles');
+
+      // B lê as duas equipes: depois da sincronia, ele tem Ana na Predial, que passa às 18:00.
+      const predialB = (await lerDoArmazem(b, 'equipes')).lista.find((item) => item.nome === 'Predial');
+      duas.predialB = predialB;
+      await esperarAte(async () => {
+        await sincronizar(b);
+        const doc = await documentoDe(b, predialB.prefixo);
+        return Object.hasOwn(doc.pessoas, ana) && ajustesDe(doc).horaPassagem === '18:00';
+      }, 'B recebe Ana na Predial, às 18:00', 20_000);
+
+      // A, como Ana na Eletrônica, abre D: ainda não há plantão dela na Predial, e "Ficar com este dia" está lá.
+      await escolherEquipe(a, 'Eletrônica');
+      await usarComo(a, 'Ana Lima');
+      const folha = a.locator('dialog.folha');
+      await tocarNoDia(a, D);
+      const ficar = folha.getByRole('button', { name: 'Ficar com este dia' });
+      await ficar.waitFor();
+
+      // Com a folha aberta em A, B dá D da Predial a Ana, pela Escala livre, na edição do mês.
+      await b.goto(`${base}#/mes/${mesG}`);
+      await b.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
+      await b.getByRole('button', { name: 'Editar planilha deste mês' }).click();
+      await b.getByRole('button', { name: 'Ana Lima', exact: true }).click();
+      await celulaDoDia(b, D).click();
+      await b.getByRole('button', { name: 'Salvar 1 alteração' }).click();
+      await avisoDe(b, 'Planilha do mês atualizada.').waitFor();
+      assert.equal((await documentoDe(b, predialB.prefixo)).dias[D]?.p, ana, 'D é de Ana na Predial');
+
+      // A decisão de A sincroniza a Predial antes e lê a cópia dela dentro da transformação: recusa, com a frase.
+      const cruza = (dia) => `Você já está de sobreaviso na equipe Predial de ${diaCurto(D)}, às 18:00 até ${diaCurto(dias[1])}, às 18:00, `
+        + `horário que cruza com o plantão de ${diaCurto(dia)}.`;
+      await ficar.click();
+      await folha.locator('.faixa-alerta').getByText(cruza(D), { exact: true }).waitFor();
+      assert.equal((await documentoDe(a, eletronica.prefixo)).dias[D]?.p ?? null, null, 'nada foi gravado em D');
+      assert.equal((await documentoDe(a, predial.prefixo)).dias[D]?.p, ana, 'a cópia da Predial em A é a de agora');
+      await capturar(a, '23c-ficar-recusado-pela-outra-equipe');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // D+1: o plantão da Predial vai até as 18:00 dele, e a folha já diz por quê no lugar do botão.
+      await tocarNoDia(a, dias[1]);
+      await folha.getByText(cruza(dias[1]), { exact: true }).waitFor();
+      assert.equal(await folha.getByRole('button', { name: 'Ficar com este dia' }).count(), 0, 'sem o botão em D+1');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // D+2 começa às 08:00, e o plantão da Predial acabou às 18:00 da véspera: vale.
+      await tocarNoDia(a, dias[2]);
+      await folha.getByRole('button', { name: 'Ficar com este dia' }).click();
+      await avisoDe(a, `Você ficou com ${diaCurto(dias[2])}.`).waitFor();
+      assert.equal((await documentoDe(a, eletronica.prefixo)).dias[dias[2]]?.p, ana, 'D+2 é de Ana na Eletrônica');
+    });
+
+    await passo('um aparelho que só tem a Eletrônica não dá dia a Ana: a folha e a escolha da Escala livre pedem a consulta à Predial, e o construtor trava o mês', async () => {
+      const { mesG, dias, ana, arquivoP } = duas;
+      // C tem a escala dele, sem GitHub, e a Eletrônica (o passo do rascunho de outra escala), em que ele é Ana.
+      const eletronicaC = (await lerDoArmazem(c, 'equipes')).lista[1];
+      await esperarAte(async () => {
+        await sincronizar(c);
+        return (await documentoDe(c, eletronicaC.prefixo)).vinculos[`${ana}/${arquivoP}`]?.ativo === true;
+      }, 'a marca de Ana na Predial chega a C', 20_000);
+      await escolherEquipe(c, 1);
+      const consulta = (quem, para) => `${quem} também está na escala da equipe Predial, que este aparelho não lê. ${para}, `
+        + 'peça a quem administra as equipes um convite de consulta à equipe Predial.';
+      const folha = c.locator('dialog.folha');
+      await tocarNoDia(c, dias[3]);
+      await folha.getByText(consulta('Você', 'Para ficar com dias aqui'), { exact: true }).waitFor();
+      assert.equal(await folha.getByRole('button', { name: 'Ficar com este dia' }).count(), 0, 'Ana não fica com o dia neste aparelho');
+      // A escolha da Escala livre (C entrou sem restrição) desabilita Ana, com a mesma frase, na voz de quem escala.
+      await folha.getByRole('button', { name: 'Mudar a pessoa deste dia' }).click();
+      const opcaoDeAna = folha.getByRole('button', { name: /^Ana Lima/ });
+      assert.equal(await opcaoDeAna.isDisabled(), true, 'Ana não recebe o dia neste aparelho');
+      await opcaoDeAna.getByText(consulta('Ana Lima', 'Para escalar Ana Lima'), { exact: true }).waitFor();
+      assert.equal(await folha.getByRole('button', { name: /^Bruno Reis/ }).isDisabled(), false, 'Bruno, que não está em outra equipe, pode');
+      assert.deepEqual(await regioesVivasEm(c, 'dialog.folha'), UMA_REGIAO_VIVA, 'a escolha tem uma região viva só');
+      await capturar(c, '23d-sem-consulta-a-outra-equipe');
+      await folha.getByRole('button', { name: 'Cancelar' }).click();
+      await esperarFoco(c, 'dia-mudar-pessoa', 'depois de cancelar a escolha');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await folha.waitFor({ state: 'detached' });
+
+      // O construtor trava o mês: Publicar e Propor desabilitados, com a frase junto deles e no painel do saldo.
+      await c.goto(`${base}#/montar/${mesG}`);
+      await esperarOMes(c, mesG);
+      const travado = consulta('Você', 'Para montar o mês');
+      await c.locator('#construtor-bloqueio').getByText(travado, { exact: true }).waitFor();
+      await painelDoSaldo(c).locator('.faixa-alerta').getByText(travado, { exact: true }).waitFor();
+      for (const nome of [`Publicar a escala de ${nomeDoMes(mesG)}`, `Propor a escala de ${nomeDoMes(mesG)}`]) {
+        assert.equal(await c.getByRole('button', { name: nome }).isDisabled(), true, `${nome}: desabilitado`);
+      }
+      assert.deepEqual(await regioesDaProposta(c), TRES_REGIOES_VIVAS, 'a frase do mês travado não é região viva');
+      await capturar(c, '23e-mes-travado');
+    });
+
+    await passo('a faixa de conflito: o plantão de Ana na Predial que cruza o dela na Eletrônica, gravado por outro aparelho, aparece em Mês e, uma vez, em Agora, para quem lê as duas equipes', async () => {
+      const { predial, ana, mesG, dias, conexaoP } = duas;
+      // O conflito que passa pela corrida entre dois arquivos (dominio/vinculos.js, O QUE NÃO SE GARANTE): outro aparelho
+      // dá a Ana o D+2 da Predial sem ver que ela já está nele na Eletrônica. A tela sincroniza a outra equipe antes de
+      // decidir, e por ela a corrida não se provoca: o arquivo da Predial é gravado direto no GitHub falso.
+      const chaveP = deBase64Url(conexaoP.chave);
+      const remoto = await decifrar(chaveP, JSON.parse(github.arquivos.get('predial.json').conteudo));
+      const comConflito = atribuirDias(remoto, [dias[2]], ana, proximoCarimbo(maiorCarimbo(remoto), AGORA.getTime(), 'outro-aparelho'));
+      github.gravarDireto('predial.json', JSON.stringify(await cifrar(chaveP, comConflito)));
+      await esperarAte(async () => {
+        await sincronizar(a);
+        return (await documentoDe(a, predial.prefixo)).dias[dias[2]]?.p === ana;
+      }, 'A recebe o plantão de Ana em D+2 na Predial', 20_000);
+
+      // O nome da equipe é de cada aparelho: a frase usa o que ele dá a ela.
+      const fraseCom = (eletronica) => `Ana Lima está de sobreaviso em duas equipes em horários que se cruzam: na equipe ${eletronica} `
+        + `em ${diaCurto(dias[2])}, e na equipe Predial em ${diaCurto(dias[2])}. Passe ou troque um desses dias com um colega.`;
+      const frase = fraseCom('Eletrônica');
+      await a.goto(`${base}#/mes/${mesG}`);
+      await a.locator('.faixa-alerta').getByText(frase, { exact: true }).waitFor();
+      await semAviso(a);
+      await capturar(a, '23f-conflito-em-mes');
+      await a.goto(`${base}#/`);
+      await a.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      await a.getByText(frase, { exact: true }).waitFor();
+      assert.equal(await a.getByText(frase, { exact: true }).count(), 1, 'o cruzamento visto das duas equipes aparece uma vez');
+      await capturar(a, '23g-conflito-em-agora');
+
+      // B também lê as duas equipes e vê a faixa; C, que não lê a Predial, não tem como ver o conflito.
+      await esperarAte(async () => {
+        await sincronizar(b);
+        return (await documentoDe(b, duas.predialB.prefixo)).dias[dias[2]]?.p === ana && (await documentoDe(b, '')).dias[dias[2]]?.p === ana;
+      }, 'B recebe os dois plantões', 20_000);
+      // B entrou na Eletrônica pelo convite sem o nome dela, e a chama pelo nome que o arquivo sugere.
+      const fraseDeB = fraseCom((await lerDoArmazem(b, 'equipes')).lista.find((item) => item.prefixo === '').nome);
+      await b.goto(`${base}#/`);
+      await b.getByText(fraseDeB, { exact: true }).waitFor();
+      assert.equal(await b.getByText(fraseDeB, { exact: true }).count(), 1, 'em B, também uma vez');
+      await c.goto(`${base}#/mes/${mesG}`);
+      await c.locator('.calendario').waitFor();
+      assert.equal(await c.getByText(/em duas equipes em horários que se cruzam/).count(), 0, 'C não lê a Predial, e não vê o conflito');
+    });
+
+    await passo('um aparelho que entrou por um convite com a Escala livre publica o mês sem aceite: a proposta pendente some, e na edição do mês o dia que já passou fica desabilitado', async () => {
+      const mesH = mesSeguinte(duas.mesG);
+      const doMes = nomeDoMes(mesH);
+      // A (Ana) propõe o mês: com Bruno nele, a proposta espera o aceite dele.
+      await a.goto(`${base}#/montar/${mesH}`);
+      await esperarOMes(a, mesH);
+      await a.getByRole('button', { name: `Propor a escala de ${doMes}` }).click();
+      await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesH).toLocaleLowerCase('pt-BR')}` }).waitFor();
+      const proposto = await lerDoArmazem(a, 'documento');
+      assert.equal(proposto.propostas[mesH].estado, 'pendente', 'a proposta espera o aceite de Bruno');
+      await esperarSemPendencia(a, 'a proposta subiu');
+
+      // O convite de Bruno com a Escala livre, e a Predial para consulta: sem ela, o mês ficaria travado (o passo de C).
+      const link = await conviteDeA({ pessoa: 'Bruno Reis', permissoes: ['Escala livre'], extras: ['Predial'] });
+      const { contexto: contextoL, pagina: l } = await abrirAparelho(navegador, base, problemas, { nome: 'L' });
+      await l.goto(link);
+      await l.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      await l.goto(`${base}#/montar/${mesH}`);
+      await esperarOMes(l, mesH);
+      await l.getByText(`${maiuscula(doMes)} já tem uma proposta esperando aceite: ela está aqui para você mudar. Propor de novo põe a nova no lugar dela.`,
+        { exact: true }).waitFor();
+      const publicar = l.getByRole('button', { name: `Publicar a escala de ${doMes}` });
+      assert.match(await publicar.getAttribute('class'), /\bbotao-primario\b/, 'com a Escala livre, Publicar é o primário');
+      assert.match(await l.getByRole('button', { name: `Propor a escala de ${doMes}` }).getAttribute('class'), /\bbotao-secundario\b/,
+        'e o Propor, secundário');
+      assert.equal(await l.locator('main .botao-primario').count(), 1, 'um primário só');
+      assert.deepEqual(await regioesDaProposta(l), TRES_REGIOES_VIVAS, 'o Publicar usa a região do resultado do Propor');
+      const rascunho = await pessoasDoCalendario(l, proposto, mesH);
+      assert.deepEqual(rascunho, proposto.propostas[mesH].dias, 'o rascunho começa pela proposta pendente');
+      await capturar(l, '24a-construtor-publicar');
+      await publicar.click();
+      const dialogo = l.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: `Publicar a escala de ${doMes}?` }).waitFor();
+      await dialogo.getByText(`A escala de ${doMes} passa a valer para todos agora, sem o aceite dos colegas. A proposta de ${doMes} que espera aceite será descartada.`,
+        { exact: true }).waitFor();
+      await capturar(l, '24b-publicar-confirmacao');
+      await dialogo.getByRole('button', { name: 'Publicar a escala' }).click();
+      await avisoDe(l, `Escala de ${doMes} publicada. Ela já vale para todos.`).waitFor();
+      await esperarAte(async () => new URL(l.url()).hash === `#/mes/${mesH}`, 'o Publicar leva ao Mês');
+
+      // A escala aceita é a do rascunho nos dias que não acabaram, e a proposta foi descartada: no aparelho e no GitHub.
+      const publicado = await lerDoArmazem(l, 'documento');
+      const { horaPassagem } = ajustesDe(publicado);
+      const abertos = diasDoMes(mesH).filter((dia) => !diaEncerrado(dia, AGORA, horaPassagem));
+      assert.equal(publicado.propostas[mesH].estado, 'descartada', 'a proposta pendente foi descartada');
+      assert.deepEqual(abertos.filter((dia) => (publicado.dias[dia]?.p ?? null) !== rascunho[dia]), [], 'a escala aceita é a do rascunho');
+      const remoto = await noGitHub();
+      assert.equal(remoto.propostas[mesH].estado, 'descartada', 'o descarte subiu');
+      assert.deepEqual(abertos.filter((dia) => (remoto.dias[dia]?.p ?? null) !== rascunho[dia]), [], 'e a escala também');
+      await l.locator('.calendario').waitFor();
+      assert.equal(await l.getByText(/esperando aceite|aceitar a escala|aceitarem a escala/).count(), 0, 'Mês não fala mais da proposta');
+
+      // Na edição do mês da Escala livre, o dia que já passou não se pinta, e a frase diz que o passado é do administrador.
+      const { mesA } = proposta;
+      const grade = gradeDoMes(...mesA.split('-').map(Number), ajustesDe(publicado).primeiroDia).flat().filter((dia) => dia.startsWith(`${mesA}-`));
+      const passado = grade.find((dia) => diaEncerrado(dia, AGORA, horaPassagem));
+      const aberto = grade.find((dia) => !diaEncerrado(dia, AGORA, horaPassagem));
+      await l.goto(`${base}#/mes/${mesA}`);
+      await l.getByRole('button', { name: 'Editar planilha deste mês' }).click();
+      await l.getByText(/^Escala livre: escolha a pessoa abaixo e toque nos dias que ainda não passaram\./).waitFor();
+      if (passado) {
+        await l.getByText(/Os dias que já passaram ficam como estão: só o modo administrador muda o passado\.$/).waitFor();
+        assert.equal(await celulaDoDia(l, passado).isDisabled(), true, `${passado}: o dia que já passou fica desabilitado`);
+      }
+      assert.equal(await celulaDoDia(l, aberto).isDisabled(), false, `${aberto}: o dia que não acabou se pinta`);
+      await capturar(l, '24c-escala-livre-no-mes');
+      await l.getByRole('button', { name: 'Cancelar edição' }).click();
+      await contextoL.close();
+      PAGINAS.delete('L');
+    });
+
+    await passo('sem a Escala livre, o construtor não oferece publicar, e Mês e a folha do dia não mudam dias sem aceite', async () => {
+      const mesI = mesSeguinte(mesSeguinte(mesSeguinte(duas.mesG)));
+      const doMes = nomeDoMes(mesI);
+      const link = await conviteDeA({ pessoa: 'Ana Lima', permissoes: ['Montar escalas'], extras: ['Predial'] });
+      const { contexto: contextoM, pagina: m } = await abrirAparelho(navegador, base, problemas, { nome: 'M' });
+      await m.goto(link);
+      await m.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      await m.goto(`${base}#/montar/${mesI}`);
+      await esperarOMes(m, mesI);
+      assert.match(await m.getByRole('button', { name: `Propor a escala de ${doMes}` }).getAttribute('class'), /\bbotao-primario\b/,
+        'sem a Escala livre, Propor é o primário');
+      assert.equal(await m.getByRole('button', { name: /^Publicar/ }).count(), 0, 'e não há Publicar');
+      await capturar(m, '24d-construtor-sem-escala-livre');
+      await m.goto(`${base}#/mes/${mesI}`);
+      await m.getByRole('link', { name: 'Montar a escala do mês' }).waitFor();
+      assert.equal(await m.getByRole('button', { name: 'Editar planilha deste mês' }).count(), 0, 'nem a edição do mês');
+      const folha = m.locator('dialog.folha');
+      await celulaDoDia(m, `${mesI}-15`).click();
+      await folha.getByRole('heading', { name: rotuloDoDia(`${mesI}-15`) }).waitFor();
+      assert.equal(await folha.getByRole('button', { name: 'Mudar a pessoa deste dia' }).count(), 0, 'nem a mudança do dia');
+      await folha.getByRole('button', { name: 'Fechar' }).click();
+      await contextoM.close();
+      PAGINAS.delete('M');
+    });
+
+    await passo('vincular dois cadastros feitos à mão grava a marca dos dois lados, com os ids cruzados; desfazer, com confirmação, desliga as duas', async () => {
+      const { eletronica, predial, arquivoE, arquivoP, conexaoE, conexaoP } = duas;
+      await escolherEquipe(a, 'Predial');
+      const [docP, docE] = [await documentoDe(a, predial.prefixo), await documentoDe(a, eletronica.prefixo)];
+      const [diego, bruno] = [idDe(docP, 'Diego Alves'), idDe(docE, 'Bruno Reis')];
+      await a.goto(`${base}#/pessoas/${diego}`);
+      await a.getByRole('heading', { level: 2, name: 'Outras equipes' }).waitFor();
+      await a.getByText('Diego não está em outra equipe deste aparelho.', { exact: true }).waitFor();
+      await a.getByRole('button', { name: 'Vincular a um cadastro de outra equipe' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Equipe Eletrônica' }).waitFor();
+      assert.deepEqual(await folha.locator('.opcao-pessoa-nome').allInnerTexts(), ['Bruno Reis'], 'Ana já está nas duas, e não se oferece');
+      await capturar(a, '25a-vincular-cadastro');
+      await folha.getByRole('button', { name: /^Bruno Reis/ }).click();
+      await avisoDe(a, 'O cadastro de Diego Alves ficou vinculado ao de Bruno Reis, da equipe Eletrônica.').waitFor();
+      await a.getByText('Também na equipe Eletrônica', { exact: true }).waitFor();
+      await a.getByText('Vinculado ao cadastro de Bruno Reis, de lá.', { exact: true }).waitFor();
+      await semAviso(a);
+      const marcas = async () => [
+        (await documentoDe(a, predial.prefixo)).vinculos[`${diego}/${arquivoE}`],
+        (await documentoDe(a, eletronica.prefixo)).vinculos[`${bruno}/${arquivoP}`],
+      ].map((marca) => marca && { pessoa: marca.pessoa, ativo: marca.ativo });
+      assert.deepEqual(await marcas(), [{ pessoa: bruno, ativo: true }, { pessoa: diego, ativo: true }], 'os ids cruzados, nas duas escalas');
+      await capturar(a, '25b-pessoa-vinculada');
+
+      await a.getByRole('button', { name: 'Desfazer vínculo' }).click();
+      const dialogo = a.locator('dialog.dialogo');
+      await dialogo.getByRole('heading', { name: 'Desfazer o vínculo com a equipe Eletrônica?' }).waitFor();
+      await dialogo.getByRole('button', { name: 'Desfazer vínculo' }).click();
+      await avisoDe(a, 'O vínculo de Diego Alves com a equipe Eletrônica foi desfeito.').waitFor();
+      await a.getByText('Diego não está em outra equipe deste aparelho.', { exact: true }).waitFor();
+      await esperarEquipeSemPendencia(a, predial.prefixo, 'a Predial subiu');
+      await esperarEquipeSemPendencia(a, eletronica.prefixo, 'a Eletrônica subiu');
+      const desligadas = [{ pessoa: bruno, ativo: false }, { pessoa: diego, ativo: false }];
+      assert.deepEqual(await marcas(), desligadas, 'as duas marcas desligadas, e a reconciliação não as religou');
+      const [remotoP, remotoE] = [await noArquivo('predial.json', conexaoP.chave), await noArquivo('escala.json', conexaoE.chave)];
+      assert.deepEqual([remotoP.vinculos[`${diego}/${arquivoE}`], remotoE.vinculos[`${bruno}/${arquivoP}`]].map((marca) => ({ pessoa: marca.pessoa, ativo: marca.ativo })),
+        desligadas, 'e no GitHub');
+    });
+
+    await passo('licença: o convite dá Participa com a Escala livre na Predial; Mudar acesso põe a Eletrônica em consulta, tira a Escala livre da Predial e o Modo administrador das duas, e o convidado segue na sincronia', async () => {
+      const { eletronica, predial, conexaoE, conexaoP } = duas;
+      const acessoDe = (documento, id) => documento.acessos?.[id]
+        && { somenteLeitura: documento.acessos[id].somenteLeitura, perms: documento.acessos[id].perms };
+      await escolherEquipe(a, 'Eletrônica');
+      const link = await conviteDeA({ pessoa: 'Bruno Reis', permissoes: ['Modo administrador'], extras: [{ nome: 'Predial', acesso: 'livre' }] });
+      const { id } = lerConvite(link);
+      await esperarEquipeSemPendencia(a, predial.prefixo, 'o acesso da Predial subiu antes de o convidado entrar');
+      assert.deepEqual(acessoDe(await documentoDe(a, predial.prefixo), id), { somenteLeitura: false, perms: ['livre', 'admin'] },
+        'a escolha da Predial vai num registro de acesso');
+      assert.equal((await documentoDe(a, predial.prefixo)).convites[id].nome, 'Bruno Reis (consulta)', 'o registro do convite guarda o que o link dá');
+      assert.equal(acessoDe(await documentoDe(a, eletronica.prefixo), id), undefined, 'a principal segue o link');
+      await semAviso(a);
+      await a.getByLabel('Acesso em Predial', { exact: true }).waitFor();
+      await capturar(a, '26a-convite-acesso-por-equipe');
+
+      // O convidado: na Predial, o registro manda sobre o link (que dá só consulta), e Bruno participa com a Escala livre.
+      const { contexto: contextoN, pagina: n } = await abrirAparelho(navegador, base, problemas, { nome: 'N' });
+      await n.goto(link);
+      await n.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      const permissoesEm = async (equipe) => {
+        await escolherEquipe(n, equipe);
+        await n.goto(`${base}#/ajustes/permissoes`);
+        await n.getByRole('heading', { level: 1, name: 'Permissões', exact: true }).waitFor();
+        const marcada = (rotulo) => n.getByLabel(rotulo, { exact: true }).isChecked();
+        return { trocar: await marcada('Trocar e passar dias de sobreaviso'), livre: await marcada('Escala livre'), admin: await marcada('Modo administrador') };
+      };
+      assert.deepEqual(await permissoesEm('Predial'), { trocar: true, livre: true, admin: true }, 'a Predial participa, com a Escala livre');
+      assert.deepEqual(await permissoesEm('Eletrônica'), { trocar: true, livre: false, admin: true }, 'a Eletrônica, como o link deu');
+      await n.goto(`${base}#/ajustes/aparelho`);
+      await n.getByLabel('Modo administrador', { exact: true }).check();
+      await avisoDe(n, 'Modo administrador ativado neste aparelho.').waitFor();
+
+      // A vê o uso, e muda o acesso da licença.
+      await a.goto(base);
+      await a.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => (await documentoDe(a, eletronica.prefixo)).convites[id].usadoPor !== null, 'A soube do uso do convite', 15_000);
+      await a.goto(`${base}#/convite`);
+      const antes = 'Eletrônica: participa, com Widget na tela inicial e Modo administrador · Predial: participa, com Escala livre e Modo administrador';
+      const linha = a.locator('.convite-linha').filter({ hasText: antes });
+      await linha.getByText('Usado', { exact: true }).waitFor();
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0,
+        'a lista de convites, com Mudar acesso, cabe na largura do celular');
+      await linha.getByRole('button', { name: 'Mudar acesso' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Mudar o acesso de Bruno Reis' }).waitFor();
+      const [naEletronica, naPredial] = [folha.getByRole('group', { name: 'Eletrônica' }), folha.getByRole('group', { name: 'Predial' })];
+      assert.equal(await naPredial.getByLabel('Participa da escala').isChecked(), true);
+      assert.equal(await naPredial.getByLabel('Escala livre', { exact: true }).isChecked(), true);
+      assert.equal(await naEletronica.getByLabel('Montar escalas', { exact: true }).isVisible(), true);
+      await capturar(a, '26b-mudar-acesso');
+      await naEletronica.getByLabel('Só consulta').check();
+      assert.equal(await naEletronica.getByLabel('Montar escalas', { exact: true }).isVisible(), false, 'na consulta, as permissões de editar somem');
+      await naEletronica.getByLabel('Modo administrador', { exact: true }).uncheck();
+      await naPredial.getByLabel('Escala livre', { exact: true }).uncheck();
+      await naPredial.getByLabel('Modo administrador', { exact: true }).uncheck();
+      await capturar(a, '26c-mudar-acesso-consulta');
+      await folha.getByRole('button', { name: 'Salvar acesso' }).click();
+      await avisoDe(a, 'Acesso salvo. O aparelho que entrou por este convite passa a segui-lo na próxima sincronia dele.').waitFor();
+      await folha.waitFor({ state: 'detached' });
+      const depois = 'Eletrônica: só consulta, com Widget na tela inicial · Predial: participa, sem permissões a mais';
+      await a.locator('.convite-linha').filter({ hasText: depois }).getByRole('button', { name: 'Mudar acesso' }).waitFor();
+      const esperado = [{ somenteLeitura: true, perms: ['widget'] }, { somenteLeitura: false, perms: [] }];
+      assert.deepEqual([acessoDe(await documentoDe(a, eletronica.prefixo), id), acessoDe(await documentoDe(a, predial.prefixo), id)], esperado,
+        'o acesso novo nas duas escalas');
+      const [remotoE, remotoP] = [await noArquivo('escala.json', conexaoE.chave), await noArquivo('predial.json', conexaoP.chave)];
+      assert.deepEqual([acessoDe(remotoE, id), acessoDe(remotoP, id)], esperado, 'e no GitHub, antes do aviso');
+
+      // O convidado sincroniza: a Eletrônica fica só para consulta, a Predial sem a Escala livre, e o modo administrador desliga.
+      const listaN = (await lerDoArmazem(n, 'equipes')).lista;
+      const prefixoN = listaN.find((item) => item.nome === 'Eletrônica').prefixo;
+      await n.goto(base);
+      await n.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => acessoDe(await documentoDe(n, prefixoN), id)?.somenteLeitura === true, 'a mudança chegou ao convidado', 15_000);
+      await esperarAte(async () => (await n.evaluate(() => localStorage.getItem('sobreavisado:admin'))) === null,
+        'sem o administrador em nenhuma equipe, o modo desliga', 15_000);
+      assert.deepEqual(await permissoesEm('Eletrônica'), { trocar: false, livre: false, admin: false }, 'a Eletrônica só para consulta');
+      assert.deepEqual(await permissoesEm('Predial'), { trocar: true, livre: false, admin: false }, 'a Predial sem a Escala livre');
+      await n.goto(`${base}#/ajustes/aparelho`);
+      await n.getByLabel('Equipe', { exact: true }).waitFor();
+      assert.equal(await n.getByLabel('Modo administrador', { exact: true }).count(), 0, 'e o interruptor some');
+      await contextoN.close();
+      PAGINAS.delete('N');
+    });
+
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {
       // Esperados: a falha de gravação que os passos provocam de propósito, os erros de rede
       // do modo sem rede, o 404 da primeira leitura do arquivo da escala, que ainda não
@@ -4160,6 +4680,15 @@ async function principal() {
       // setFixedTime, e não install: em nenhum aparelho a data andou durante o fluxo.
       for (const [aparelho, pagina] of PAGINAS) {
         assert.equal(await pagina.evaluate(() => Date.now()), AGORA.getTime(), `o relógio do aparelho ${aparelho} continua no AGORA`);
+      }
+      // E os aparelhos que já fecharam também rodaram no AGORA: todo convite das escalas de A foi criado, usado e
+      // revogado nele (os aparelhos D, sem o relógio parado, gravavam a hora de quem roda o teste).
+      for (const prefixo of ['', duas.predial.prefixo]) {
+        const fora = Object.entries((await lerDoArmazem(a, `${prefixo}documento`)).convites)
+          .filter(([, convite]) => [convite.criadoEm, convite.usadoEm ?? AGORA.getTime(), convite.revogadoEm ?? AGORA.getTime()]
+            .some((instante) => instante !== AGORA.getTime()))
+          .map(([id]) => id);
+        assert.deepEqual(fora, [], `os convites da escala ${prefixo || 'principal'} de A, todos no AGORA`);
       }
     });
 

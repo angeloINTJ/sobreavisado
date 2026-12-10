@@ -17,6 +17,10 @@
  * numa região viva só, junto do botão e no mesmo item da grade que ele (o
  * padrão de telas/ausencias.js).
  *
+ * Quem recebe os dias tem de estar livre neles nas outras equipes
+ * (dominio/vinculos.js): a prévia e a gravação conferem as escalas de fora
+ * deste aparelho (ui/vinculo.js), a da gravação lida dentro da edição.
+ *
  * Formulário: não é redesenhado quando a escala sincroniza.
  */
 import { ehChave, somarDias } from '../../dominio/datas.js';
@@ -30,6 +34,7 @@ import { h, preencher } from '../dom.js';
 import { acessoIndisponivel, podeEditarEquipe, podeVer } from '../permissoes.js';
 import { rotaDoPedido } from '../pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from '../pessoa.js';
+import { escalasDeFora } from '../vinculo.js';
 
 const TITULO = 'Passar dias para outra pessoa';
 /** O carimbo da conferência que não grava (a prévia do pedido). */
@@ -60,6 +65,7 @@ const quantosDias = (quantos) => (quantos === 1 ? '1 dia' : `${quantos} dias`);
 export function telaPassar(ctx) {
   if (!podeEditarEquipe(ctx)) return acessoIndisponivel(TITULO, { href: '#/mes', rotulo: 'Mês' });
   const { estado, agora } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const cabeca = cabecalho({ titulo: TITULO, voltar: { href: '#/mes', rotulo: 'Mês' } });
   const documento = estado.documento;
   const pessoas = pessoasAtivas(documento);
@@ -132,7 +138,7 @@ export function telaPassar(ctx) {
           ? `Nenhum destes dias é mais de ${primeiro}, ou eles já passaram.`
           : `${primeiro} não tem dia de ${intervaloDeDias(inicio.value, fim.value)} que ainda não passou.`;
       } else {
-        motivo = criarPedido(atual, id, { de: eu.id, para: para.value, entrega: dias }, quando, SEM_GRAVAR).motivo;
+        motivo = criarPedido(atual, id, { de: eu.id, para: para.value, entrega: dias }, quando, SEM_GRAVAR, escalasDeFora(ctx, equipeId)).motivo;
         texto = `${primeiroNome(nomeDe(atual, para.value))} fica com ${quantosDias(quantos)} de ${primeiro}: ${listarDias(dias)}.`;
       }
     }
@@ -176,7 +182,7 @@ export function telaPassar(ctx) {
     let motivo = null;
     try {
       await estado.editar((doc, carimbo) => {
-        const resultado = criarPedido(doc, id, dados, quando, carimbo);
+        const resultado = criarPedido(doc, id, dados, quando, carimbo, escalasDeFora(ctx, equipeId));
         motivo = resultado.motivo;
         return resultado.documento;
       });

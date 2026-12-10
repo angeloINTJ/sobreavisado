@@ -69,7 +69,7 @@ function registros(mapa) {
 
 function base() {
   return {
-    formato: 7,
+    formato: 8,
     leitura: 1,
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: registros({ ...ACEITA_DEZ, ...ACEITA_JAN }),
@@ -83,6 +83,8 @@ function base() {
     aceitesHora: {},
     convites: {},
     exportacao: null,
+    acessos: {},
+    vinculos: {},
   };
 }
 
@@ -879,4 +881,73 @@ test('propostas: o mês "constructor" ou inválido vindo de fora é recusado', (
       assert.equal(resultado.documento, doc, `${acao} ${nome}: nada muda`);
     }
   }
+});
+
+// ---------------------------------------------------------------- Outras equipes (formato 8)
+
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
+const FROTA = 'angelo/sobreavisado-dados/frota.json';
+
+/** A escala de outra equipe como as telas a passam, com o Bruno (o mesmo id) nos dias dados. */
+const predialCom = (dias) => ({ equipe: PREDIAL, nome: 'Predial', documento: { ...base(), dias: registros(dias), propostas: {} } });
+
+// Controle negativo: conferir também os dias da pessoa que a efetivação não grava (o dia que já era dela).
+test('propostas: o aceite recusa o dia que passa a ser da pessoa e cruza com o plantão dela em outra equipe', () => {
+  const documento = comProposta();
+  const cruzado = aceitarProposta(documento, JAN, 'bruno', AGORA, carimbo(101, 'cel-bruno'), undefined, [predialCom({ '2027-01-04': 'bruno' })]);
+  assert.deepEqual(cruzado, { documento, motivo: 'Você já está de sobreaviso na equipe Predial em seg, 4 de jan.' });
+  const jaEraDele = aceitarProposta(documento, JAN, 'bruno', AGORA, carimbo(101, 'cel-bruno'), undefined, [predialCom({ '2027-01-02': 'bruno' })]);
+  assert.equal(jaEraDele.motivo, null, 'o dia 2 já era do Bruno na escala aceita: a efetivação não o grava');
+  assert.notEqual(jaEraDele.documento, documento);
+});
+
+// Controle negativo: efetivarPropostas olhando os vínculos (a efetivação deixaria de ser a mesma em todo aparelho).
+test('propostas: a efetivação não olha as outras equipes: com uma marca de equipe que ninguém lê, a pronta vale', () => {
+  const documento = { ...pronta(), vinculos: { [`bruno/${FROTA}`]: { nome: 'Frota', pessoa: 'bruno', ativo: true, t: 1, por: 'x' } } };
+  const efetiva = efetivarPropostas(documento, AGORA, carimbo(300));
+  assert.equal(efetiva.propostas[JAN].estado, 'efetiva');
+  assert.equal(efetiva.dias['2027-01-04'].p, 'bruno');
+});
+
+// Controle negativo: validarDiaDaProposta sem a conferência de fora (a opção do Bruno fica habilitada).
+test('propostas: a folha do dia diz que a pessoa está de plantão em outra equipe, e editar recusa', () => {
+  const documento = comProposta();
+  const escalas = [predialCom({ '2027-01-10': 'bruno' })];
+  assert.equal(validarDiaDaProposta(documento, '2027-01-10', 'bruno', undefined, escalas), 'Bruno já está de sobreaviso na equipe Predial em dom, 10 de jan.');
+  assert.equal(validarDiaDaProposta(documento, '2027-01-10', 'bruno', 'bruno', escalas), 'Você já está de sobreaviso na equipe Predial em dom, 10 de jan.');
+  assert.equal(validarDiaDaProposta(documento, '2027-01-10', 'bruno'), null, 'sem as escalas de fora, nada muda');
+  const editado = editarDiaDaProposta(documento, JAN, '2027-01-10', 'bruno', 'ana', AGORA, carimbo(150), escalas);
+  assert.deepEqual(editado, { documento, motivo: 'Bruno já está de sobreaviso na equipe Predial em dom, 10 de jan. Escolha outra pessoa para este dia.' });
+});
+
+// Controle negativo: deixar no Refazer, como fixo, o dia de quem está de plantão em outra equipe.
+test('propostas: o Refazer substitui o dia de quem está de plantão em outra equipe', () => {
+  const documento = comProposta();
+  const refeito = rebasearProposta(documento, JAN, AGORA, [predialCom({ '2027-01-04': 'bruno' })]);
+  assert.notEqual(refeito.dias['2027-01-04'], 'bruno');
+  assert.deepEqual(refeito.substituicoes, [{ dia: '2027-01-04', de: 'bruno', para: refeito.dias['2027-01-04'], motivo: 'outra-equipe', equipe: 'Predial' }]);
+  assert.deepEqual(rebasearProposta(documento, JAN, AGORA), rebasearProposta(documento, JAN, AGORA, []), 'sem escalas, o mesmo de antes');
+});
+
+// Controle negativo: gravarVersao gravando sempre o aceite do autor (quem refaz ou edita a proposta aceitaria, sem a
+// conferência de fora, o dia que outra pessoa lhe deu e que cruza com o plantão dele em outra equipe).
+test('propostas: quem grava só conta como tendo aceitado se os dias que passam a ser dele passam na conferência de fora', () => {
+  const marcado = (documento) => ({ ...documento, vinculos: { [`bruno/${FROTA}`]: { nome: 'Frota', pessoa: 'bruno', ativo: true, t: 1, por: 'x' } } });
+  const salvo = salvarProposta(marcado(base()), JAN, PROPOSTA, 'bruno', AGORA, carimbo(100, 'cel-bruno'));
+  assert.equal(salvo.propostas[JAN].estado, 'pendente', 'a proposta é gravada');
+  assert.ok(situacaoDaProposta(salvo, JAN, AGORA).faltam.includes('bruno'), 'sem ler a Frota, o 04/01 que passa a ser dele não é aceito');
+  const semMarca = salvarProposta(base(), JAN, PROPOSTA, 'bruno', AGORA, carimbo(100, 'cel-bruno'));
+  assert.ok(!situacaoDaProposta(semMarca, JAN, AGORA).faltam.includes('bruno'), 'sem marca, quem grava aceita, como antes');
+  const lida = salvarProposta(base(), JAN, PROPOSTA, 'bruno', AGORA, carimbo(100, 'cel-bruno'), [predialCom({ '2027-01-04': 'bruno' })]);
+  assert.ok(situacaoDaProposta(lida, JAN, AGORA).faltam.includes('bruno'), 'o 04/01 cruza com o plantão dele na Predial');
+
+  // Editar outro dia também não aceita, por ele, o dia que outra pessoa lhe deu e que cruza.
+  const editado = editarDiaDaProposta(comProposta(), JAN, '2027-01-10', 'carla', 'bruno', AGORA, carimbo(150, 'cel-bruno'),
+    [predialCom({ '2027-01-04': 'bruno' })]);
+  assert.equal(editado.motivo, null, 'a edição vale');
+  assert.equal(editado.documento.propostas[JAN].dias['2027-01-10'], 'carla');
+  assert.ok(situacaoDaProposta(editado.documento, JAN, AGORA).faltam.includes('bruno'));
+  const editadoLivre = editarDiaDaProposta(comProposta(), JAN, '2027-01-10', 'carla', 'bruno', AGORA, carimbo(150, 'cel-bruno'),
+    [predialCom({ '2027-01-05': 'bruno' })]);
+  assert.ok(!situacaoDaProposta(editadoLivre.documento, JAN, AGORA).faltam.includes('bruno'), 'sem cruzamento, quem edita aceita');
 });

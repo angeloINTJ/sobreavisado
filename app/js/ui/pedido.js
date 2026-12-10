@@ -144,15 +144,18 @@ export function acessoAosPedidos(ctx) {
 
 /**
  * Os pedidos que esperam resposta e têm o dia, em ordem de id: o dia está
- * ocupado por eles, e o domínio recusaria outro pedido com ele.
+ * ocupado por eles, e o domínio recusaria outro pedido com ele. O pendente que
+ * ainda não pode ser aceito (situacaoDoPedido, com o motivo) também ocupa.
  * @param {object} documento
  * @param {string} dia a chave do dia
  * @param {Date} agora
+ * @param {string|null} [quemLe] o "eu" do aparelho
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as das outras equipes (ui/vinculo.js)
  * @returns {Array<{id: string, pedido: object}>}
  */
-export function pedidosDoDia(documento, dia, agora) {
+export function pedidosDoDia(documento, dia, agora, quemLe = null, escalas = []) {
   return Object.keys(documento.pedidos).sort()
-    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora) }))
+    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora, quemLe ?? undefined, escalas) }))
     .filter(({ estado, pedido }) => estado === 'pendente' && (pedido.entrega.includes(dia) || pedido.recebe.includes(dia)))
     .map(({ id, pedido }) => ({ id, pedido }));
 }

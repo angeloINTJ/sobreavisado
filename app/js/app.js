@@ -31,7 +31,8 @@ import { aplicarAtualizacao, iniciarAtualizacao } from './ui/atualizacao.js';
 import { avisar, botao, faixa, fecharFlutuantes } from './ui/componentes.js';
 import { h, icone, preencher } from './ui/dom.js';
 import { gavetaDeAjustes, rotaUsaSeletorDeEquipe } from './ui/menu.js';
-import { definirModoAdmin, iniciarTema } from './ui/preferencias.js';
+import { adminPermitidoEmAlguma } from './ui/permissoes.js';
+import { definirModoAdmin, iniciarTema, modoAdmin } from './ui/preferencias.js';
 import { telaAgora } from './ui/telas/agora.js';
 import { telaAjustes } from './ui/telas/ajustes.js';
 import { telaAusencia, telaAusencias } from './ui/telas/ausencias.js';
@@ -358,6 +359,9 @@ async function iniciar() {
 
   equipes.addEventListener('mudou', ({ detail: { equipeId, motivo } }) => {
     if (motivo === 'sincronizando') return;
+    // O acesso de uma equipe pode mudar numa sincronia (dominio/acessos.js): sem nenhuma equipe que permita o modo
+    // administrador, a preferência se desliga, para ele não voltar calado se a permissão voltar.
+    if (modoAdmin() && !adminPermitidoEmAlguma(ctx)) definirModoAdmin(false);
     if (motivo === 'revogado') {
       fecharFlutuantes();
       if (menuAberto) alternarMenu(false);

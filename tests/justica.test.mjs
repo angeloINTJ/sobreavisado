@@ -1116,3 +1116,112 @@ test('H9: um fixo no sábado puxa a sexta e o domingo no "Sugerir de novo"', () 
   assert.deepEqual(avisos, []);
   assert.equal(donoDe(dias, diasSeguidos('2027-01-08', 3)), outra);
 });
+
+// ---------------------------------------------------------------- Outras equipes (formato 8)
+
+// O plantão em outra equipe conta como indisponível (decisão do dono do projeto, 2026-12-10): a mesma conta de uma
+// ausência "indisponível" nos dias que ele cruza, só para quem está no revezamento (dominio/vinculos.js).
+
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
+const FROTA = 'angelo/sobreavisado-dados/frota.json';
+
+/** A escala de outra equipe como as telas a passam: o arquivo, o nome e o documento, com a hora e os dias dados. */
+function outraEquipe(equipe, nome, { horaPassagem = '08:00', dias = {}, pessoas = { bruno: cadastro('Bruno', 0), carla: cadastro('Carla', 1) } } = {}) {
+  return { equipe, nome, documento: { ...documento({ pessoas, dias, horaPassagem }), vinculos: {} } };
+}
+
+/** O documento com a marca de que `pessoa` também está na equipe do arquivo `equipe`. */
+function comVinculo(doc, pessoa, equipe, nome) {
+  return { ...doc, vinculos: { ...(doc.vinculos ?? {}), [`${pessoa}/${equipe}`]: { nome, pessoa, ativo: true, t: 1, por: 'x' } } };
+}
+
+/** Fevereiro de 2027 em rodízio, a história que a janela de março lê. */
+const HISTORIA_DE_MARCO = rodizio(diasDoMes('2027-02'), ['ana', 'bruno', 'carla']);
+
+/** Todos os dias de `inicio` a `fim`, para os dias de plantão de lá. */
+const plantaoDe = (pessoa, inicio, fim) => Object.fromEntries(diasSeguidos(inicio, 1 + Math.round((Date.parse(fim) - Date.parse(inicio)) / 86_400_000)).map((dia) => [dia, pessoa]));
+
+// Controle negativo: não somar os dias ocupados fora às ausências em contextoDoMes (a equivalência falha no saldo da
+// janela e na sugestão).
+test('justiça: o plantão em outra equipe pesa como uma ausência "indisponível" nos mesmos dias, na janela e no mês', () => {
+  const mes = '2027-03';
+  const agora = antesDoMes(mes);
+  const predial = outraEquipe(PREDIAL, 'Predial', { dias: { ...plantaoDe('bruno', '2027-02-10', '2027-02-14'), ...plantaoDe('bruno', '2027-03-08', '2027-03-12') } });
+  const comPlantao = comVinculo(documento({ dias: HISTORIA_DE_MARCO }), 'bruno', PREDIAL, 'Predial');
+  const comAusencia = documento({
+    dias: HISTORIA_DE_MARCO,
+    ausencias: {
+      f1: ausencia('bruno', '2027-02-10', '2027-02-14', 'indisponivel'),
+      f2: ausencia('bruno', '2027-03-08', '2027-03-12', 'indisponivel'),
+    },
+  });
+  const escalas = [predial];
+  assert.deepEqual(saldos(comPlantao, mes, escalas), saldos(comAusencia, mes));
+  assert.notDeepEqual(saldos(comPlantao, mes, escalas), saldos(comPlantao, mes), 'sem a escala de lá, a janela conta diferente');
+  const sugestao = sugerirEscala(comPlantao, mes, agora, {}, escalas);
+  assert.deepEqual(sugestao, sugerirEscala(comAusencia, mes, agora));
+  assert.deepEqual(balancoDoMes(comPlantao, mes, sugestao.dias, escalas), balancoDoMes(comAusencia, mes, sugestao.dias));
+  assert.deepEqual(custoDaEscala(comPlantao, mes, agora, sugestao.dias, {}, escalas), custoDaEscala(comAusencia, mes, agora, sugestao.dias));
+  for (const dia of diasSeguidos('2027-03-08', 5)) assert.notEqual(sugestao.dias[dia], 'bruno', `${dia}: o Bruno está na Predial`);
+});
+
+// Controle negativo: conferir só o mesmo dia de lá (a sugestão daria o dia 11 ao Bruno).
+test('justiça: com a passagem às 18:00 lá e às 08:00 aqui, um dia de plantão lá tira dois dias aqui', () => {
+  const mes = '2027-03';
+  const agora = antesDoMes(mes);
+  const predial = outraEquipe(PREDIAL, 'Predial', { horaPassagem: '18:00', dias: { '2027-03-10': 'bruno' } });
+  const comPlantao = comVinculo(documento({ dias: HISTORIA_DE_MARCO }), 'bruno', PREDIAL, 'Predial');
+  const comAusencia = documento({ dias: HISTORIA_DE_MARCO, ausencias: { f1: ausencia('bruno', '2027-03-10', '2027-03-11', 'indisponivel') } });
+  const sugestao = sugerirEscala(comPlantao, mes, agora, {}, [predial]);
+  assert.deepEqual(sugestao, sugerirEscala(comAusencia, mes, agora));
+  assert.notEqual(sugestao.dias['2027-03-10'], 'bruno');
+  assert.notEqual(sugestao.dias['2027-03-11'], 'bruno');
+});
+
+// Controle negativo: percorrer `escalas` na ordem em que chegam ao montar o contexto (a sugestão passa a depender dela).
+test('justiça: I5 com outras equipes: a mesma entrada, em qualquer ordem das escalas, dá a mesma sugestão', () => {
+  const mes = '2027-03';
+  const agora = antesDoMes(mes);
+  const predial = outraEquipe(PREDIAL, 'Predial', { dias: plantaoDe('bruno', '2027-03-05', '2027-03-07') });
+  const frota = outraEquipe(FROTA, 'Frota', { horaPassagem: '07:00', dias: plantaoDe('carla', '2027-03-19', '2027-03-21') });
+  const doc = comVinculo(comVinculo(documento({ dias: HISTORIA_DE_MARCO }), 'bruno', PREDIAL, 'Predial'), 'carla', FROTA, 'Frota');
+  const fixos = { '2027-03-15': 'ana' };
+  assert.deepEqual(sugerirEscala(doc, mes, agora, fixos, [predial, frota]), sugerirEscala(doc, mes, agora, fixos, [frota, predial]));
+  assert.deepEqual(saldos(doc, mes, [predial, frota]), saldos(doc, mes, [frota, predial]));
+});
+
+// Controle negativo: dar ao fixo descartado por outra equipe o motivo 'ausente' (a tela diria que a pessoa marcou
+// férias), ou dar 'outra-equipe' a quem também está ausente.
+test('justiça: o fixo de quem está de plantão em outra equipe deixa de ser fixo, com o motivo e a equipe', () => {
+  const mes = '2027-03';
+  const agora = antesDoMes(mes);
+  const predial = outraEquipe(PREDIAL, 'Predial', { dias: { '2027-03-10': 'bruno', '2027-03-11': 'bruno' } });
+  const doc = comVinculo(documento({ dias: HISTORIA_DE_MARCO, ausencias: { f1: ausencia('bruno', '2027-03-11', '2027-03-11') } }), 'bruno', PREDIAL, 'Predial');
+  const { avisos, dias } = sugerirEscala(doc, mes, agora, { '2027-03-10': 'bruno', '2027-03-11': 'bruno' }, [predial]);
+  assert.deepEqual(avisos.filter((aviso) => aviso.tipo === 'fixo-descartado'), [
+    { tipo: 'fixo-descartado', dia: '2027-03-10', pessoa: 'bruno', motivo: 'outra-equipe', equipe: 'Predial' },
+    { tipo: 'fixo-descartado', dia: '2027-03-11', pessoa: 'bruno', motivo: 'ausente' },
+  ]);
+  assert.notEqual(dias['2027-03-10'], 'bruno');
+});
+
+// Uma marca numa equipe que o aparelho não lê não muda a conta: quem bloqueia é o Propor e o Publicar
+// (rascunho.js, conferirRascunho), com a frase que pede consulta.
+test('justiça: a marca de uma equipe que o aparelho não lê não muda a conta', () => {
+  const mes = '2027-03';
+  const agora = antesDoMes(mes);
+  const base = documento({ dias: HISTORIA_DE_MARCO });
+  const marcado = comVinculo(base, 'bruno', FROTA, 'Frota');
+  assert.deepEqual(sugerirEscala(marcado, mes, agora, {}, []), sugerirEscala(base, mes, agora));
+  assert.deepEqual(saldos(marcado, mes, []), saldos(base, mes));
+});
+
+// Controle negativo: somar o plantão de fora também para quem saiu do revezamento (a parte dos outros na janela muda).
+test('justiça: quem saiu do revezamento não fica indisponível pelo plantão em outra equipe, como não fica pela ausência', () => {
+  const mes = '2027-03';
+  const pessoas = { ...TRES, velho: cadastro('Velho', 3, true) };
+  const historia = rodizio(diasDoMes('2027-02'), ['ana', 'bruno', 'carla', 'velho']);
+  const predial = outraEquipe(PREDIAL, 'Predial', { dias: plantaoDe('velho', '2027-02-01', '2027-02-20'), pessoas: { velho: cadastro('Velho', 0) } });
+  const doc = comVinculo(documento({ pessoas, dias: historia }), 'velho', PREDIAL, 'Predial');
+  assert.deepEqual(saldos(doc, mes, [predial]), saldos(doc, mes));
+});

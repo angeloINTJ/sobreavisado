@@ -433,6 +433,13 @@ a.item:hover { border-color: var(--linha-forte); color: var(--tinta); }
 .caixa:has(input:checked) { border-color: var(--acento); }
 .caixa:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
 .caixa input:focus-visible { outline: none; }
+/* Desabilitada (a equipe que o convite deixa de fora, as travadas do Super administrador): apagada e sem o hover.
+   Vem depois do :checked, com o mesmo peso, para a linha não acender de acento. */
+.caixa:has(input:disabled) { cursor: not-allowed; background: var(--superficie-2); border-color: var(--linha); color: var(--tinta-2); }
+.caixa input:disabled { cursor: not-allowed; }
+
+/* Uma equipe extra no convite: a caixa, o motivo de ficar de fora e, marcada, o acesso nela. */
+.equipe-extra { display: grid; gap: var(--espaco-2); align-content: start; min-width: 0; }
 
 
 /* ---------- o que flutua: folha, diálogo, aviso ---------- */
@@ -558,6 +565,10 @@ dialog::backdrop { background: var(--tinta); opacity: 0.4; }
    que não se edita, o dia é só leitura (um <div>). */
 button.calendario-dia { cursor: pointer; }
 button.calendario-dia:hover { background: var(--superficie-2); }
+/* Na edição em lote da Escala livre, o dia que já passou não se pinta: recuado (o mesmo do dia que já passou na
+   proposta), sem o fundo do hover e sem o cursor de toque. O rótulo dele diz "Já passou". */
+button.calendario-dia:disabled { cursor: not-allowed; }
+button.calendario-dia:disabled:hover { background: var(--fundo); }
 .calendario-dia:focus-visible { outline-offset: -2px; }
 .calendario-dia[data-alterado] { border: 2px solid var(--acento); }
 .calendario-numero { font: 500 13px/20px var(--font-mono); }
@@ -731,6 +742,15 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 
 /* ---------- múltiplas equipes ---------- */
 
+/* As outras equipes de uma pessoa, na tela dela: a equipe e o apoio, e, no vínculo feito à mão, "Desfazer vínculo" à
+   direita (embaixo, quando não cabe). */
+.linha-vinculo {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2) var(--espaco-3);
+  padding-block: var(--espaco-3);
+}
+.linha-vinculo .item-texto { flex: 1 1 200px; }
+.linha-vinculo + .linha-vinculo { border-top: 1px solid var(--linha); }
+
 .topo-equipe {
   max-width: 180px; height: 40px; min-height: 40px; padding: var(--espaco-1) var(--espaco-3); cursor: pointer;
   border: 1px solid var(--linha-forte); border-radius: var(--raio-controle);
@@ -798,7 +818,8 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
   background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--raio-controle);
 }
 .convite-linha[data-revogado="true"] .item-titulo { color: var(--tinta-2); }
-.convite-linha .acoes { flex: 0 0 auto; min-height: var(--alvo-toque); }
+/* As ações encolhem e quebram de linha: com o selo, "Mudar acesso" e "Revogar", elas passam da largura do celular. */
+.convite-linha .acoes { flex: 0 1 auto; min-width: 0; min-height: var(--alvo-toque); }
 .convite-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
 
 /* ---------- lista de permissões ---------- */

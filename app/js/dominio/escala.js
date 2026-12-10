@@ -91,18 +91,42 @@
  * das equipes extras liberadas para consulta) e `oculto` (tombstone para
  * excluir convites revogados do histórico mantendo o link bloqueado). Pessoas,
  * dias e ajustes continuam com o mesmo sentido, e `leitura` continua 1.
+ *
+ * O FORMATO 8
+ * -----------
+ * Soma duas coleções e a permissão `livre` (convite.js):
+ *   - acessos: o acesso de cada convite NESTA equipe, um registro por id de
+ *     convite ({ somenteLeitura, perms, t, por }). Quem convida pode mudá-lo
+ *     depois de emitido, e o aparelho que entrou pelo convite passa a seguir o
+ *     registro na rodada seguinte; sem registro, vale o que ele guardou na
+ *     entrada. Ele mora fora de `convites` porque lá o estado vence o carimbo
+ *     (mesclagem.js, venceNoConvite), e a mudança de acesso perderia, calada,
+ *     para o uso do convite gravado ao mesmo tempo em outro aparelho. Aqui
+ *     vale o carimbo, como num feriado.
+ *   - vinculos: a marca de que uma pessoa daqui também está na escala de outra
+ *     equipe. A chave é "<pessoa daqui>/<dono>/<repo>/<caminho>", a pessoa e o
+ *     arquivo da outra equipe (o nome da equipe é de cada aparelho; o arquivo
+ *     é o mesmo em todos), e o registro traz o nome que quem marcou dava à
+ *     equipe, o id da pessoa LÁ (o mesmo, se ela veio de lá; outro, se dois
+ *     cadastros feitos à mão foram vinculados) e se a marca vale (`ativo`). A
+ *     marca desligada fica como lápide, como o feriado desligado. É ela que diz
+ *     a um aparelho sem a outra equipe que precisa consultá-la antes de dar um
+ *     dia à pessoa (dominio/vinculos.js).
+ * Pessoas, dias e ajustes continuam com o mesmo sentido, e `leitura` continua
+ * 1: o widget não lê nenhuma das duas. O PWA 0.5.x recusa o formato 8 e para
+ * de sincronizar, sem gravar, até ser atualizado.
  */
-import { PERMISSOES_DO_CONVITE } from './convite.js';
+import { PERMISSOES_DO_CONVITE, arquivoDaEquipe, lerArquivoDaEquipe } from './convite.js';
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 7;
+export const FORMATO = 8;
 
 const CONJUNTO_PERMISSOES_CONVITE = new Set(PERMISSOES_DO_CONVITE);
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): nos formatos 2, 3, 4 e 5 esses três não mudaram desde o formato 1.
+ * ajustes): do formato 2 ao 8, esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 
@@ -171,7 +195,7 @@ export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null,
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
   };
 }
 
@@ -455,8 +479,67 @@ function normalizarConvite(id, bruto) {
 }
 
 /**
- * As coleções dos formatos 2, 3, 4 e 5 e quem confere cada registro, a chave junto:
- * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa.
+ * O acesso de um convite nesta equipe (formato 8). Sai inteiro se não diz se é
+ * só consulta, ou se cita uma permissão que este app não conhece: aplicado sem
+ * ela, o acesso daria menos (ou outra coisa) do que quem o gravou quis dar.
+ * As permissões saem na ordem de PERMISSOES_DO_CONVITE e sem repetição.
+ */
+function normalizarAcesso(id, bruto) {
+  if (!ehId(id) || !ehObjeto(bruto) || typeof bruto.somenteLeitura !== 'boolean') return null;
+  if (!Array.isArray(bruto.perms) || !bruto.perms.every((p) => typeof p === 'string' && CONJUNTO_PERMISSOES_CONVITE.has(p))) {
+    return null;
+  }
+  const marcadas = new Set(bruto.perms);
+  return {
+    somenteLeitura: bruto.somenteLeitura,
+    perms: PERMISSOES_DO_CONVITE.filter((p) => marcadas.has(p)),
+    ...carimboDe(bruto),
+  };
+}
+
+/**
+ * A chave de um vínculo: a pessoa daqui e o arquivo da outra equipe.
+ * @param {string} pessoa o id da pessoa neste documento
+ * @param {{dono: string, repo: string, caminho: string}} equipe a conexão da outra equipe
+ * @returns {string|null} null se a pessoa não é id ou o arquivo não é válido
+ */
+export function chaveDoVinculo(pessoa, equipe) {
+  const arquivo = arquivoDaEquipe(equipe);
+  return ehId(pessoa) && arquivo ? `${pessoa}/${arquivo}` : null;
+}
+
+/**
+ * Lê a chave de um vínculo. O id não tem barra, e o arquivo vem inteiro
+ * depois da primeira (o caminho pode ter pastas).
+ * @param {unknown} chave
+ * @returns {{pessoa: string, equipe: string, dono: string, repo: string, caminho: string}|null}
+ */
+export function lerChaveDoVinculo(chave) {
+  if (typeof chave !== 'string') return null;
+  const barra = chave.indexOf('/');
+  if (barra < 0) return null;
+  const pessoa = chave.slice(0, barra);
+  const equipe = chave.slice(barra + 1);
+  const arquivo = lerArquivoDaEquipe(equipe);
+  return ehId(pessoa) && arquivo ? { pessoa, equipe, ...arquivo } : null;
+}
+
+/**
+ * Um vínculo (formato 8): a chave com as quatro partes válidas, o nome da
+ * outra equipe em texto (aparado, até LIMITE_DO_NOME), o id da pessoa lá e
+ * `ativo` booleano. Um registro fora disso sai inteiro: um `ativo` ruim que
+ * ganhasse um padrão ligaria ou desligaria a conferência para todos.
+ */
+function normalizarVinculo(chave, bruto) {
+  if (!lerChaveDoVinculo(chave) || !ehObjeto(bruto)) return null;
+  if (typeof bruto.nome !== 'string' || !ehId(bruto.pessoa) || typeof bruto.ativo !== 'boolean') return null;
+  return { nome: nomeLimpo(bruto.nome), pessoa: bruto.pessoa, ativo: bruto.ativo, ...carimboDe(bruto) };
+}
+
+/**
+ * As coleções dos formatos 2 a 8 e quem confere cada registro, a chave junto:
+ * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa;
+ * em acessos, o convite; no vínculo, a pessoa e o arquivo da outra equipe.
  */
 const COLECOES_NOVAS = [
   ['pedidos', normalizarPedido],
@@ -466,6 +549,8 @@ const COLECOES_NOVAS = [
   ['feriados', normalizarFeriado],
   ['aceitesHora', normalizarAceiteHora],
   ['convites', normalizarConvite],
+  ['acessos', normalizarAcesso],
+  ['vinculos', normalizarVinculo],
 ];
 
 /**
@@ -624,6 +709,8 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.aceitesHora).map((registro) => registro.t),
     ...Object.values(documento.convites).map((registro) => registro.t),
     documento.exportacao?.t ?? 0,
+    ...Object.values(documento.acessos).map((registro) => registro.t),
+    ...Object.values(documento.vinculos).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
 }

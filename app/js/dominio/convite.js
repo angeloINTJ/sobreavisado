@@ -27,13 +27,21 @@ export const VERSAO_DO_CONVITE = 1;
 /** O pacote do app Android do widget (android/AndroidManifest.xml). */
 export const PACOTE_ANDROID = 'br.com.angelo.sobreavisado';
 
-/** Permissões que um convite pode liberar no aparelho do convidado. */
+/**
+ * Permissões que um convite pode liberar no aparelho do convidado, na ordem em
+ * que toda lista delas é gravada (no link, no aparelho e no documento).
+ *
+ * Uma permissão nova sobe o FORMATO do documento (escala.js): a normalização
+ * de um app que não a conhece tira o acesso e o convite que a citam, e um app
+ * antigo que regravasse o arquivo os apagaria para todos.
+ */
 export const PERMISSOES_DO_CONVITE = [
   'equipes',
   'escala',
   'feriados',
   'pessoas',
   'montar',
+  'livre',
   'sincronia',
   'convidar',
   'widget',
@@ -100,12 +108,50 @@ function appValido(app) {
  * @returns {Record<string, string>} campo -> o que fazer; vazio quando está tudo certo
  */
 export function validarConexao({ dono, repo, caminho, token }) {
-  const erros = {};
-  if (!DONO.test(dono ?? '')) erros.dono = 'Informe o dono do repositório, como aparece no endereço do GitHub.';
-  if (!REPO.test(repo ?? '') || repo === '.' || repo === '..') erros.repo = 'Informe o nome do repositório, sem espaços.';
-  if (!caminhoValido(caminho)) erros.caminho = 'Informe o caminho do arquivo dentro do repositório, como escala.json.';
+  const erros = errosDoArquivo({ dono, repo, caminho });
   if (!TOKEN.test(token ?? '')) erros.token = 'Cole o token do GitHub inteiro; um token refinado começa com github_pat_.';
   return erros;
+}
+
+/** Confere dono, repositório e caminho, as três partes que dizem qual arquivo é a escala. */
+function errosDoArquivo({ dono, repo, caminho }) {
+  const erros = {};
+  if (typeof dono !== 'string' || !DONO.test(dono)) erros.dono = 'Informe o dono do repositório, como aparece no endereço do GitHub.';
+  if (typeof repo !== 'string' || !REPO.test(repo) || repo === '.' || repo === '..') erros.repo = 'Informe o nome do repositório, sem espaços.';
+  if (!caminhoValido(caminho)) erros.caminho = 'Informe o caminho do arquivo dentro do repositório, como escala.json.';
+  return erros;
+}
+
+/**
+ * A identidade de uma equipe entre aparelhos: o arquivo da escala no GitHub,
+ * "dono/repo/caminho". O nome da equipe é de cada aparelho (equipes.js), e só
+ * o arquivo é o mesmo em todos; é ele que o vínculo de uma pessoa com outra
+ * equipe guarda (escala.js, `vinculos`). Dono e repositório vão em minúsculas,
+ * porque o GitHub não os distingue pela caixa: a mesma equipe ligada com
+ * "Angelo" num aparelho e "angelo" noutro é uma só. O caminho do arquivo fica
+ * como está, porque lá a caixa distingue.
+ * @param {{dono?: string, repo?: string, caminho?: string}} [conexao]
+ * @returns {string|null} null se dono, repositório ou caminho não valeriam numa conexão
+ */
+export function arquivoDaEquipe({ dono, repo, caminho } = {}) {
+  if (Object.keys(errosDoArquivo({ dono, repo, caminho })).length > 0) return null;
+  return `${dono.toLowerCase()}/${repo.toLowerCase()}/${caminho}`;
+}
+
+/**
+ * Lê de volta o texto de arquivoDaEquipe: o dono e o repositório são os dois
+ * primeiros pedaços, e o caminho, que pode ter pastas, é o resto. Só a forma
+ * que arquivoDaEquipe escreve vale (dono e repositório em minúsculas).
+ * @param {unknown} texto
+ * @returns {{dono: string, repo: string, caminho: string}|null}
+ */
+export function lerArquivoDaEquipe(texto) {
+  if (typeof texto !== 'string') return null;
+  const partes = texto.split('/');
+  if (partes.length < 3) return null;
+  const [dono, repo, ...resto] = partes;
+  const conexao = { dono, repo, caminho: resto.join('/') };
+  return arquivoDaEquipe(conexao) === texto ? conexao : null;
 }
 
 function camposDaConexao(dados) {

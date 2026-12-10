@@ -20,16 +20,38 @@
  * as ações da pessoa. O dia que já está num pedido esperando resposta mostra o
  * pedido e não oferece outro: o domínio recusaria.
  *
+ * AS OUTRAS EQUIPES
+ * -----------------
+ * Quem está de plantão em outra equipe num horário que cruza o dia não fica
+ * com ele (dominio/vinculos.js): a prévia de "Ficar com este dia" e as opções
+ * da Escala livre conferem as escalas de fora lidas na hora do desenho
+ * (ui/vinculo.js), e a decisão sincroniza as outras equipes antes e lê as
+ * cópias delas dentro da transformação, a cada tentativa. O modo
+ * administrador também confere, mas só os dias que não acabaram.
+ *
+ * A ESCALA LIVRE
+ * --------------
+ * Com a permissão Escala livre, e o modo administrador desligado, a folha do
+ * dia que não acabou oferece "Mudar a pessoa deste dia": a folha passa a
+ * mostrar quem fica com o celular, com quem não pode ficar com o dia
+ * desabilitado e com o motivo (o de mudarDiasLivre, a própria decisão,
+ * conferida na hora do desenho), e "Ninguém". Escolher grava na hora, por
+ * decisão, sem o aceite dos colegas; escolher quem já está no dia não grava
+ * nada; "Cancelar" volta à folha do dia. O dia que já passou é do modo
+ * administrador.
+ *
  * Quem está ausente aparece em texto ("Ausentes neste dia: Ana (férias)"): a
  * ausência não muda a escala. O feriado ativo também ("Feriado: Natal."), que
  * o calendário só marca com um sublinhado (ui/feriado.js). A proposta do mês
  * que espera aceite aparece quando muda o dia: ela só vale com o aceite de todos.
  *
  * A falha de "Ficar com este dia" entra numa região viva só, no mesmo item da
- * grade que o botão (o padrão de telas/ausencias.js).
+ * grade que o botão (o padrão de telas/ausencias.js). A escolha da Escala livre
+ * tem a sua, que só existe enquanto a folha mostra a escolha: a folha nunca
+ * tem duas.
  */
 import { linkDoWhatsApp } from '../dominio/contatos.js';
-import { ficarComDia, definirDias } from '../dominio/edicao.js';
+import { definirDias, ficarComDia, mudarDiasLivre } from '../dominio/edicao.js';
 import { ajustesDe, nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { diaEncerrado, pessoaDoDia } from '../dominio/plantao.js';
 import { diaCurto, diaLongo, maiuscula, primeiroNome } from '../dominio/textos.js';
@@ -41,10 +63,11 @@ import { feriadoDoDia, fraseDoFeriado } from './feriado.js';
 import { podeEditarEquipe } from './hora.js';
 import { pedidosDoDia, resumoDoPedido, rotaDePassar, rotaDoPedido } from './pedido.js';
 import { pessoaDoAparelho, seletorDeQuemUsa } from './pessoa.js';
-import { adminAtivo } from './permissoes.js';
-import { nomeDoMes, rotaDaProposta } from './proposta.js';
+import { adminAtivo, podeVer } from './permissoes.js';
+import { nomeDoMes, opcaoDoDia, rotaDaProposta } from './proposta.js';
+import { escalasDeFora, sincronizarOutras } from './vinculo.js';
 
-/** O carimbo das conferências que não gravam (a prévia de ficarComDia). */
+/** O carimbo das conferências que não gravam (as prévias de ficarComDia e de mudarDiasLivre). */
 const SEM_GRAVAR = Object.freeze({ t: 0, por: '' });
 const FALHA_NA_DECISAO = 'Não foi possível terminar a decisão neste aparelho. Libere espaço no navegador, abra o app de novo e confira o dia.';
 
@@ -76,6 +99,7 @@ function propostaNoDia(documento, chave, dono) {
  */
 function ficarComEsteDia(ctx, chave, eu, fechar) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
   const rotulo = 'Ficar com este dia';
   const ficar = botao({
@@ -87,7 +111,9 @@ function ficarComEsteDia(ctx, chave, eu, fechar) {
       regiao.replaceChildren();
       let resultado;
       try {
-        resultado = await estado.decidir((documento, carimbo, agora) => ficarComDia(documento, eu.id, chave, agora, carimbo));
+        await sincronizarOutras(ctx, equipeId);
+        resultado = await estado.decidir((documento, carimbo, agora) => ficarComDia(documento, eu.id, chave, agora, carimbo,
+          escalasDeFora(ctx, equipeId)));
       } catch (erro) {
         console.error(erro);
         resultado = { feito: false, motivo: null };
@@ -131,7 +157,7 @@ function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, c
   if (dono === null) {
     if (!podeEditar) return null;
     if (!eu) return seletorDaFolha(ctx, corpo, 'Para ficar com este dia, diga quem usa este aparelho.');
-    const { motivo } = ficarComDia(documento, eu.id, chave, agora, SEM_GRAVAR);
+    const { motivo } = ficarComDia(documento, eu.id, chave, agora, SEM_GRAVAR, escalasDeFora(ctx));
     return motivo ? h('p', { class: 'corpo-texto' }, motivo) : ficarComEsteDia(ctx, chave, eu, fechar);
   }
 
@@ -158,6 +184,7 @@ function acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, c
 /** Edição direta de um dia pelo administrador (inclusive meses passados). */
 function edicaoDeAdmin(ctx, chave, { documento, dono, fechar }) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const ativas = pessoasAtivas(documento);
   const removidaNoDia = dono && Object.hasOwn(documento.pessoas, dono) && documento.pessoas[dono].removida
     ? { id: dono, nome: `${documento.pessoas[dono].nome} (saiu)` }
@@ -182,7 +209,9 @@ function edicaoDeAdmin(ctx, chave, { documento, dono, fechar }) {
     regiao.replaceChildren();
     let resultado;
     try {
-      resultado = await estado.decidir((doc, carimbo) => definirDias(doc, { [chave]: escolha }, carimbo));
+      await sincronizarOutras(ctx, equipeId);
+      resultado = await estado.decidir((doc, carimbo, agora) => definirDias(doc, { [chave]: escolha }, carimbo,
+        { agora, escalas: escalasDeFora(ctx, equipeId) }));
     } catch (erro) {
       console.error(erro);
       resultado = { feito: false, motivo: null };
@@ -203,28 +232,113 @@ function edicaoDeAdmin(ctx, chave, { documento, dono, fechar }) {
   return secao('Editar como administrador', formulario);
 }
 
-/** O conteúdo da folha, lido do documento de agora. */
-function conteudoDoDia(ctx, chave, fechar, corpo) {
+/** O id do botão "Mudar a pessoa deste dia": o foco volta a ele quando a escolha é cancelada. */
+const ID_DE_MUDAR = 'dia-mudar-pessoa';
+
+/** O botão que abre a escolha da Escala livre, no fim da folha (as ações de quem usa o aparelho vêm antes dele). */
+function botaoDeMudar(mudarModo) {
+  const elemento = botao({ rotulo: 'Mudar a pessoa deste dia', icone: 'editar', largo: true, aoClicar: () => mudarModo('mudar') });
+  elemento.id = ID_DE_MUDAR;
+  return h('div', { class: 'acoes' }, elemento);
+}
+
+/**
+ * A escolha da Escala livre (veja A ESCALA LIVRE, no começo do arquivo): quem
+ * fica com o celular, "Ninguém", a região viva do resultado e "Cancelar".
+ */
+function escolhaLivre(ctx, chave, { documento, dono, agora, fechar, mudarModo }) {
+  const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
+  const escalas = escalasDeFora(ctx);
+  const regiao = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
+  const doDia = maiuscula(diaCurto(chave));
+  const opcoes = [];
+  let emCurso = false;
+
+  const escolher = async (pessoa) => {
+    if (emCurso) return;
+    // Quem já está no dia não muda nada: a folha fecha, sem gravar.
+    if (pessoa === dono) {
+      fechar();
+      return;
+    }
+    emCurso = true;
+    const antes = opcoes.map((opcao) => opcao.disabled);
+    for (const opcao of opcoes) opcao.disabled = true;
+    regiao.replaceChildren(h('p', { class: 'apoio-texto' }, 'Gravando a mudança…'));
+    let resultado;
+    try {
+      await sincronizarOutras(ctx, equipeId);
+      resultado = await estado.decidir((doc, carimbo, quando) => mudarDiasLivre(doc, { [chave]: pessoa }, quando, carimbo,
+        escalasDeFora(ctx, equipeId)));
+    } catch (erro) {
+      console.error(erro);
+      resultado = { feito: false, motivo: null };
+    }
+    emCurso = false;
+    if (resultado.feito) {
+      fechar();
+      // A decisão redesenhou a tela de trás, e o dia que abriu a folha não existe mais: sem isso, o foco cairia no <body>.
+      document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+      avisar(pessoa === null ? `${doDia} ficou sem ninguém.` : `${doDia} ficou com ${primeiroNome(nomeDe(estado.documento, pessoa))}.`);
+      return;
+    }
+    const frase = resultado.motivo === null ? FALHA_NA_DECISAO : (fraseDaFalha(resultado.motivo) ?? resultado.motivo);
+    opcoes.forEach((opcao, indice) => { opcao.disabled = antes[indice]; });
+    if (regiao.isConnected) regiao.replaceChildren(faixa(frase, tomDaRecusa(resultado.motivo)));
+    else avisar(frase);
+    estado.sincronizarAgora();
+  };
+
+  // O motivo de quem não pode ficar com o dia é o da própria decisão: a frase da opção é a que a recusa diria.
+  const motivo = (pessoa) => mudarDiasLivre(documento, { [chave]: pessoa }, agora, SEM_GRAVAR, escalas).motivo;
+  const itens = [
+    ...pessoasAtivas(documento).map((pessoa) => opcaoDoDia({
+      pessoa, rotulo: pessoa.nome, motivo: motivo(pessoa.id), escolhida: pessoa.id === dono, aoEscolher: () => escolher(pessoa.id),
+    })),
+    opcaoDoDia({ pessoa: null, rotulo: 'Ninguém', motivo: null, escolhida: dono === null, aoEscolher: () => escolher(null) }),
+  ];
+  for (const item of itens) opcoes.push(item.querySelector('button'));
+  return h('section', { class: 'secao' },
+    h('h3', { class: 'secao-titulo' }, 'Quem fica com o celular'),
+    h('p', { class: 'apoio-texto' }, 'Com a Escala livre, a mudança vale na hora, sem o aceite dos colegas.'),
+    h('ul', { class: 'lista-pessoas', id: 'dia-escolha-livre' }, itens),
+    // A região e a ação são UM item da grade: vazia, a região não abre uma folga a mais.
+    h('div', {}, regiao, h('div', { class: 'acoes' },
+      botao({ rotulo: 'Cancelar', peso: 'discreto', aoClicar: () => mudarModo('dia') }))));
+}
+
+/**
+ * O conteúdo da folha, lido do documento de agora. No modo 'mudar', a escolha
+ * da Escala livre toma o lugar das ações.
+ */
+function conteudoDoDia(ctx, chave, fechar, corpo, { modo, mudarModo }) {
   const { estado } = ctx;
   const agora = new Date();
   const documento = estado.documento;
   const dono = pessoaDoDia(documento, chave);
   const encerrado = diaEncerrado(chave, agora, ajustesDe(documento).horaPassagem);
   const admin = adminAtivo(ctx);
+  const livre = !admin && !encerrado && podeVer(ctx, 'livre');
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   const ausentes = ausentesDoDia(documento, chave);
   const feriado = feriadoDoDia(documento, chave);
-  const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora);
-  return [
+  const pedidos = encerrado ? [] : pedidosDoDia(documento, chave, agora, eu?.id ?? null, escalasDeFora(ctx));
+  const informacoes = [
     h('p', { class: 'corpo-texto' }, dono ? `Neste dia: ${nomeDe(documento, dono)}.` : 'Ninguém escalado neste dia.'),
     encerrado && h('p', { class: 'apoio-texto' }, admin
       ? 'Este dia já passou. Com o modo administrador ativo, você pode editar o histórico.'
       : 'Este dia já passou, e fica como está na escala.'),
     feriado !== null && h('p', { class: 'corpo-texto' }, `${fraseDoFeriado(feriado)}.`),
     ausentes.length > 0 && h('p', { class: 'corpo-texto' }, `Ausentes neste dia: ${ausentes.join(', ')}.`),
+  ];
+  if (livre && modo === 'mudar') return [...informacoes, escolhaLivre(ctx, chave, { documento, dono, agora, fechar, mudarModo })];
+  return [
+    ...informacoes,
     pedidosNoDia(documento, pedidos, eu?.id ?? null),
     !encerrado && propostaNoDia(documento, chave, dono),
     !encerrado && acoesDoDia(ctx, chave, { documento, dono, eu, pedidos, agora, fechar, corpo }),
+    livre && botaoDeMudar(mudarModo),
     admin && edicaoDeAdmin(ctx, chave, { documento, dono, fechar }),
   ];
 }
@@ -246,8 +360,21 @@ export function abrirDia(ctx, chave) {
     desenhar();
   };
   let fechar = () => {};
+  /** 'dia', a folha do dia, ou 'mudar', a escolha da Escala livre. */
+  let modo = 'dia';
+  // Trocar de modo redesenha a folha, e o botão tocado sai do ar: o foco vai para a escolha, ou de volta ao botão.
+  const mudarModo = (novo) => {
+    modo = novo;
+    desenhar();
+    const alvo = modo === 'mudar'
+      ? corpo.querySelector('#dia-escolha-livre button[aria-pressed="true"]:not(:disabled)')
+        ?? corpo.querySelector('#dia-escolha-livre button:not(:disabled)')
+        ?? corpo.querySelector('.acoes button')
+      : document.getElementById(ID_DE_MUDAR);
+    alvo?.focus();
+  };
   function desenhar() {
-    preencher(corpo, conteudoDoDia(ctx, chave, fechar, corpo));
+    preencher(corpo, conteudoDoDia(ctx, chave, fechar, corpo, { modo, mudarModo }));
   }
   estado.addEventListener('mudou', aoMudar);
   abrirFolha({

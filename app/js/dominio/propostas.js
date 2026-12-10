@@ -42,7 +42,9 @@
  *     troca voltaria a valer para a versão que a desfaz (o mês substituído
  *     com os dias de antes), e a troca seria desfeita sem quem trocou ver.
  * Nada é apagado: o aceite velho continua gravado e só deixa de contar. Quem
- * salva ou edita uma versão conta como tendo aceitado. Quem aceita pode
+ * salva ou edita uma versão conta como tendo aceitado, se os dias que passam
+ * a ser dele passam na conferência das outras equipes (motivoDoAceite, a
+ * mesma do aceite explícito). Quem aceita pode
  * mandar os dias que a tela mostrou (`diasVistos`): se a proposta mudou desde
  * então, nada é gravado.
  *
@@ -97,6 +99,7 @@ import { sugerirEscala } from './justica.js';
 import { mesmoConteudo } from './mesclagem.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula, tituloDoMes } from './textos.js';
+import { motivoDeFora, ocupacaoDeFora } from './vinculos.js';
 
 /** O valor de uma chave própria do mapa, ou undefined. */
 function proprio(mapa, chave) {
@@ -174,20 +177,40 @@ function aceitou(documento, mes, proposta, pessoa) {
 
 /**
  * Grava a versão `dias` da proposta do mês (null: a versão gravada fica) e o
- * aceite do autor a ela, se o dele ainda não vale. Só o que muda é carimbado:
- * sem nada a gravar, devolve o próprio documento.
+ * aceite do autor a ela, se o dele ainda não vale e se `aceitar` (veja
+ * motivoDoAceite). Só o que muda é carimbado: sem nada a gravar, devolve o
+ * próprio documento.
  */
-function gravarVersao(documento, mes, dias, base, autor, carimbo) {
+function gravarVersao(documento, mes, dias, base, autor, carimbo, aceitar = true) {
   const { t, por } = carimbo;
   const propostas = dias === null
     ? documento.propostas
     : { ...documento.propostas, [mes]: { autor, dias, base, estado: 'pendente', t, por } };
   const versao = propostas[mes];
-  const aceites = aceitou(documento, mes, versao, autor)
+  const aceites = !aceitar || aceitou(documento, mes, versao, autor)
     ? documento.aceites
     : { ...documento.aceites, [chaveDoAceite(mes, autor)]: { dias: diasDaPessoa(versao.dias, autor), t, por } };
   if (propostas === documento.propostas && aceites === documento.aceites) return documento;
   return { ...documento, propostas, aceites };
+}
+
+/**
+ * Por que o aceite de `pessoa` à versão `dias` do mês não vale, olhando as
+ * outras equipes dela (vinculos.js): os dias dela na versão que a efetivação
+ * gravaria (os não encerrados que ainda não são dela na escala aceita) e que
+ * cruzam com o plantão dela lá, ou estão numa equipe que o aparelho não lê.
+ * null quando vale. É a mesma conferência no aceite explícito
+ * (aceitarProposta) e no aceite de quem grava ou edita a proposta
+ * (salvarProposta, editarDiaDaProposta): sem ela neste, quem refaz ou edita a
+ * proposta aceitaria, sem a conferência, o dia que outra pessoa lhe deu, e a
+ * efetivação o gravaria.
+ */
+function motivoDoAceite(documento, pessoa, dias, agora, escalas) {
+  const { horaPassagem } = ajustesDe(documento);
+  const muda = Object.fromEntries(diasDaPessoa(dias, pessoa)
+    .filter((dia) => !diaEncerrado(dia, agora, horaPassagem) && aceitaNoDia(documento, dia) !== pessoa)
+    .map((dia) => [dia, pessoa]));
+  return motivoDeFora(documento, muda, escalas, pessoa);
 }
 
 /**
@@ -265,16 +288,22 @@ export function envolvidos(documento, mes) {
  * não é carimbada de novo e o autor dela continua o mesmo; só o aceite de
  * quem salva é gravado, se o dele ainda não vale. Sem mudança nenhuma (o
  * toque duplo), devolve o próprio documento.
+ *
+ * O aceite de quem salva só é gravado se os dias que passam a ser dele passam
+ * na conferência das outras equipes (motivoDoAceite, com `escalas`); senão a
+ * proposta é gravada assim mesmo, e ele fica entre os que faltam aceitar: o
+ * aceite explícito dele diz o motivo.
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Record<string, string|null>} dias cada dia do mês, e só eles: id de uma pessoa do documento, ou null
  * @param {string} autor quem salva: uma pessoa do documento
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {object} documento novo, ou o recebido quando nada muda
  * @throws {TypeError} se o mês não existe, se `dias` não cobre o mês, ou se uma pessoa (ou o autor) não é do documento
  */
-export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
+export function salvarProposta(documento, mes, dias, autor, agora, carimbo, escalas = []) {
   conferirMes(mes);
   if (!pessoaConhecida(documento, autor)) throw new TypeError(`Autor desconhecido: ${String(autor)}`);
   const doMes = diasDoMes(mes);
@@ -295,7 +324,8 @@ export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
   const anterior = propostaDe(documento, mes);
   const mesmaVersao = anterior?.estado === 'pendente'
     && mesmoConteudo(anterior.dias, proposto) && mesmoConteudo(anterior.base, aceita);
-  return gravarVersao(documento, mes, mesmaVersao ? null : proposto, aceita, autor, carimbo);
+  const aceitar = motivoDoAceite(documento, autor, proposto, agora, escalas) === null;
+  return gravarVersao(documento, mes, mesmaVersao ? null : proposto, aceita, autor, carimbo, aceitar);
 }
 
 /**
@@ -326,9 +356,11 @@ export function salvarProposta(documento, mes, dias, autor, agora, carimbo) {
  * @param {string} autor quem edita: o "eu" do aparelho
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
+ *   (vinculos.js): quem está de plantão lá num horário que cruza o dia não fica com ele
  * @returns {{documento: object, motivo: string|null}} motivo null quando a edição vale (gravada, ou sem nada a mudar)
  */
-export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, carimbo) {
+export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, carimbo, escalas = []) {
   const recusa = (motivo) => ({ documento, motivo });
   if (!ehMes(mes)) return recusa('Escolha um mês do calendário.');
   const [ano, numero] = mes.split('-').map(Number);
@@ -343,13 +375,16 @@ export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, c
     return recusa(`A escala de ${doMes} mudou depois desta proposta. Refaça a proposta antes de editar.`);
   }
   if (diaEncerrado(dia, agora, ajustesDe(documento).horaPassagem)) return recusa(`${maiuscula(diaCurto(dia))} já passou.`);
-  const impedido = validarDiaDaProposta(documento, dia, pessoa, autor);
+  const impedido = validarDiaDaProposta(documento, dia, pessoa, autor, escalas);
   if (impedido) {
     const proprioAusente = pessoa === autor && estaAusente(documento, pessoa, dia);
     return recusa(`${impedido} ${proprioAusente ? 'Cancele a ausência ou escolha' : 'Escolha'} outra pessoa para este dia.`);
   }
   if (noMapa(proposta.dias, dia) === pessoa) return { documento, motivo: null };
-  return { documento: gravarVersao(documento, mes, { ...proposta.dias, [dia]: pessoa }, aceita, autor, carimbo), motivo: null };
+  // O aceite de quem edita cobre todos os dias dele na versão nova: só vale se eles passam na conferência de fora.
+  const nova = { ...proposta.dias, [dia]: pessoa };
+  const aceitar = motivoDoAceite(documento, autor, nova, agora, escalas) === null;
+  return { documento: gravarVersao(documento, mes, nova, aceita, autor, carimbo, aceitar), motivo: null };
 }
 
 /**
@@ -366,8 +401,12 @@ export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, c
  * falta do argumento (undefined) dispensa a conferência: uma lista que não é
  * de dias não confere com nada.
  *
- * `agora` não entra na conta, porque o aceite vale pelos dias e não pela
- * hora; está na assinatura para ela ser a das outras decisões.
+ * `agora` só entra na conferência das outras equipes (vinculos.js): o aceite
+ * recusa, com a frase da tela, o dia que a efetivação gravaria para a pessoa
+ * (os dela, não encerrados, que ainda não são dela na escala aceita) e que
+ * cruza com o plantão dela em outra equipe, ou numa equipe que o aparelho não
+ * lê. O dia que já é dela na escala aceita não é conferido: a efetivação não o
+ * grava, e o conflito antigo aparece na faixa (conflitosEntreEquipes).
  *
  * Motivos (com o documento recebido, sem mudança): 'mes-invalido';
  * 'sem-proposta'; 'efetiva' ou 'descartada', o estado da proposta que não está
@@ -380,9 +419,10 @@ export function editarDiaDaProposta(documento, mes, dia, pessoa, autor, agora, c
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
  * @param {string[]} [diasVistos] os dias da pessoa que a tela mostrou
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {{documento: object, motivo: string|null}} motivo null quando o aceite vale
  */
-export function aceitarProposta(documento, mes, pessoa, agora, carimbo, diasVistos) {
+export function aceitarProposta(documento, mes, pessoa, agora, carimbo, diasVistos, escalas = []) {
   if (!ehMes(mes)) return { documento, motivo: 'mes-invalido' };
   const proposta = propostaDe(documento, mes);
   if (!proposta) return { documento, motivo: 'sem-proposta' };
@@ -391,6 +431,8 @@ export function aceitarProposta(documento, mes, pessoa, agora, carimbo, diasVist
   const seus = diasDaPessoa(proposta.dias, pessoa);
   if (diasVistos !== undefined && !mesmoConteudo(listaDeDias(diasVistos), seus)) return { documento, motivo: 'mudou' };
   if (aceitou(documento, mes, proposta, pessoa)) return { documento, motivo: null };
+  const deFora = motivoDoAceite(documento, pessoa, proposta.dias, agora, escalas);
+  if (deFora) return { documento, motivo: deFora };
   const aceite = { dias: seus, t: carimbo.t, por: carimbo.por };
   return { documento: { ...documento, aceites: { ...documento.aceites, [chaveDoAceite(mes, pessoa)]: aceite } }, motivo: null };
 }
@@ -506,27 +548,32 @@ export function efetivarPropostas(documento, agora, carimbo) {
  *
  * Uma substituição é `{dia, de, para, motivo}`: `de` é quem a fusão dava ao
  * dia; `para` é quem a sugestão pôs nele, ou null quando todos estão ausentes
- * nele; `motivo` diz por que `de` não podia: 'ausente' (ausente nesse dia) ou
+ * nele; `motivo` diz por que `de` não podia: 'ausente' (ausente nesse dia),
  * 'fora-do-revezamento' (saiu do revezamento, ou é um id que não é de ninguém
- * do revezamento).
+ * do revezamento) ou 'outra-equipe' (está de plantão em outra equipe num
+ * horário que cruza o dia, com `equipe`, o nome dela: vinculos.js).
  * @param {object} documento
  * @param {string} mes "AAAA-MM"
  * @param {Date} agora
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {{dias: Record<string, string|null>, choques: Array<{dia: string, proposta: string|null, escala: string|null}>,
- *   substituicoes: Array<{dia: string, de: string, para: string|null, motivo: 'ausente'|'fora-do-revezamento'}>}|null}
+ *   substituicoes: Array<{dia: string, de: string, para: string|null, motivo: 'ausente'|'fora-do-revezamento'|'outra-equipe',
+ *   equipe?: string}>}|null}
  *   null quando o mês não tem proposta pendente; as listas vêm em ordem de dia
  * @throws {TypeError} se o mês não existe
  */
-export function rebasearProposta(documento, mes, agora) {
+export function rebasearProposta(documento, mes, agora, escalas = []) {
   conferirMes(mes);
   const proposta = propostaDe(documento, mes);
   if (proposta?.estado !== 'pendente') return null;
   const { horaPassagem } = ajustesDe(documento);
   const ordem = ordemDoRodizio(documento);
+  const doMes = diasDoMes(mes);
+  const { onde } = ocupacaoDeFora(documento, escalas, doMes[0], doMes.at(-1));
   const fixos = {};
   const choques = [];
   const impedidos = [];
-  for (const dia of diasDoMes(mes)) {
+  for (const dia of doMes) {
     // O dia encerrado não entra nos fixos: a sugestão o copia da escala aceita.
     if (diaEncerrado(dia, agora, horaPassagem)) continue;
     const [base, proposto] = [noMapa(proposta.base, dia), noMapa(proposta.dias, dia)];
@@ -537,13 +584,16 @@ export function rebasearProposta(documento, mes, agora) {
     if (aceita !== base && proposto !== base && proposto !== aceita) choques.push({ dia, proposta: proposto, escala: aceita });
     const fundido = fundir(base, proposto, aceita);
     const motivo = impedimento(documento, ordem, dia, fundido);
-    if (motivo === null) fixos[dia] = fundido;
-    else impedidos.push({ dia, de: fundido, motivo });
+    const equipe = motivo === null && fundido !== null ? onde.get(dia)?.get(fundido) ?? null : null;
+    if (motivo !== null) impedidos.push({ dia, de: fundido, motivo });
+    else if (equipe !== null) impedidos.push({ dia, de: fundido, motivo: 'outra-equipe', equipe });
+    else fixos[dia] = fundido;
   }
-  // Os fixos já passaram por `impedimento`, a regra que a sugestão também confere (no revezamento e sem ausência); os
-  // avisos dela ficam de fora: quem não podia está em `substituicoes`.
-  const { dias } = sugerirEscala(documento, mes, agora, fixos);
-  const substituicoes = impedidos.map(({ dia, de, motivo }) => ({ dia, de, para: dias[dia], motivo }));
+  // Os fixos já passaram por `impedimento` e pelo plantão de fora, as regras que a sugestão também confere (no
+  // revezamento, sem ausência e sem plantão que cruza lá); os avisos dela ficam de fora: quem não podia está em
+  // `substituicoes`.
+  const { dias } = sugerirEscala(documento, mes, agora, fixos, escalas);
+  const substituicoes = impedidos.map(({ dia, de, motivo, equipe }) => ({ dia, de, para: dias[dia], motivo, ...(equipe ? { equipe } : {}) }));
   return { dias, choques, substituicoes };
 }
 
@@ -560,13 +610,16 @@ export function rebasearProposta(documento, mes, agora) {
  * @param {string} dia a chave do dia
  * @param {string|null} pessoa
  * @param {string} [quemLe] o "eu" do aparelho, se a frase é para ele
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho:
+ *   a pessoa que pode ficar com o dia aqui ainda não fica se está de plantão lá num horário que cruza, ou numa equipe
+ *   que o aparelho não lê (vinculos.js, motivoDeFora, com a frase de lá)
  * @returns {string|null}
  * @throws {TypeError} se o dia não existe
  */
-export function validarDiaDaProposta(documento, dia, pessoa, quemLe) {
+export function validarDiaDaProposta(documento, dia, pessoa, quemLe, escalas = []) {
   if (!ehChave(dia)) throw new TypeError(`Dia inválido: ${String(dia)}`);
   const motivo = impedimento(documento, ordemDoRodizio(documento), dia, pessoa);
-  if (motivo === null) return null;
+  if (motivo === null) return pessoa === null ? null : motivoDeFora(documento, { [dia]: pessoa }, escalas, quemLe ?? null);
   const propria = pessoa === quemLe && pessoaConhecida(documento, pessoa);
   const nome = propria ? 'Você' : (pessoaConhecida(documento, pessoa) && documento.pessoas[pessoa].nome) || 'Essa pessoa';
   if (motivo === 'fora-do-revezamento') return `${nome} não está no revezamento.`;

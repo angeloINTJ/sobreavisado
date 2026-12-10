@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
+import { acessoDaLicenca, definirAcesso } from '../app/js/dominio/acessos.js';
 import { ficarComDia, registrarConvite, revogarConvite, salvarPessoa } from '../app/js/dominio/edicao.js';
 import { documentoVazio } from '../app/js/dominio/escala.js';
 import { criarPedido } from '../app/js/dominio/pedidos.js';
@@ -163,7 +164,7 @@ test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isola
   await assert.rejects(() => equipes.remover('principal'), /pelo menos uma equipe/);
 
   // Garante que documentoVazio continua sendo a base sem erro.
-  assert.equal(documentoVazio().formato, 7);
+  assert.equal(documentoVazio().formato, 8);
 });
 
 test('convite pessoal valida e trava eu nas duas equipes e sobrevive ao recarregamento', async () => {
@@ -278,6 +279,36 @@ test('convite com perms persiste permissoes na equipe principal e restringe equi
   await recarregado.carregar();
   assert.deepEqual(recarregado.permissoes(), ['escala', 'widget']);
   assert.deepEqual(recarregado.permissoes(predial.id), []);
+});
+
+// Controles negativos: o uso que cria o registro do convite na equipe extra sem a marca de extra (a linha do convite e
+// "Mudar acesso" diriam "participa" a quem só consulta) ou sem o Modo administrador que a entrada levou; e a entrada
+// que não leva à extra o administrador do principal (permissoesDaExtra devolvendo []).
+test('convite com equipe extra: a entrada leva o administrador do principal, e o uso a registra como o link deu', async () => {
+  const github = criarGitHubFalso();
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const equipes = new Equipes({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+  await equipes.entrarComConvite({
+    ...origemA.conexao, id: 'cid-extra', equipe: 'Eletrônica', pessoa: 'e1', pessoaNome: 'Ana Lima', perms: ['widget', 'admin'],
+    ver: [{ ...origemB.conexao, equipe: 'Predial', id: 'cid-extra' }],
+  });
+  const [eletronica, predial] = ['Eletrônica', 'Predial'].map((nome) => equipes.todas.find((entrada) => entrada.nome === nome));
+  assert.equal(equipes.ehSomenteLeitura(predial.id), true);
+  assert.deepEqual(equipes.permissoes(predial.id), ['admin'], 'a extra leva o administrador do principal');
+
+  // A Predial não tinha o registro do convite (quem convidou só a consultava): o uso o cria, com a marca de extra.
+  const naExtra = predial.estado.documento.convites['cid-extra'];
+  assert.deepEqual({ nome: naExtra.nome, pessoa: naExtra.pessoa, perms: naExtra.perms }, { nome: 'Ana Lima (consulta)', pessoa: null, perms: ['admin'] });
+  assert.deepEqual(acessoDaLicenca(predial.estado.documento, 'cid-extra'), { somenteLeitura: true, perms: ['admin'], registrado: false });
+  assert.deepEqual(acessoDaLicenca(eletronica.estado.documento, 'cid-extra'), { somenteLeitura: false, perms: ['widget', 'admin'], registrado: false });
 });
 
 test('convite superAdmin libera todas as equipes, destrava usuario e rebaixariaAcesso detecta rebaixamento', async () => {
@@ -461,4 +492,170 @@ test('Equipes: revogar convite multi-equipe remove todas as equipes do convite e
   assert.equal(equipes.permissoes(), null);
   assert.equal(equipes.ehSomenteLeitura(), false);
   assert.match(equipes.avisoRevogacao, /Frota/);
+});
+
+// Controles negativos: permissoes() e ehSomenteLeitura() lendo só o guardado na entrada (a mudança do emissor nunca
+// chega), ou o Super administrador seguindo o registro (perderia o acesso total).
+test('Equipes: o acesso mudado pelo emissor chega ao aparelho na sincronia, em cada equipe do convite', async () => {
+  const github = criarGitHubFalso();
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '5511999990001' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '5511999990002' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+
+  const armazem = new ArmazemNaMemoria();
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(3000) });
+  await equipes.carregar();
+  await equipes.entrarComConvite({
+    ...origemA.conexao,
+    id: 'conv1',
+    equipe: 'Eletrônica',
+    perms: ['widget', 'escala'],
+    ver: [{ ...origemB.conexao, equipe: 'Predial' }],
+  });
+  const predial = equipes.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.deepEqual(equipes.permissoes(), ['escala', 'widget'], 'antes, o guardado na entrada');
+  assert.equal(equipes.ehSomenteLeitura(predial.id), true);
+
+  await origemA.sincronizarAgora();
+  await origemA.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: ['montar', 'livre', 'widget'] }, c));
+  await origemA.sincronizarAgora();
+  await origemB.sincronizarAgora();
+  await origemB.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: ['livre'] }, c));
+  await origemB.sincronizarAgora();
+  await equipes.sincronizarTodas();
+
+  assert.deepEqual(equipes.permissoes(), ['montar', 'livre', 'widget']);
+  assert.equal(equipes.ehSomenteLeitura(predial.id), false, 'a Predial passou de consulta a participa');
+  assert.deepEqual(equipes.permissoes(predial.id), ['livre']);
+  assert.deepEqual(equipes.porId(predial.id).permissoes, ['livre'], 'porId e todas mostram o acesso que vale');
+  assert.equal(equipes.todas.find((entrada) => entrada.id === predial.id).somenteLeitura, false);
+
+  await origemA.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: true, perms: [] }, c));
+  await origemA.sincronizarAgora();
+  await equipes.sincronizarTodas();
+  assert.equal(equipes.ehSomenteLeitura(), true, 'e volta a consulta');
+  assert.equal(equipes.rebaixariaAcesso({ ...origemA.conexao, perms: ['widget'] }), false,
+    'abrir um convite com mais do que a consulta de agora não é rebaixar');
+
+  const recarregado = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date(4000) });
+  await recarregado.carregar();
+  assert.equal(recarregado.ehSomenteLeitura(), true, 'o acesso vem da cópia guardada da escala, ao reabrir');
+
+  equipes.superAdmin = true;
+  assert.equal(equipes.permissoes(), null);
+  assert.equal(equipes.ehSomenteLeitura(), false);
+  assert.equal(equipes.ativa.permissoes, null, 'todas, ativa e porId também mostram o acesso total do Super administrador');
+  assert.equal(equipes.ativa.somenteLeitura, false);
+  assert.equal(equipes.porId(predial.id).permissoes, null);
+  assert.ok(equipes.todas.every((entrada) => entrada.permissoes === null && entrada.somenteLeitura === false));
+});
+
+// ---------------------------------------------------------------- Pessoas em mais de uma equipe (formato 8)
+
+/** Um aparelho com Eletrônica e Predial ligadas ao mesmo GitHub falso, e a mesma pessoa (id `bruno`) nas duas. */
+async function duasEquipesComBruno({ armazem = new ArmazemNaMemoria(), github = criarGitHubFalso() } = {}) {
+  const equipes = new Equipes({ armazem, fetch: github.fetch, relogio: () => new Date('2026-12-03T12:00:00') });
+  await equipes.carregar();
+  await equipes.renomear('principal', 'Eletrônica');
+  await equipes.estado.editar((doc, c) => salvarPessoa(doc, 'bruno', { nome: 'Bruno Reis', telefone: '' }, c));
+  await equipes.estado.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+  const eletronica = equipes.ativa;
+  const predial = await equipes.criar('Predial');
+  await equipes.estado.editar((doc, c) => salvarPessoa(doc, 'bruno', { nome: 'Bruno R.', telefone: '' }, c));
+  await equipes.estado.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+  return { equipes, github, armazem, eletronica: equipes.porId(eletronica.id), predial: equipes.porId(predial.id) };
+}
+
+// Controles negativos: devolver a cópia local mesmo depois de uma rodada que não conseguiu lê-la (falha aberta), ou
+// tratar a falta de rede como ilegível (sem rede, nada com a outra equipe poderia ser montado).
+test('Equipes: as escalas de fora são as outras equipes ligadas, e a que não se conseguiu ler vem sem documento', async () => {
+  const { equipes, github, eletronica, predial } = await duasEquipesComBruno();
+  const local = await equipes.criar('Sem GitHub');
+  const escalas = equipes.escalasDeFora(eletronica.id);
+  assert.deepEqual(escalas.map(({ equipe, nome }) => ({ equipe, nome })),
+    [{ equipe: `${github.dados.dono}/${github.dados.repo}/predial.json`, nome: 'Predial' }], 'nem a própria, nem a que não está ligada');
+  assert.equal(escalas[0].documento, predial.estado.documento);
+  assert.equal(equipes.escalasDeFora(local.id).length, 2);
+  for (const tipo of ['rede', 'limite', 'conflito', 'inesperado']) {
+    predial.estado.sincronia = { ...predial.estado.sincronia, erro: { tipo, mensagem: tipo } };
+    assert.equal(equipes.escalasDeFora(eletronica.id)[0].documento, predial.estado.documento, `${tipo}: passa sozinho, e vale a última leitura boa`);
+  }
+  for (const tipo of ['ErroDeCifra', 'ErroDeFormato', 'token', 'permissao', 'nao-encontrado', 'revogado', 'ErroDeConviteUsado']) {
+    predial.estado.sincronia = { ...predial.estado.sincronia, erro: { tipo, mensagem: tipo } };
+    assert.equal(equipes.escalasDeFora(eletronica.id)[0].documento, null, tipo);
+  }
+});
+
+// Controles negativos: não reconciliar depois da sincronia (as marcas só viriam com a tela de adicionar), ou reconciliar
+// gravando de novo a marca que já está (cada sincronia carimbaria as marcas outra vez).
+// O laço da reconciliação é impedido em `estado.editar` (a edição que não muda nada não avisa; tests/estado.test.mjs); o
+// limite de tempo segura o runner se ele voltar.
+test('Equipes: a sincronia grava a marca de quem está nas duas escalas, nos dois documentos, uma vez só', { timeout: 10_000 }, async () => {
+  const { equipes, github, eletronica, predial } = await duasEquipesComBruno();
+  const [arquivoE, arquivoP] = ['eletronica.json', 'predial.json'].map((caminho) => `${github.dados.dono}/${github.dados.repo}/${caminho}`);
+  await equipes.sincronizarTodas();
+  assert.deepEqual(eletronica.estado.documento.vinculos[`bruno/${arquivoP}`], {
+    nome: 'Predial', pessoa: 'bruno', ativo: true, t: eletronica.estado.documento.vinculos[`bruno/${arquivoP}`].t,
+    por: eletronica.estado.aparelho.id,
+  });
+  assert.equal(predial.estado.documento.vinculos[`bruno/${arquivoE}`].pessoa, 'bruno');
+  assert.equal(predial.estado.documento.vinculos[`bruno/${arquivoE}`].nome, 'Eletrônica');
+  const [antesE, antesP] = [eletronica.estado.documento, predial.estado.documento];
+  await equipes.reconciliarVinculos();
+  assert.equal(eletronica.estado.documento, antesE, 'nada a gravar na segunda vez');
+  assert.equal(predial.estado.documento, antesP);
+});
+
+// Controles negativos: preencher o "eu" do Super administrador (ele não fica preso a uma pessoa), não travar quando a
+// origem é travada, ou deixar travado o "eu" vazio de quem passou de consulta a participa.
+test('Equipes: quem usa o aparelho numa equipe passa a ser a mesma pessoa na outra, e a consulta que vira participa destrava', async () => {
+  const { equipes, eletronica, predial } = await duasEquipesComBruno();
+  await eletronica.estado.definirEu('bruno', { travar: true });
+  assert.equal(predial.estado.aparelho.eu, null);
+  equipes.superAdmin = true;
+  await equipes.ajustarIdentidades();
+  assert.equal(predial.estado.aparelho.eu, null, 'o Super administrador não fica preso a uma pessoa');
+  equipes.superAdmin = false;
+  await equipes.ajustarIdentidades();
+  assert.equal(predial.estado.aparelho.eu, 'bruno');
+  assert.equal(predial.estado.aparelho.euTravado, true, 'travado, porque na Eletrônica é travado');
+
+  const github = criarGitHubFalso();
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+  const convidado = new Equipes({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(3000) });
+  await convidado.carregar();
+  await convidado.entrarComConvite({ ...origemA.conexao, id: 'conv1', equipe: 'Eletrônica', ver: [{ ...origemB.conexao, equipe: 'Predial' }] });
+  const consulta = convidado.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.deepEqual([consulta.estado.aparelho.eu, consulta.estado.aparelho.euTravado], [null, true], 'a consulta entra travada');
+  await origemB.sincronizarAgora();
+  await origemB.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: [] }, c));
+  await origemB.sincronizarAgora();
+  await convidado.sincronizarTodas();
+  assert.equal(convidado.ehSomenteLeitura(consulta.id), false);
+  assert.deepEqual([consulta.estado.aparelho.eu, consulta.estado.aparelho.euTravado], [null, false], 'participa: escolhe quem usa');
+});
+
+// Controle negativo: sincronizarOutras que não sincroniza a outra equipe (a decisão conferiria uma cópia velha de lá).
+test('Equipes: sincronizar as outras traz a escala nova de lá antes de decidir aqui', async () => {
+  const { equipes, github, eletronica, predial } = await duasEquipesComBruno();
+  await equipes.sincronizarTodas();
+  const outroAparelho = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date('2026-12-03T13:00:00') });
+  await outroAparelho.carregar();
+  await outroAparelho.entrarComConvite({ ...predial.estado.conexao, app: 'https://ex.test/app/' });
+  await outroAparelho.editar((doc, c) => salvarPessoa(doc, 'nova', { nome: 'Nova Pessoa', telefone: '' }, c));
+  await outroAparelho.sincronizarAgora();
+  assert.equal(Object.hasOwn(predial.estado.documento.pessoas, 'nova'), false);
+  await equipes.sincronizarOutras(eletronica.id);
+  assert.equal(Object.hasOwn(predial.estado.documento.pessoas, 'nova'), true);
 });

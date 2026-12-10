@@ -73,6 +73,16 @@
  * O mês passa por ehMes antes de virar chave: "2027-13" ou "constructor"
  * abrem "Proposta não encontrada", não uma tela quebrada.
  *
+ * AS OUTRAS EQUIPES
+ * -----------------
+ * Uma pessoa pode estar também na escala de outra equipe (dominio/vinculos.js),
+ * e não fica de sobreaviso nas duas ao mesmo tempo. Aceitar, editar um dia e
+ * refazer recebem as escalas de fora deste aparelho (ui/vinculo.js), lidas
+ * dentro da transformação, e antes de gravar a tela sincroniza as outras
+ * equipes. Quando alguém do revezamento está numa equipe que este aparelho não
+ * lê (bloqueioDoMes), o Refazer fica desabilitado, com a frase que pede a
+ * consulta junto dele, e o painel do saldo mostra a mesma frase numa faixa.
+ *
  * O AVISO QUE SOBREVIVE AO REDESENHO
  * ----------------------------------
  * A tela não é um formulário: uma sincronia e o relógio a redesenham, e a
@@ -107,6 +117,7 @@ import {
   frasesDosConflitos, legendaDoCalendario, mesesDoConstrutor, nomeDoMes, partesDoMes, rotaDaProposta, rotaDoConstrutor, tituloDaChave,
 } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
+import { bloqueioDaEquipe, escalasDeFora, sincronizarOutras } from '../vinculo.js';
 import { enderecoDoApp } from './conexao.js';
 import { rotaDoMes } from './mes.js';
 
@@ -190,6 +201,15 @@ function marcarEmCurso(id, rotulo) {
   alvo.lastChild.textContent = rotulo;
 }
 
+/** O Refazer de volta ao ar, com o rótulo e o foco, depois de uma falha que não redesenhou a tela. */
+function devolverORefazer() {
+  const alvo = document.getElementById('proposta-refazer');
+  if (!alvo) return;
+  alvo.disabled = false;
+  alvo.lastChild.textContent = 'Refazer a proposta';
+  alvo.focus();
+}
+
 /**
  * Uma decisão recusada: a tela redesenhada (os botões voltam, e com 'mudou'
  * os dias são os novos), o foco nos dias de quem usa o aparelho, a frase do
@@ -218,6 +238,7 @@ function recusar(ctx, mes, motivo) {
  */
 async function aceitar(ctx, mes, diasVistos) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu || emCurso) return;
   const doMes = nomeDoMes(mes);
@@ -226,7 +247,10 @@ async function aceitar(ctx, mes, diasVistos) {
   marcarEmCurso('proposta-aceitar', 'Aceitando…');
   let resultado;
   try {
-    resultado = await estado.decidir((documento, carimbo, agora) => aceitarProposta(documento, mes, eu.id, agora, carimbo, diasVistos));
+    // O aceite confere o plantão de quem aceita nas outras equipes: a cópia delas fica a mais nova que dá para ter.
+    await sincronizarOutras(ctx, equipeId);
+    resultado = await estado.decidir((documento, carimbo, agora) => aceitarProposta(documento, mes, eu.id, agora, carimbo, diasVistos,
+      escalasDeFora(ctx, equipeId)));
   } catch (erro) {
     console.error(erro);
     resultado = { feito: false, motivo: null };
@@ -280,12 +304,13 @@ async function descartar(ctx, mes) {
  */
 async function editarDia(ctx, mes, dia, pessoa) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
   if (!eu) return;
   limparAviso();
   const agora = new Date();
   // Conferir antes evita gravar (e subir) um documento igual quando a edição é recusada.
-  const previa = editarDiaDaProposta(estado.documento, mes, dia, pessoa, eu.id, agora, { t: 0, por: '' });
+  const previa = editarDiaDaProposta(estado.documento, mes, dia, pessoa, eu.id, agora, { t: 0, por: '' }, escalasDeFora(ctx, equipeId));
   if (previa.motivo) {
     anunciar(mes, 'alerta', [previa.motivo]);
     return;
@@ -293,7 +318,7 @@ async function editarDia(ctx, mes, dia, pessoa) {
   let motivo = null;
   try {
     await estado.editar((documento, carimbo) => {
-      const resultado = editarDiaDaProposta(documento, mes, dia, pessoa, eu.id, agora, carimbo);
+      const resultado = editarDiaDaProposta(documento, mes, dia, pessoa, eu.id, agora, carimbo, escalasDeFora(ctx, equipeId));
       motivo = resultado.motivo;
       return resultado.documento;
     });
@@ -329,20 +354,37 @@ function fraseDoChoque(documento, { dia, proposta, escala }) {
  */
 async function refazer(ctx, mes) {
   const { estado } = ctx;
+  const equipeId = ctx.equipes?.ativa?.id;
   const eu = podeEditarEquipe(ctx) ? pessoaDoAparelho(estado) : null;
-  if (!eu) return;
+  if (!eu || emCurso) return;
   limparAviso();
   const agora = new Date();
   let refeita = null;
+  emCurso = { rota: rotaDaProposta(mes), acao: 'refazer' };
+  marcarEmCurso('proposta-refazer', 'Refazendo…');
   try {
+    // O Refazer tira dos dias quem está de plantão na outra equipe: a cópia dela fica a mais nova que dá para ter.
+    await sincronizarOutras(ctx, equipeId);
     await estado.editar((documento, carimbo) => {
-      refeita = rebasearProposta(documento, mes, agora);
-      return refeita ? salvarProposta(documento, mes, refeita.dias, eu.id, agora, carimbo) : documento;
+      const escalas = escalasDeFora(ctx, equipeId);
+      refeita = rebasearProposta(documento, mes, agora, escalas);
+      return refeita ? salvarProposta(documento, mes, refeita.dias, eu.id, agora, carimbo, escalas) : documento;
     });
   } catch (erro) {
     console.error(erro);
+    emCurso = null;
+    // A edição não foi guardada, e a tela não se redesenhou: o botão volta ao ar, com o foco.
+    devolverORefazer();
     anunciar(mes, 'perigo', [FALHA_AO_GUARDAR]);
     return;
+  } finally {
+    emCurso = null;
+  }
+  // A tela redesenhada pela edição desenhou o botão ainda em curso: se ele continua na tela, volta ao ar.
+  const refazerNaTela = document.getElementById('proposta-refazer');
+  if (refazerNaTela) {
+    refazerNaTela.disabled = Boolean(bloqueioDaEquipe(ctx));
+    refazerNaTela.lastChild.textContent = 'Refazer a proposta';
   }
   // Gravada a edição, a tela se redesenhou sem o botão tocado: o foco vai antes do aviso, que rola até ficar à vista.
   if (!refeita) {
@@ -430,6 +472,17 @@ function faixasDoEstado(ctx, mes, situacao, eu, primario) {
   const doMes = nomeDoMes(mes);
   const faixas = [];
   if (situacao.desatualizada || situacao.conflitos.length) {
+    // O mês travado (veja AS OUTRAS EQUIPES): o Refazer fica desabilitado, com a frase junto dele.
+    const bloqueio = eu ? bloqueioDaEquipe(ctx) : null;
+    const refazendo = emCurso?.rota === rotaDaProposta(mes) && emCurso.acao === 'refazer';
+    const refazerBotao = eu && botao({
+      rotulo: refazendo ? 'Refazendo…' : 'Refazer a proposta', peso: primario ? 'primario' : 'secundario', icone: 'sincronizar',
+      desabilitado: refazendo || Boolean(bloqueio), aoClicar: () => refazer(ctx, mes),
+    });
+    if (refazerBotao) {
+      refazerBotao.id = 'proposta-refazer';
+      if (bloqueio) refazerBotao.setAttribute('aria-describedby', 'proposta-bloqueio');
+    }
     const paragrafos = [];
     if (situacao.desatualizada) {
       paragrafos.push(h('p', {}, `A escala de ${doMes} mudou depois desta proposta. Refaça a proposta para levar a mudança a ela: até lá, ela não vale, não se edita nem se aceita.`));
@@ -442,7 +495,8 @@ function faixasDoEstado(ctx, mes, situacao, eu, primario) {
       );
     }
     faixas.push(faixa(h('div', { class: 'pilha-curta' }, paragrafos,
-      eu && botao({ rotulo: 'Refazer a proposta', peso: primario ? 'primario' : 'secundario', icone: 'sincronizar', aoClicar: () => refazer(ctx, mes) })), 'alerta'));
+      bloqueio && h('p', { id: 'proposta-bloqueio' }, bloqueio),
+      refazerBotao), 'alerta'));
   }
   if (situacao.pronta) {
     faixas.push(faixa(h('div', { class: 'pilha-curta' },

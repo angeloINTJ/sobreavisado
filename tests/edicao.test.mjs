@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, consumirConvite, definirDias, ficarComDia, ocultarConviteRevogado, ocultarConvitesRevogados,
+  atribuirDias, consumirConvite, definirDias, ficarComDia, mudarDiasLivre, ocultarConviteRevogado, ocultarConvitesRevogados,
   proximoCarimbo, registrarConvite, removerPessoa, reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos,
   salvarAjustes, salvarExportacao, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
@@ -406,4 +406,213 @@ test('edicao: registrarConvite guarda perms/equipesExtras e ocultarConviteRevoga
   assert.equal(ocultosTodos.convites['conv-2'].t, 220);
   assert.equal(ocultosTodos.convites['conv-3'].oculto, false);
   assert.equal(ocultarConvitesRevogados(ocultosTodos, { t: 230, por: 'eu' }), ocultosTodos);
+});
+
+// --- as outras equipes: ninguém fica de sobreaviso em duas ao mesmo tempo ---
+//
+// A pessoa daqui está também na equipe Predial quando o mesmo id aparece na escala lida de lá (vinculos.js). Aqui e lá
+// a passagem é às 08:00, e por isso só o mesmo dia cruza. O "agora" é o de antes: o 02 já acabou, e o 03 está em curso.
+// Cada teste traz, no comentário logo acima, o controle negativo: a mutação do código que o faz falhar.
+
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
+
+/** A escala lida da equipe Predial: os mesmos ids de pessoa, a passagem na hora dada e o plantão de lá ({dia: id}). */
+function daPredial(dias, hora = '08:00') {
+  return {
+    equipe: PREDIAL,
+    nome: 'Predial',
+    documento: {
+      ...base2(),
+      ajustes: { horaPassagem: hora, primeiroDia: 1, t: 1, por: 'x' },
+      dias: Object.fromEntries(Object.entries(dias).map(([dia, p]) => [dia, { p, t: 1, por: 'x' }])),
+    },
+  };
+}
+
+// Controle negativo: tirar de ficarComDia a conferência de motivoDeFora, ou chamá-la sem `pessoa` como quem lê (a frase
+// sairia com o nome dele, e não com "Você").
+test('edição: ficarComDia recusa o dia que cruza com o plantão da pessoa em outra equipe, falando com ela', () => {
+  const doc = congelar(base2());
+  // O 06 está vazio. O Bruno quer ficar com ele, e na Predial ele já está de plantão no 06.
+  assertRecusa(ficarComDia(doc, 'bruno', '2026-12-06', AGORA, C, [daPredial({ '2026-12-06': 'bruno' })]), doc,
+    'Você já está de sobreaviso na equipe Predial em dom, 6 de dez.');
+  // O plantão de lá de outra pessoa, o de outro dia e a falta das escalas deixam o dia livre para ele.
+  for (const escalas of [[daPredial({ '2026-12-06': 'carla' })], [daPredial({ '2026-12-07': 'bruno' })], []]) {
+    assert.equal(ficarComDia(doc, 'bruno', '2026-12-06', AGORA, C, escalas).motivo, null);
+  }
+  assert.equal(ficarComDia(doc, 'bruno', '2026-12-06', AGORA, C).motivo, null, 'sem o argumento das escalas, como antes');
+  // A ausência vem antes: a frase de quem marcou férias é a dela.
+  const ausente = base2Com((d) => { d.ausencias.a1 = ausenciaDe('bruno', '2026-12-06', '2026-12-06'); });
+  assertRecusa(ficarComDia(ausente, 'bruno', '2026-12-06', AGORA, C, [daPredial({ '2026-12-06': 'bruno' })]), ausente,
+    'Você marcou férias em dom, 6 de dez. Cancele a ausência para ficar com o dia.');
+});
+
+// Controle negativo: conferir também os dias encerrados quando vem `agora` (o administrador não corrigiria a história),
+// ou ignorar o `agora` (o dia que ainda não acabou passaria).
+test('edição: definirDias com `agora` confere só os dias que ainda não acabaram, e sem `agora` confere todos', () => {
+  const doc = congelar(base2());
+  // Na Predial o Bruno está de plantão no 02 (já acabou) e no 06 (ainda não acabou).
+  const escalas = [daPredial({ '2026-12-02': 'bruno', '2026-12-06': 'bruno' })];
+  const noDois = 'Bruno já está de sobreaviso na equipe Predial em qua, 2 de dez.';
+  const noSeis = 'Bruno já está de sobreaviso na equipe Predial em dom, 6 de dez.';
+  // Com `agora`, o administrador corrige a história: o 02 passa, mesmo cruzando.
+  const historia = definirDias(doc, { '2026-12-02': 'bruno' }, C, { agora: AGORA, escalas });
+  assert.equal(historia.motivo, null);
+  assert.deepEqual(historia.documento.dias['2026-12-02'], { p: 'bruno', t: 200, por: 'eu' });
+  // O 06 ainda não acabou e cruza: recusa, e o 02 que viria junto também fica sem gravar.
+  assertRecusa(definirDias(doc, { '2026-12-06': 'bruno' }, C, { agora: AGORA, escalas }), doc, noSeis);
+  assertRecusa(definirDias(doc, { '2026-12-02': 'bruno', '2026-12-06': 'bruno' }, C, { agora: AGORA, escalas }), doc, noSeis);
+  // Sem `agora`, todos contam: o encerrado também recusa.
+  assertRecusa(definirDias(doc, { '2026-12-02': 'bruno' }, C, { escalas }), doc, noDois);
+  assertRecusa(definirDias(doc, { '2026-12-06': 'bruno' }, C, { escalas }), doc, noSeis);
+});
+
+// Controle negativo: conferir também o dia que já era da pessoa, ou o que passa a ser de ninguém (resolver o conflito
+// que passou pela corrida entre dois arquivos ficaria recusado).
+test('edição: definirDias confere só os dias que mudam para uma pessoa: o que já era dela e o de ninguém passam', () => {
+  const doc = congelar(base2());
+  // O 04 já é do Bruno e, na Predial, ele está de plantão no 04.
+  const escalas = [daPredial({ '2026-12-04': 'bruno' })];
+  assert.deepEqual(definirDias(doc, { '2026-12-04': 'bruno' }, C, { escalas }), { documento: doc, motivo: null }, 'já era dele');
+  const limpo = definirDias(doc, { '2026-12-04': null }, C, { agora: AGORA, escalas });
+  assert.equal(limpo.motivo, null, 'tirar o dia dele é o jeito de resolver');
+  assert.deepEqual(limpo.documento.dias['2026-12-04'], { p: null, t: 200, por: 'eu' });
+  // Sem as opções, a chamada de antes continua valendo.
+  assert.equal(definirDias(doc, { '2026-12-06': 'bruno' }, C).motivo, null);
+});
+
+// Controle negativo: tirar de mudarDiasLivre a conferência do dia encerrado (o dia que já passou mudaria sem o administrador).
+test('edição: mudarDiasLivre recusa o dia encerrado, que acaba na passagem seguinte, e manda para o modo administrador', () => {
+  const doc = congelar(base2());
+  const passou = 'Qua, 2 de dez já passou. Só o modo administrador muda dias que já passaram.';
+  // O 02 é da Ana e já passou: nem outra pessoa nem ninguém entra nele.
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-02': 'bruno' }, AGORA, C), doc, passou);
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-02': null }, AGORA, C), doc, passou);
+  // O dia acaba na passagem seguinte, e não à meia-noite: o 06 está vazio e vale até 1 ms antes das 08:00 do 07.
+  const fim = fimDoDia('2026-12-06', '08:00');
+  assert.equal(mudarDiasLivre(doc, { '2026-12-06': 'bruno' }, new Date(fim.getTime() - 1), C).motivo, null, '1 ms antes do fim');
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-06': 'bruno' }, fim, C), doc,
+    'Dom, 6 de dez já passou. Só o modo administrador muda dias que já passaram.');
+  assert.equal(mudarDiasLivre(doc, { '2026-12-03': 'bruno' }, AGORA, C).motivo, null, 'o dia em curso ainda vale');
+});
+
+// Controle negativo: tirar a conferência do revezamento (quem saiu, ou um id que ninguém cadastrou, receberia o dia),
+// ou deixar o objeto vazio de mudanças lançar TypeError.
+test('edição: mudarDiasLivre recusa pessoa fora do revezamento, dia que não existe e o que não é um mapa de dias', () => {
+  const doc = congelar(base2());
+  const fora = 'Escolha uma pessoa do revezamento para dom, 6 de dez.';
+  for (const pessoa of ['velho', 'fantasma', 'constructor', '__proto__', 42, undefined]) {
+    assertRecusa(mudarDiasLivre(doc, { '2026-12-06': pessoa }, AGORA, C), doc, fora);
+  }
+  assertRecusa(mudarDiasLivre(doc, { '2026-02-30': 'bruno' }, AGORA, C), doc, 'Escolha dias que existam no calendário.');
+  for (const ruim of [null, undefined, 'texto', 7]) {
+    assertRecusa(mudarDiasLivre(doc, ruim, AGORA, C), doc, 'Nenhuma alteração para gravar.');
+  }
+});
+
+// Controle negativo: tirar a conferência da ausência (quem marcou férias receberia o dia).
+test('edição: mudarDiasLivre recusa quem está ausente nesse dia, na 3ª pessoa', () => {
+  const comAusencia = (registro) => base2Com((d) => { d.ausencias.a1 = registro; });
+  const ferias = comAusencia(ausenciaDe('bruno', '2026-12-06', '2026-12-06'));
+  assertRecusa(mudarDiasLivre(ferias, { '2026-12-06': 'bruno' }, AGORA, C), ferias, 'Bruno marcou férias em dom, 6 de dez.');
+  const indisponivel = comAusencia(ausenciaDe('bruno', '2026-12-05', '2026-12-06', 'indisponivel'));
+  assertRecusa(mudarDiasLivre(indisponivel, { '2026-12-06': 'bruno' }, AGORA, C), indisponivel,
+    'Bruno marcou que está indisponível em dom, 6 de dez.');
+  // A ausência cancelada, a de outra pessoa e a de outros dias não impedem.
+  for (const registro of [
+    ausenciaDe('bruno', '2026-12-06', '2026-12-06', 'ferias', true),
+    ausenciaDe('carla', '2026-12-06', '2026-12-06'),
+    ausenciaDe('bruno', '2026-12-07', '2026-12-09'),
+  ]) {
+    assert.equal(mudarDiasLivre(comAusencia(registro), { '2026-12-06': 'bruno' }, AGORA, C).motivo, null);
+  }
+});
+
+// Controle negativo: tirar de mudarDiasLivre a conferência de motivoDeFora, ou fazê-la dentro do laço dos dias (o 06, que
+// cruza, recusaria antes de o 09, com quem saiu do revezamento, ser olhado).
+test('edição: mudarDiasLivre recusa o dia que cruza com o plantão da pessoa em outra equipe, depois das regras de cada dia', () => {
+  const doc = congelar(base2());
+  const escalas = [daPredial({ '2026-12-06': 'bruno' })];
+  const cruza = 'Bruno já está de sobreaviso na equipe Predial em dom, 6 de dez.';
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-06': 'bruno' }, AGORA, C, escalas), doc, cruza);
+  // Um dia que cruza recusa o conjunto: o 09, que passaria, também fica sem gravar.
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-06': 'bruno', '2026-12-09': 'carla' }, AGORA, C, escalas), doc, cruza);
+  // As regras de cada dia vêm antes do cruzamento do conjunto.
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-06': 'bruno', '2026-12-09': 'velho' }, AGORA, C, escalas), doc,
+    'Escolha uma pessoa do revezamento para qua, 9 de dez.');
+  // O plantão de lá de outra pessoa, o de outro dia e a falta das escalas deixam passar.
+  for (const livres of [[daPredial({ '2026-12-06': 'carla' })], [daPredial({ '2026-12-07': 'bruno' })], []]) {
+    assert.equal(mudarDiasLivre(doc, { '2026-12-06': 'bruno' }, AGORA, C, livres).motivo, null);
+  }
+  assert.equal(mudarDiasLivre(doc, { '2026-12-06': 'bruno' }, AGORA, C).motivo, null, 'sem o argumento das escalas');
+  // Ninguém não cruza com nada: tirar o dia do Bruno é o jeito de desfazer o conflito que passou pela corrida.
+  const desfaz = mudarDiasLivre(doc, { '2026-12-04': null }, AGORA, C, [daPredial({ '2026-12-04': 'bruno' })]);
+  assert.equal(desfaz.motivo, null);
+  assert.deepEqual(desfaz.documento.dias['2026-12-04'], { p: null, t: 200, por: 'eu' });
+});
+
+// Controle negativo: percorrer os dias na ordem em que vieram (o 09, que vem primeiro, recusaria antes do 02), ou
+// conferir a ausência antes do revezamento.
+test('edição: mudarDiasLivre confere dia a dia, em ordem de dia, e em cada dia pela ordem das regras', () => {
+  const doc = congelar(base2());
+  const passou = 'Qua, 2 de dez já passou. Só o modo administrador muda dias que já passaram.';
+  // O 09 vem primeiro no objeto, mas o 02 vem primeiro no calendário.
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-09': 'velho', '2026-12-02': 'bruno' }, AGORA, C), doc, passou);
+  // No mesmo dia, o encerrado vem antes da pessoa fora do revezamento, e esta antes da ausência.
+  assertRecusa(mudarDiasLivre(doc, { '2026-12-02': 'velho' }, AGORA, C), doc, passou);
+  const saiuEAusente = base2Com((d) => { d.ausencias.a1 = ausenciaDe('velho', '2026-12-06', '2026-12-06'); });
+  assertRecusa(mudarDiasLivre(saiuEAusente, { '2026-12-06': 'velho' }, AGORA, C), saiuEAusente,
+    'Escolha uma pessoa do revezamento para dom, 6 de dez.');
+});
+
+// Controle negativo: gravar todos os dias de `mudancas` (o que já era da pessoa seria recarimbado e venceria, na
+// mesclagem, a edição de verdade de outro aparelho), ou mexer em outra coleção do documento (propostas, pedidos).
+test('edição: mudarDiasLivre grava só os dias que mudam, carimba só eles e deixa o resto do documento como está', () => {
+  const doc = congelar(base2());
+  const { documento, motivo } = mudarDiasLivre(doc, {
+    '2026-12-04': 'bruno', // já era do Bruno
+    '2026-12-05': null, // já era de ninguém
+    '2026-12-06': 'carla', // dia sem registro
+    '2026-12-07': 'bruno', // era da Ana
+    '2026-12-08': null, // era da Carla
+    '2026-12-09': null, // sem registro: ninguém já é o que ele vale
+  }, AGORA, C);
+  assert.equal(motivo, null);
+  assert.deepEqual(documento.dias['2026-12-06'], { p: 'carla', t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-07'], { p: 'bruno', t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-08'], { p: null, t: 200, por: 'eu' });
+  assert.deepEqual(documento.dias['2026-12-04'], doc.dias['2026-12-04'], 'o que já era do Bruno não é recarimbado');
+  assert.deepEqual(documento.dias['2026-12-05'], doc.dias['2026-12-05'], 'o que já era de ninguém também não');
+  assert.equal(Object.hasOwn(documento.dias, '2026-12-09'), false, 'ninguém num dia sem registro não grava nada');
+  assert.deepEqual(carimbados(documento), ['dias/2026-12-06', 'dias/2026-12-07', 'dias/2026-12-08']);
+  // Só `dias` muda: pessoas, ajustes, pedidos, propostas e o resto são os mesmos objetos.
+  for (const chave of Object.keys(doc)) if (chave !== 'dias') assert.equal(documento[chave], doc[chave], chave);
+});
+
+// Controle negativo: devolver um documento novo quando nada muda (a tela guardaria e sincronizaria à toa), ou recusar
+// o null (Ninguém) num dia que não acabou.
+test('edição: mudarDiasLivre sem mudança devolve o mesmo documento, e Ninguém vale num dia que não acabou', () => {
+  const doc = congelar(base2());
+  assert.deepEqual(mudarDiasLivre(doc, {}, AGORA, C), { documento: doc, motivo: null }, 'nenhum dia');
+  const igual = mudarDiasLivre(doc, { '2026-12-04': 'bruno', '2026-12-05': null, '2026-12-06': null }, AGORA, C);
+  assert.equal(igual.documento, doc, 'o mesmo documento, e não uma cópia');
+  assert.equal(igual.motivo, null);
+  // Ninguém no dia em curso e no dia de quem marcou férias: liberar o dia é o jeito de resolver a ausência.
+  const ferias = base2Com((d) => { d.ausencias.a1 = ausenciaDe('ana', '2026-12-07', '2026-12-07'); });
+  const { documento, motivo } = mudarDiasLivre(ferias, { '2026-12-03': null, '2026-12-07': null }, AGORA, C);
+  assert.equal(motivo, null);
+  assert.deepEqual(documento.dias['2026-12-03'], { p: null, t: 200, por: 'eu' }, 'o dia em curso');
+  assert.deepEqual(documento.dias['2026-12-07'], { p: null, t: 200, por: 'eu' }, 'o dia de quem marcou férias');
+  assert.deepEqual(carimbados(documento), ['dias/2026-12-03', 'dias/2026-12-07']);
+});
+
+// Controle negativo: tirar de mudarDiasLivre o `continue` do dia que não muda (o dia encerrado de Ana, a ausência dela
+// e o plantão dela na Predial, que já estavam na escala aceita, passariam a recusar a mudança do 09).
+test('edição: mudarDiasLivre não confere o dia que fica como já está, e grava só o que muda', () => {
+  const doc = base2Com((d) => { d.ausencias = { f: ausenciaDe('ana', '2026-12-07', '2026-12-07') }; });
+  const escalas = [daPredial({ '2026-12-07': 'ana' })];
+  const mudancas = { '2026-12-02': 'ana', '2026-12-07': 'ana', '2026-12-09': 'carla' };
+  const { documento, motivo } = mudarDiasLivre(doc, mudancas, AGORA, C, escalas);
+  assert.equal(motivo, null, 'o 02 já passou, e a Ana do 07 está de férias e na Predial: nada disso muda');
+  assert.deepEqual(carimbados(documento), ['dias/2026-12-09']);
 });

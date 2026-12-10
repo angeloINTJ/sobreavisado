@@ -45,10 +45,24 @@
  * -------------------
  * O pedido pendente que o aceite recusaria agora (quem recebe saiu do
  * revezamento ou está ausente num dia de entrega, quem pediu está ausente num
- * dia de recebe) continua pendente, porque pode voltar a valer (a ausência é
- * cancelada), mas a situação traz o motivo, o mesmo do aceite: a tela esconde
- * "Aceitar" e mostra a frase. Ele continua ocupando os dias dele na criação de
- * outro pedido; quem quer pedir o mesmo dia a outra pessoa cancela este antes.
+ * dia de recebe, ou quem recebe um dia tem plantão que cruza em outra equipe)
+ * continua pendente, porque pode voltar a valer (a ausência é cancelada, ou a
+ * outra equipe muda o plantão dela), mas a situação traz o motivo, o mesmo do
+ * aceite: a tela esconde "Aceitar" e mostra a frase. Ele continua ocupando os
+ * dias dele na criação de outro pedido; quem quer pedir o mesmo dia a outra
+ * pessoa cancela este antes.
+ *
+ * AS OUTRAS EQUIPES
+ * -----------------
+ * Ninguém fica de sobreaviso em duas equipes ao mesmo tempo (vinculos.js). Quem
+ * recebe um dia do pedido tem de estar livre nele nas outras equipes deste
+ * aparelho: `para` recebe os dias de entrega, e `de`, os de recebe. Quem só
+ * entrega não ganha nada e não é conferido. Criar, a situação e o aceite
+ * recebem `escalas`, as escalas das outras equipes (vinculos.js, motivoDeFora);
+ * sem elas, e sem marca de vínculo no documento, nada muda. Criar confere por
+ * último, depois de todas as regras de antes; a situação, depois do
+ * revezamento e da ausência; e o aceite, que passa pela situação, recusa pelo
+ * mesmo motivo que a tela mostra.
  *
  * A FRASE NA PESSOA CERTA
  * -----------------------
@@ -84,6 +98,7 @@ import { motivoDaAusencia } from './ausencias.js';
 import { LIMITE_DO_PEDIDO, ajustesDe, ehId, listaDeDias, nomeDe, pessoasAtivas } from './escala.js';
 import { diaEncerrado, pessoaDoDia } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
+import { motivoDeFora } from './vinculos.js';
 
 /** O que a tela diz de um pedido que não está neste aparelho: o link chegou antes do pedido, ou o id é inventado. */
 const SEM_PEDIDO = 'Este pedido ainda não chegou a este aparelho. Sincronize e tente de novo.';
@@ -137,6 +152,16 @@ function estaNoRevezamento(documento, id) {
 function diasDoPedido({ de, para, entrega, recebe }) {
   return [...entrega.map((dia) => ({ dia, dono: de })), ...recebe.map((dia) => ({ dia, dono: para }))]
     .sort((a, b) => comparar(a.dia, b.dia));
+}
+
+/**
+ * Quem recebe cada dia do pedido, para conferir o plantão em outras equipes
+ * (vinculos.js, motivoDeFora): `para` recebe os dias de entrega, e `de`, os de
+ * recebe. Quem só entrega um dia não ganha nada e não entra. Quem chama já
+ * conferiu o dono de cada dia, e por isso nenhum dia está nos dois lados.
+ */
+function atribuicoesDoPedido({ de, para, entrega, recebe }) {
+  return Object.fromEntries([...entrega.map((dia) => [dia, para]), ...recebe.map((dia) => [dia, de])]);
 }
 
 /** O primeiro dia do pedido que já acabou, ou undefined. */
@@ -231,14 +256,18 @@ function primeiroDiaOcupado(documento, novo, agora) {
  *
  * As listas de dias entram em qualquer ordem e saem em ordem e sem repetição,
  * como a normalização as deixaria. `recebe` pode faltar (passar dias).
+ *
+ * A última conferência é o plantão de quem recebe cada dia em outras equipes
+ * (`escalas`): a frase fala com `de`, o "eu" do aparelho, quando é dele.
  * @param {object} documento
  * @param {string} id o id novo do pedido (a tela o gera)
  * @param {{de: string, para: string, entrega: string[], recebe?: string[]}} dados
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as escalas das outras equipes deste aparelho
  * @returns {{documento: object, motivo: string|null}}
  */
-export function criarPedido(documento, id, dados, agora, carimbo) {
+export function criarPedido(documento, id, dados, agora, carimbo, escalas = []) {
   const { de, para } = dados;
   const entrega = listaDeDias(dados.entrega);
   const recebe = listaDeDias(dados.recebe ?? []);
@@ -261,6 +290,9 @@ export function criarPedido(documento, id, dados, agora, carimbo) {
   if (ausencia) return semMudar(documento, ausencia);
   const ocupado = primeiroDiaOcupado(documento, novo, agora);
   if (ocupado) return semMudar(documento, `${maiuscula(diaCurto(ocupado))} já tem um pedido esperando resposta.`);
+  // Por último: quem recebe um dia não pode estar de plantão, em outra equipe, num horário que cruza com ele.
+  const fora = motivoDeFora(documento, atribuicoesDoPedido(novo), escalas, de);
+  if (fora) return semMudar(documento, fora);
 
   const registro = { ...novo, estado: 'pendente', t: carimbo.t, por: carimbo.por };
   return { documento: { ...documento, pedidos: { ...documento.pedidos, [id]: registro } }, motivo: null };
@@ -273,17 +305,19 @@ export function criarPedido(documento, id, dados, agora, carimbo) {
  * depois do pedido, porque diz mais.
  *
  * O pendente que o aceite recusaria agora vem com o motivo do aceite (pessoa
- * fora do revezamento, ausência), e o estado continua pendente. A frase da
- * ausência fala com `quemLe` quando é dele.
+ * fora do revezamento, ausência, plantão que cruza em outra equipe, nesta
+ * ordem), e o estado continua pendente. A frase da ausência e a do plantão
+ * falam com `quemLe` quando são dele.
  * @param {object} documento
  * @param {string} id
  * @param {Date} agora
  * @param {string} [quemLe] o "eu" do aparelho
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as escalas das outras equipes deste aparelho
  * @returns {{estado: 'inexistente'|'pendente'|'aceito'|'recusado'|'cancelado'|'vencido'|'desatualizado', pedido: object|null, motivo: string|null}}
  *   `pedido`: o registro gravado (null se não existe); `motivo`: a frase da tela, nos estados vencido e desatualizado e
  *   no pendente que não pode ser aceito
  */
-export function situacaoDoPedido(documento, id, agora, quemLe) {
+export function situacaoDoPedido(documento, id, agora, quemLe, escalas = []) {
   const pedido = pedidoGravado(documento, id);
   if (!pedido) return { estado: 'inexistente', pedido: null, motivo: null };
   if (pedido.estado !== 'pendente') return { estado: pedido.estado, pedido, motivo: null };
@@ -294,7 +328,9 @@ export function situacaoDoPedido(documento, id, agora, quemLe) {
   const mexido = primeiroMexidoDepois(documento, pedido);
   if (mexido) return { estado: 'desatualizado', pedido, motivo: `${maiuscula(diaCurto(mexido))} mudou depois deste pedido.` };
   const conserto = quemLe === pedido.para ? CONSERTO.para : CONSERTO.de;
-  const impedimento = motivoDePessoas(documento, pedido) ?? motivoDeAusencias(documento, pedido, quemLe, conserto);
+  const impedimento = motivoDePessoas(documento, pedido)
+    ?? motivoDeAusencias(documento, pedido, quemLe, conserto)
+    ?? motivoDeFora(documento, atribuicoesDoPedido(pedido), escalas, quemLe);
   return { estado: 'pendente', pedido, motivo: impedimento };
 }
 
@@ -336,14 +372,15 @@ function podeDecidir(documento, id, pessoa, acao) {
  * @param {string} pessoa quem aceita: tem de ser `para`
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as escalas das outras equipes deste aparelho
  * @returns {{documento: object, motivo: string|null}}
  */
-export function aceitarPedido(documento, id, pessoa, agora, carimbo) {
+export function aceitarPedido(documento, id, pessoa, agora, carimbo, escalas = []) {
   const { pedido, motivo } = podeDecidir(documento, id, pessoa, 'aceitar');
   if (motivo) return semMudar(documento, motivo);
   // Um pedido gravado já passou pela normalização, que não deixa passar o que quebra a forma: isto é a segunda trava.
   if (motivoDeForma(pedido)) return semMudar(documento, 'Este pedido não está completo. Peça a quem o fez que crie outro.');
-  const situacao = situacaoDoPedido(documento, id, agora, pessoa);
+  const situacao = situacaoDoPedido(documento, id, agora, pessoa, escalas);
   if (situacao.estado !== 'pendente' || situacao.motivo) return semMudar(documento, situacao.motivo);
 
   const dias = { ...documento.dias };
@@ -391,11 +428,11 @@ export function cancelarPedido(documento, id, pessoa, agora, carimbo) {
 }
 
 /** Os pedidos em que a pessoa ocupa o lado `lado` ('de' ou 'para'), cada um com a sua situação, lida por ela, e o id. */
-function pedidosDaPessoa(documento, lado, pessoa, agora) {
+function pedidosDaPessoa(documento, lado, pessoa, agora, escalas) {
   const primeiroDia = (pedido) => diasDoPedido(pedido)[0].dia;
   return Object.keys(documento.pedidos)
     .filter((id) => documento.pedidos[id][lado] === pessoa)
-    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora, pessoa) }))
+    .map((id) => ({ id, ...situacaoDoPedido(documento, id, agora, pessoa, escalas) }))
     .sort((a, b) => {
       const [esperaA, esperaB] = [a.estado === 'pendente', b.estado === 'pendente'];
       if (esperaA !== esperaB) return esperaA ? -1 : 1;
@@ -408,14 +445,16 @@ function pedidosDaPessoa(documento, lado, pessoa, agora) {
 /**
  * Os pedidos que a pessoa recebeu, com a situação de cada um: os pendentes
  * primeiro, o de dia mais próximo antes; depois os demais, o mais recente antes.
- * O pendente que ela não pode aceitar agora vem com o motivo, dito a ela.
+ * O pendente que ela não pode aceitar agora vem com o motivo, dito a ela,
+ * inclusive o de outra equipe (`escalas`, como em situacaoDoPedido).
  * @param {object} documento
  * @param {string} pessoa
  * @param {Date} agora
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {Array<{id: string, estado: string, pedido: object, motivo: string|null}>}
  */
-export function pedidosPara(documento, pessoa, agora) {
-  return pedidosDaPessoa(documento, 'para', pessoa, agora);
+export function pedidosPara(documento, pessoa, agora, escalas = []) {
+  return pedidosDaPessoa(documento, 'para', pessoa, agora, escalas);
 }
 
 /**
@@ -423,10 +462,11 @@ export function pedidosPara(documento, pessoa, agora) {
  * @param {object} documento
  * @param {string} pessoa
  * @param {Date} agora
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as outras equipes deste aparelho
  * @returns {Array<{id: string, estado: string, pedido: object, motivo: string|null}>}
  */
-export function pedidosDe(documento, pessoa, agora) {
-  return pedidosDaPessoa(documento, 'de', pessoa, agora);
+export function pedidosDe(documento, pessoa, agora, escalas = []) {
+  return pedidosDaPessoa(documento, 'de', pessoa, agora, escalas);
 }
 
 /**

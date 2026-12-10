@@ -5,10 +5,39 @@
  * isolada no armazém por um prefixo, mantendo compatibilidade total com o
  * armazenamento 0.3.0 (prefixo vazio para a primeira equipe) e com o formato 3
  * / leitura 1 do widget Android.
+ *
+ * O ACESSO DE CADA EQUIPE
+ * -----------------------
+ * Ao entrar por um convite, o aparelho guarda, por equipe, se é só consulta e
+ * as permissões do link. Desde o formato 8, quem convida muda esse acesso
+ * depois de emitido, no documento da equipe (dominio/acessos.js): `todas`,
+ * `ativa`, `porId`, `permissoes()` e `ehSomenteLeitura()` mostram o acesso que
+ * VALE, o registrado na cópia local da escala da equipe ou, sem registro, o
+ * guardado na entrada. O guardado não muda: ele é o que vale de novo se o
+ * registro não existir. O Super administrador não segue registro nenhum.
+ *
+ * PESSOAS EM MAIS DE UMA EQUIPE
+ * -----------------------------
+ * A conferência do plantão que cruza (dominio/vinculos.js) pede as escalas das
+ * outras equipes: `escalasDeFora` as dá, das ligadas ao GitHub, com o
+ * documento null quando a última rodada não conseguiu lê-lo (falha fechada; a
+ * falta de rede não conta, e a cópia é a da última leitura boa). Depois de
+ * cada rodada e de cada edição, uma fila, uma vez por vez:
+ *   - grava as marcas de vínculo que faltam entre as escalas que o aparelho
+ *     lê (`reconciliarVinculos`), mesmo numa equipe só de consulta: a marca
+ *     não muda a escala, e sem ela quem só tem a outra equipe não sabe que
+ *     precisa conferir (desvio registrado no AGENTS.md);
+ *   - preenche quem usa o aparelho numa equipe com a mesma pessoa de outra
+ *     (`ajustarIdentidades`), e destrava o "eu" vazio da equipe que passou de
+ *     consulta a participa. O Super administrador não fica preso a ninguém.
+ * As duas só gravam o que falta: a segunda passada não muda nada, e a fila
+ * para sozinha.
  */
 import { API_DO_GITHUB } from './dados/github.js';
-import { PERMISSOES_DO_CONVITE } from './dominio/convite.js';
+import { acessoEfetivo, permissoesDaExtra } from './dominio/acessos.js';
+import { PERMISSOES_DO_CONVITE, arquivoDaEquipe } from './dominio/convite.js';
 import { pessoasAtivas } from './dominio/escala.js';
+import { marcarVinculo, pessoaCorrespondente, vinculosQueFaltam } from './dominio/vinculos.js';
 import { ErroDeConviteRevogado, Estado, novoId } from './estado.js';
 
 const CONJUNTO_PERMISSOES = new Set(PERMISSOES_DO_CONVITE);
@@ -20,6 +49,24 @@ function normalizarPermissoes(bruto) {
 }
 
 export const MAXIMO_DO_NOME = 40;
+
+/**
+ * Os erros de rodada que passam sozinhos e não tornam a cópia suspeita: ela é a
+ * da última leitura boa. `inesperado` é a resposta do GitHub fora do previsto,
+ * como uma queda dele (5xx). Os outros (o token, a permissão, o arquivo que não
+ * existe, a chave, o formato, o convite revogado ou usado) dizem que a escala
+ * não se lê mais por este aparelho.
+ */
+const ERROS_PASSAGEIROS = new Set(['rede', 'limite', 'conflito', 'inesperado']);
+
+/** Os motivos de mudança depois dos quais as marcas e quem usa o aparelho são conferidos de novo. */
+const MOTIVOS_DE_AJUSTE = new Set(['recebido', 'sincronizado', 'edicao', 'conexao']);
+
+/** Diz se a cópia local vale como a escala da equipe: ligada ao GitHub, e a última rodada não falhou ao lê-la. */
+function leuEmDia(estado) {
+  const erro = estado?.sincronia?.erro;
+  return Boolean(estado?.ligada && (!erro || ERROS_PASSAGEIROS.has(erro.tipo)));
+}
 const CHAVE_DAS_EQUIPES = 'equipes';
 
 /** Normaliza o nome de uma equipe, aparando espaços e limitando o tamanho. */
@@ -75,9 +122,12 @@ export class Equipes extends EventTarget {
     /** @type {Map<string, Estado>} */
     this.estados = new Map();
     this.#filaRevogacao = Promise.resolve();
+    this.#filaDeAjustes = Promise.resolve();
   }
 
   #filaRevogacao;
+
+  #filaDeAjustes;
 
   /** Carrega a lista de equipes (ou migra a 0.3.0) e instancia cada Estado. */
   async carregar() {
@@ -134,15 +184,30 @@ export class Equipes extends EventTarget {
   async iniciarEstado(item) {
     const estado = new Estado({ ...this.opcoes, prefixo: item.prefixo, aparelhoId: this.aparelhoId });
     await estado.carregar();
-    estado.addEventListener('mudou', ({ detail: motivo }) => {
-      if (motivo === 'revogado') {
-        this.tratarRevogacao(item.id, estado.ultimoConviteRevogado);
-        return;
-      }
-      this.avisar(item.id, motivo);
-    });
+    this.#ouvir(item.id, estado);
     this.estados.set(item.id, estado);
     return estado;
+  }
+
+  /** Repassa as mudanças de um Estado às telas, trata a revogação e agenda os ajustes entre equipes. */
+  #ouvir(id, estado) {
+    estado.addEventListener('mudou', ({ detail: motivo }) => {
+      if (motivo === 'revogado') {
+        this.tratarRevogacao(id, estado.ultimoConviteRevogado);
+        return;
+      }
+      if (MOTIVOS_DE_AJUSTE.has(motivo)) this.#agendarAjustes();
+      this.avisar(id, motivo);
+    });
+  }
+
+  /** Põe na fila a reconciliação das marcas e o ajuste de quem usa o aparelho (veja PESSOAS EM MAIS DE UMA EQUIPE). */
+  #agendarAjustes() {
+    this.#filaDeAjustes = this.#filaDeAjustes
+      .then(() => this.reconciliarVinculos())
+      .then(() => this.ajustarIdentidades())
+      .catch((erro) => console.error(erro));
+    return this.#filaDeAjustes;
   }
 
   /** Grava a configuração das equipes no armazém. */
@@ -169,10 +234,24 @@ export class Equipes extends EventTarget {
     this.dispatchEvent(new CustomEvent('mudou', { detail: { equipeId, motivo } }));
   }
 
+  /**
+   * A entrada com o seu Estado e o acesso que vale nela (veja O ACESSO DE CADA
+   * EQUIPE): o registrado na escala da equipe para o convite pelo qual o
+   * aparelho entrou, ou o guardado na entrada.
+   */
+  #comAcesso(item) {
+    const estado = this.estados.get(item.id);
+    if (this.superAdmin) return { ...item, somenteLeitura: false, permissoes: null, estado };
+    const guardado = { somenteLeitura: item.somenteLeitura, permissoes: item.permissoes };
+    const conviteId = item.conviteId ?? estado?.conexao?.conviteId ?? null;
+    const { somenteLeitura, permissoes } = estado ? acessoEfetivo(estado.documento, conviteId, guardado) : guardado;
+    return { ...item, somenteLeitura, permissoes, estado };
+  }
+
   /** Entrada da equipe ativa com seu Estado. */
   get ativa() {
     const item = this.lista.find((entrada) => entrada.id === this.ativaId) ?? this.lista[0];
-    return { ...item, estado: this.estados.get(item.id) };
+    return this.#comAcesso(item);
   }
 
   /** Estado da equipe ativa. */
@@ -182,7 +261,7 @@ export class Equipes extends EventTarget {
 
   /** Todas as equipes na ordem da lista, com seus Estados. */
   get todas() {
-    return this.lista.map((item) => ({ ...item, estado: this.estados.get(item.id) }));
+    return this.lista.map((item) => this.#comAcesso(item));
   }
 
   /** Verdadeiro se alguma equipe está ligada ao GitHub. */
@@ -195,22 +274,24 @@ export class Equipes extends EventTarget {
     return this.superAdmin === true;
   }
 
-  /** Verdadeiro se a equipe informada (ou ativa) foi entrada como somente leitura. */
+  /** Verdadeiro se a equipe informada (ou ativa) está só para consulta, pelo acesso que vale nela. */
   ehSomenteLeitura(id = this.ativaId) {
     if (this.superAdmin) return false;
-    return this.lista.find((entrada) => entrada.id === id)?.somenteLeitura === true;
+    const item = this.lista.find((entrada) => entrada.id === id);
+    return item ? this.#comAcesso(item).somenteLeitura === true : false;
   }
 
-  /** Lista de permissões da equipe informada (ou ativa), ou null quando irrestrita. */
+  /** Lista de permissões da equipe informada (ou ativa), pelo acesso que vale nela, ou null quando irrestrita. */
   permissoes(id = this.ativaId) {
     if (this.superAdmin) return null;
-    return this.lista.find((entrada) => entrada.id === id)?.permissoes ?? null;
+    const item = this.lista.find((entrada) => entrada.id === id);
+    return item ? this.#comAcesso(item).permissoes ?? null : null;
   }
 
   /** Busca uma equipe pelo id, ou null. */
   porId(id) {
     const item = this.lista.find((entrada) => entrada.id === id);
-    return item ? { ...item, estado: this.estados.get(item.id) } : null;
+    return item ? this.#comAcesso(item) : null;
   }
 
   /** Primeira conexão de outra equipe ligada, para pré-preencher dono/repo/token. */
@@ -332,13 +413,7 @@ export class Equipes extends EventTarget {
       await Promise.all(['documento', 'conexao', 'sincronia', 'eu'].map((chave) => this.armazem.apagar(`${prefixo}${chave}`)));
       throw erro;
     }
-    estado.addEventListener('mudou', ({ detail: motivo }) => {
-      if (motivo === 'revogado') {
-        this.tratarRevogacao(id, estado.ultimoConviteRevogado);
-        return;
-      }
-      this.avisar(id, motivo);
-    });
+    this.#ouvir(id, estado);
     this.estados.set(id, estado);
     this.lista.push(item);
     if (selecionar) this.ativaId = id;
@@ -361,7 +436,7 @@ export class Equipes extends EventTarget {
       novaPessoa: Boolean(convite.pessoa),
     }];
     if (Array.isArray(convite.ver)) {
-      const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
+      const permsExtra = permissoesDaExtra(convite.perms);
       for (const extra of convite.ver) {
         alvos.push({
           conexao: extra,
@@ -434,9 +509,17 @@ export class Equipes extends EventTarget {
       this.superAdminConviteId = null;
       this.avisoRevogacao = null;
       if (Array.isArray(convite.ver)) {
-        const permsExtra = Array.isArray(convite.perms) ? convite.perms.filter((p) => p === 'admin') : null;
+        const permsExtra = permissoesDaExtra(convite.perms);
         for (const extra of convite.ver) {
-          await this.#entrarUma({ ...extra, app: extra.app || convite.app, ...(convite.id ? { id: convite.id } : {}) }, {
+          // O nome de quem foi convidado e as permissões da extra vão para o registro do uso lá (estado.js); o id da
+          // pessoa, não, porque é o da outra equipe.
+          await this.#entrarUma({
+            ...extra,
+            app: extra.app || convite.app,
+            ...(convite.id ? { id: convite.id } : {}),
+            ...(convite.pessoaNome ? { pessoaNome: convite.pessoaNome } : {}),
+            perms: permsExtra,
+          }, {
             somenteLeitura: true,
             permissoes: permsExtra,
             selecionar: false,
@@ -518,9 +601,105 @@ export class Equipes extends EventTarget {
     this.avisar(this.ativaId, 'equipe');
   }
 
-  /** Sincroniza todas as equipes ligadas ao GitHub. */
+  /** Sincroniza todas as equipes ligadas ao GitHub, e espera a revogação e os ajustes entre equipes que elas pedirem. */
   async sincronizarTodas() {
     await Promise.all(this.todas.filter(({ estado }) => estado.ligada).map(({ estado }) => estado.sincronizarAgora()));
     await this.#filaRevogacao;
+    await this.#filaDeAjustes;
+  }
+
+  /**
+   * Sincroniza as outras equipes ligadas, antes de uma decisão que confere o
+   * plantão de lá (dominio/vinculos.js): a cópia de lá fica a mais nova que dá
+   * para ter, e a janela da corrida entre dois arquivos fica menor. Uma falha
+   * não impede a decisão: a escala que não se leu vem sem documento, e quem está
+   * nela não recebe dia (escalasDeFora).
+   * @param {string} [id] a equipe daqui
+   */
+  async sincronizarOutras(id = this.ativaId) {
+    await Promise.all(this.todas
+      .filter((entrada) => entrada.id !== id && entrada.estado?.ligada)
+      .map((entrada) => entrada.estado.sincronizarAgora().catch((erro) => console.error(erro))));
+    await this.#filaRevogacao;
+  }
+
+  /**
+   * As escalas das outras equipes deste aparelho, como a conferência do
+   * plantão que cruza as pede (dominio/vinculos.js): [{equipe, nome,
+   * documento}], das ligadas ao GitHub, com `equipe` o arquivo e `documento` a
+   * cópia local, ou null quando a última rodada não conseguiu lê-la (a chave, o
+   * token, a permissão ou o arquivo falharam). Sem ela, quem está lá não recebe
+   * dia aqui: falha fechada. A falta de rede, o limite do GitHub e o conflito
+   * esgotado passam sozinhos e não tornam a cópia ilegível.
+   * @param {string} [id] a equipe daqui
+   * @returns {Array<{equipe: string, nome: string, documento: object|null}>}
+   */
+  escalasDeFora(id = this.ativaId) {
+    const escalas = [];
+    for (const item of this.lista) {
+      const estado = this.estados.get(item.id);
+      if (item.id === id || !estado?.ligada) continue;
+      const equipe = arquivoDaEquipe(estado.conexao);
+      if (equipe) escalas.push({ equipe, nome: item.nome, documento: leuEmDia(estado) ? estado.documento : null });
+    }
+    return escalas;
+  }
+
+  /** O lado de uma equipe na reconciliação: o arquivo, o nome e a cópia lida agora, ou null se não dá para lê-la. */
+  #lado(entrada) {
+    const equipe = entrada.estado?.ligada ? arquivoDaEquipe(entrada.estado.conexao) : null;
+    return equipe && leuEmDia(entrada.estado) ? { equipe, nome: entrada.nome, documento: entrada.estado.documento } : null;
+  }
+
+  /**
+   * Grava, nas escalas que este aparelho lê, as marcas de vínculo que faltam
+   * entre elas (dominio/vinculos.js, vinculosQueFaltam): a de quem está nas
+   * duas com o mesmo id, a que só existe do outro lado e o desligamento da de
+   * quem saiu da outra. Cada equipe recebe uma edição só, com o que falta
+   * calculado de novo dentro dela, sobre a cópia de agora.
+   */
+  async reconciliarVinculos() {
+    for (const aqui of this.todas) {
+      for (const la of this.todas) {
+        if (la.id === aqui.id) continue;
+        const [ladoAqui, ladoLa] = [this.#lado(aqui), this.#lado(la)];
+        if (!ladoAqui || !ladoLa || ladoAqui.equipe === ladoLa.equipe || vinculosQueFaltam(ladoAqui, ladoLa).length === 0) continue;
+        await aqui.estado.editar((documento, carimbo) => vinculosQueFaltam({ ...ladoAqui, documento }, ladoLa)
+          .reduce((doc, { pessoa, equipe, nome, pessoaLa, ativo }) => marcarVinculo(doc, pessoa, { equipe, nome, pessoaLa, ativo }, carimbo), documento));
+      }
+    }
+  }
+
+  /**
+   * Quem usa o aparelho nas equipes em que a mesma pessoa está: onde o "eu"
+   * está vazio e a equipe não é só de consulta, ele passa a ser a pessoa que
+   * corresponde ao "eu" de outra equipe (dominio/vinculos.js,
+   * pessoaCorrespondente), travado se lá ele é travado. Sem correspondente, o
+   * "eu" vazio e travado da entrada como consulta se destrava, porque a equipe
+   * passou a participa e quem usa o aparelho precisa poder escolher-se. O
+   * Super administrador não fica preso a ninguém.
+   */
+  async ajustarIdentidades() {
+    // Uma revogação na fila apaga equipes e o "eu" delas: ajustar depois dela não grava o "eu" de quem saiu.
+    await this.#filaRevogacao;
+    if (this.superAdmin) return;
+    for (const aqui of this.todas) {
+      const { estado } = aqui;
+      if (this.estados.get(aqui.id) !== estado) continue;
+      if (!estado?.ligada || aqui.somenteLeitura || estado.aparelho.eu !== null) continue;
+      const ladoAqui = this.#lado(aqui);
+      let achada = null;
+      for (const la of this.todas) {
+        const eu = la.estado?.aparelho?.eu;
+        const ladoLa = la.id === aqui.id || !eu ? null : this.#lado(la);
+        const pessoa = ladoAqui && ladoLa ? pessoaCorrespondente(ladoAqui, ladoLa, eu) : null;
+        if (pessoa) {
+          achada = { pessoa, travar: la.estado.aparelho.euTravado };
+          break;
+        }
+      }
+      if (achada) await estado.definirEu(achada.pessoa, { travar: achada.travar });
+      else if (estado.aparelho.euTravado) await estado.definirEu(null, { travar: false });
+    }
   }
 }

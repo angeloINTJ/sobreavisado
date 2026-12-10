@@ -1136,3 +1136,20 @@ test('estado: trocarChave revoga convites ativos e limpa conviteId da conexão a
   assert.equal(ana.documento.convites['cid-1'].revogado, true);
   assert.equal(Object.hasOwn(ana.conexao, 'conviteId'), false);
 });
+
+// Controle negativo: tirar de `editar` a volta antecipada da edição que devolve o mesmo documento. Ela gravaria,
+// ficaria pendente e avisaria 'edicao' sem nada ter mudado, e quem reage a 'edicao' com outra edição que também não
+// muda nada (a reconciliação das marcas de vínculo, em equipes.js) entraria num laço que não termina.
+test('estado: a edição que devolve o mesmo documento não grava, não fica pendente nem avisa', async () => {
+  const github = criarGitHubFalso();
+  const a = await aparelho(github);
+  await a.conectar(conexaoDo(github), APP);
+  await a.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
+  await a.sincronizarAgora();
+  assert.equal(a.sincronia.pendente, false);
+  const antes = retrato(a);
+  const avisos = avisosDe(a);
+  await a.editar((documento) => documento);
+  assert.deepEqual(retrato(a), antes, 'o documento, a sincronia e o armazém ficam iguais');
+  assert.deepEqual(avisos, []);
+});

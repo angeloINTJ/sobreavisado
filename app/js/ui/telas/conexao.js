@@ -9,26 +9,37 @@
  * O convite é uma senha (docs/PLANO.md §6): as telas dizem isso onde ele é
  * mostrado, e nenhuma delas o escreve no meio da página.
  *
+ * O acesso de cada convite emitido (a licença) muda depois de emitido, na folha
+ * "Mudar acesso" da lista de convites; no formulário, cada equipe extra do
+ * convite tem o acesso dela (só consulta, participa ou participa com a Escala
+ * livre). As regras e as contas estão em ui/acesso.js.
+ *
  * Formulários: não são redesenhados quando a escala sincroniza. A falha de
  * ligar ou de entrar entra numa região viva só, junto do botão e no mesmo
  * item da grade que ele (o padrão de telas/ausencias.js): vazia, ela não abre
  * folga; e a faixa que entra nela não leva `role`, porque uma região viva
  * dentro de outra é lida duas vezes.
  */
+import { MARCA_DA_EXTRA, definirAcesso } from '../../dominio/acessos.js';
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import {
   ocultarConviteRevogado, ocultarConvitesRevogados, registrarConvite, revogarConvite,
 } from '../../dominio/edicao.js';
 import { convitesDoDocumento, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
-import { dataHoraCurta, primeiroNome } from '../../dominio/textos.js';
+import { dataHoraCurta, listarNomes, maiuscula, primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { novoId } from '../../estado.js';
-import { avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao, selo } from '../componentes.js';
+import {
+  acessoEscolhido, emissaoNaExtra, equipesDaLicenca, fraseDoAcesso, mesmoAcesso, mudancasDaLicenca, opcoesDaExtra, resumoDaLicenca,
+  semMarcaDaExtra,
+} from '../acesso.js';
+import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao, selo } from '../componentes.js';
 import { h, preencher } from '../dom.js';
 import { podeEditarEquipe } from '../hora.js';
 import {
-  DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, permissoesQuePodeConceder, podeCriarSuperAdmin, podeVer,
+  DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, exigeEdicao, permissoesQuePodeConceder, podeCriarSuperAdmin,
+  podeGravarAcesso, podeVer,
 } from '../permissoes.js';
 import { definirModoAdmin } from '../preferencias.js';
 
@@ -158,6 +169,144 @@ export function telaConectar(ctx) {
   };
 }
 
+const FALHA_AO_GUARDAR = 'Não foi possível guardar a mudança neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+
+/**
+ * A folha "Mudar acesso" de uma licença (um convite emitido): em cada equipe
+ * deste aparelho em que ela está, só consulta ou participa e as permissões, até
+ * o que este aparelho concede lá; onde ele não pode mudar, o acesso de agora e
+ * o motivo. Grava só as equipes que mudam, depois de conferir cada uma
+ * (podeGravarAcesso), e sincroniza antes do aviso, que diz se o acesso subiu.
+ * Se o acesso de agora mudou noutro aparelho com a folha aberta, não grava: a
+ * folha mostrava o velho, e salvar o desfaria sem ninguém ver. A licença sem
+ * permissões registradas só entra na gravação se a pessoa mexeu nela, porque
+ * gravá-la como a folha a abre tiraria tudo de quem tinha o acesso irrestrito.
+ * @param {object} ctx
+ * @param {object} item o convite, como convitesDoDocumento o dá
+ * @param {string} nome o nome da licença na lista
+ * @param {() => void} depois redesenha a lista
+ */
+function abrirMudarAcesso(ctx, item, nome, depois) {
+  const { equipes } = ctx;
+  abrirFolha({
+    titulo: nome === 'Convite aberto' ? 'Mudar o acesso do convite aberto' : `Mudar o acesso de ${nome}`,
+    conteudo: (fechar) => {
+      const editaveis = [];
+      const aoAbrir = equipesDaLicenca(ctx, item.id);
+      const grupos = aoAbrir.map((equipe) => {
+        const legenda = h('legend', {}, equipe.nome);
+        if (equipe.motivo !== null) {
+          return h('fieldset', { class: 'campo' }, legenda,
+            h('p', { class: 'corpo-texto' }, maiuscula(fraseDoAcesso(equipe.acesso))),
+            h('p', { class: 'campo-ajuda' }, equipe.motivo));
+        }
+        const grupo = `licenca-${equipe.id}`;
+        const participa = h('input', { type: 'radio', name: grupo, value: 'participa', checked: !equipe.acesso.somenteLeitura });
+        const consulta = h('input', { type: 'radio', name: grupo, value: 'consulta', checked: equipe.acesso.somenteLeitura });
+        const ajudaDoModo = h('p', { class: 'campo-ajuda' });
+        const marcadas = new Set(equipe.acesso.perms ?? []);
+        const caixas = DESCRICAO_DAS_PERMISSOES.filter((perm) => equipe.concediveis.includes(perm.id)).map((perm) => {
+          const caixa = h('input', { type: 'checkbox', name: `${grupo}-perms`, value: perm.id, checked: marcadas.has(perm.id) });
+          return { perm, caixa, rotulo: h('label', { class: 'caixa', title: perm.ajuda }, caixa, h('span', {}, perm.rotulo)) };
+        });
+        // Na consulta, as permissões de editar não valem (exigeEdicao): somem da folha e não são gravadas.
+        const aplicarModo = () => {
+          const soConsulta = consulta.checked;
+          ajudaDoModo.textContent = soConsulta
+            ? 'Vê a escala sem mudar nada nela, a não ser com o Modo administrador. As permissões de editar ficam de fora.'
+            : 'Troca e passa dias, marca ausências e aceita propostas, e faz o que estiver marcado abaixo.';
+          for (const { perm, rotulo } of caixas) rotulo.hidden = soConsulta && exigeEdicao(perm.id);
+        };
+        participa.addEventListener('change', aplicarModo);
+        consulta.addEventListener('change', aplicarModo);
+        aplicarModo();
+        const editavel = { equipe, consulta, caixas, mexida: false };
+        editaveis.push(editavel);
+        return h('fieldset', { class: 'campo', onchange: () => { editavel.mexida = true; } }, legenda,
+          h('div', { class: 'opcoes opcoes-lado' },
+            h('label', { class: 'opcao' }, participa, h('span', { class: 'opcao-nome' }, 'Participa da escala')),
+            h('label', { class: 'opcao' }, consulta, h('span', { class: 'opcao-nome' }, 'Só consulta'))),
+          ajudaDoModo,
+          equipe.acesso.perms === null && h('p', { class: 'campo-ajuda' },
+            'As permissões deste convite não foram registradas quando ele foi emitido. Marque as que ele deve ter: o que ficar desmarcado sai do aparelho do convidado.'),
+          caixas.length > 0 && h('div', { class: 'opcoes opcoes-grade' }, caixas.map(({ rotulo }) => rotulo)));
+      });
+      const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
+      const salvar = botao({ rotulo: 'Salvar acesso', peso: 'primario', tipo: 'submit' });
+      const formulario = h('form', { class: 'formulario', novalidate: true },
+        h('p', { class: 'corpo-texto' }, 'O aparelho que entrou por este convite passa a seguir o acesso novo na próxima sincronia dele. O que ficar desmarcado some de lá.'),
+        grupos,
+        h('div', {}, resultado, h('div', { class: 'acoes' }, salvar, botao({ rotulo: 'Cancelar', peso: 'discreto', aoClicar: () => fechar() }))));
+
+      formulario.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        preencher(resultado);
+        // O acesso de agora se lê de novo: uma sincronia, com a folha aberta, pode ter trazido a mudança de outro aparelho.
+        const agora = equipesDaLicenca(ctx, item.id);
+        const mudouLaFora = editaveis.some(({ equipe }) => {
+          const deAgora = agora.find(({ id }) => id === equipe.id);
+          return !deAgora || !mesmoAcesso(deAgora.acesso, equipe.acesso);
+        });
+        if (mudouLaFora) {
+          preencher(resultado, faixa('O acesso deste convite mudou noutro aparelho desde que você abriu esta folha. Feche e abra de novo para ver o de agora.', 'alerta'));
+          return;
+        }
+        const escolhas = Object.fromEntries(editaveis
+          .filter(({ equipe, mexida }) => equipe.acesso.perms !== null || mexida)
+          .map(({ equipe, consulta, caixas }) => [equipe.id, acessoEscolhido(
+            consulta.checked ? 'consulta' : 'participa',
+            caixas.filter(({ caixa }) => caixa.checked).map(({ perm }) => perm.id),
+            equipe.concediveis,
+          )]));
+        const mudancas = mudancasDaLicenca(agora, escolhas);
+        if (mudancas.length === 0) {
+          fechar();
+          avisar('Nada mudou: o acesso deste convite continua o mesmo.');
+          return;
+        }
+        for (const { equipeId, acesso } of mudancas) {
+          const motivo = podeGravarAcesso(ctx, equipeId, item.id, acesso);
+          if (motivo) {
+            preencher(resultado, faixa(`${equipes.porId(equipeId)?.nome ?? 'Equipe'}: ${motivo}`, 'perigo'));
+            return;
+          }
+        }
+        const voltar = emCurso(salvar, 'Salvando…');
+        const salvas = [];
+        try {
+          for (const { equipeId, acesso } of mudancas) {
+            const entrada = equipes.porId(equipeId);
+            await entrada.estado.editar((doc, carimbo) => definirAcesso(doc, item.id, acesso, carimbo));
+            salvas.push(entrada.nome);
+          }
+        } catch (erro) {
+          console.error(erro);
+          // A equipe gravada antes da falha fica gravada e sobe na sincronia: a frase diz qual é, e a lista atrás mostra.
+          depois();
+          preencher(resultado, faixa(salvas.length > 0
+            ? `${FALHA_AO_GUARDAR} O acesso em ${listarNomes(salvas)} já foi salvo.`
+            : FALHA_AO_GUARDAR, 'perigo'));
+          voltar();
+          return;
+        }
+        fechar();
+        depois();
+        document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+        await equipes.sincronizarTodas().catch(() => {});
+        depois();
+        const subiu = mudancas.every(({ equipeId }) => {
+          const sincronia = equipes.porId(equipeId)?.estado?.sincronia;
+          return Boolean(sincronia) && !sincronia.pendente && !sincronia.erro;
+        });
+        avisar(subiu
+          ? 'Acesso salvo. O aparelho que entrou por este convite passa a segui-lo na próxima sincronia dele.'
+          : 'Acesso salvo neste aparelho. Ele vai ao GitHub na próxima sincronia, e o aparelho do convite o segue depois.');
+      });
+      return formulario;
+    },
+  });
+}
+
 /**
  * Convidar os colegas.
  * @param {object} ctx
@@ -181,10 +330,24 @@ export function telaConvite(ctx) {
     ativas.map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
   const ajudaPessoa = h('p', { class: 'campo-ajuda' });
   const outrasLigadas = (equipes?.todas ?? []).filter((entrada) => entrada.id !== equipes.ativa.id && entrada.estado.ligada);
-  const caixasVer = outrasLigadas.map((entrada) => ({
-    entrada,
-    caixa: h('input', { type: 'checkbox', name: 'ver', value: entrada.id }),
-  }));
+  const caixasVer = outrasLigadas.map((entrada) => {
+    const idDoAcesso = `convite-acesso-${entrada.id}`;
+    const seletor = h('select', { id: idDoAcesso, name: `acesso-${entrada.id}` },
+      h('option', { value: 'consulta' }, 'Só consulta'),
+      h('option', { value: 'participa' }, 'Participa da escala'),
+      h('option', { value: 'livre' }, 'Participa, com Escala livre'));
+    const ajudaDoAcesso = h('p', { class: 'campo-ajuda', id: `${idDoAcesso}-ajuda`, hidden: true });
+    seletor.setAttribute('aria-describedby', ajudaDoAcesso.id);
+    return {
+      entrada,
+      caixa: h('input', { type: 'checkbox', name: 'ver', value: entrada.id, 'aria-describedby': `convite-fora-${entrada.id}` }),
+      seletor,
+      ajudaDoAcesso,
+      foraDoConvite: h('p', { class: 'campo-ajuda', id: `convite-fora-${entrada.id}`, hidden: true }),
+      campoDoAcesso: h('div', { class: 'campo', hidden: true },
+        h('label', { for: idDoAcesso }, `Acesso em ${entrada.nome}`), seletor, ajudaDoAcesso),
+    };
+  });
   const concediveis = new Set(permissoesQuePodeConceder(ctx));
   const permissoesDisponiveis = DESCRICAO_DAS_PERMISSOES.filter((perm) => concediveis.has(perm.id));
   const caixasPerms = permissoesDisponiveis.map((perm) => ({
@@ -203,6 +366,39 @@ export function telaConvite(ctx) {
   const pessoaEscolhida = () => {
     const id = seletorPessoa ? seletorPessoa.value : '';
     return id ? ativas.find((pessoa) => pessoa.id === id) ?? null : null;
+  };
+  const permissoesMarcadas = () => caixasPerms
+    .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
+    .map(({ perm }) => perm.id);
+  /**
+   * O que cada equipe extra oferece agora (opcoesDaExtra): a caixa fica de fora,
+   * com o motivo, quando o Modo administrador marcado a levaria aonde este
+   * aparelho não o concede; o acesso aparece só para a equipe marcada, com as
+   * opções que não valem desabilitadas e o motivo embaixo. No Super
+   * administrador, as equipes vêm marcadas e travadas, sem escolha de acesso.
+   */
+  const atualizarExtras = () => {
+    const superAtivo = Boolean(caixaSuperAdmin?.checked);
+    const permsDoPrincipal = permissoesMarcadas();
+    for (const { entrada, caixa, seletor, ajudaDoAcesso, foraDoConvite, campoDoAcesso } of caixasVer) {
+      if (superAtivo) {
+        caixa.checked = idsSuperAdmin.has(entrada.id);
+        caixa.disabled = true;
+        foraDoConvite.hidden = true;
+        campoDoAcesso.hidden = true;
+        continue;
+      }
+      const opcoes = opcoesDaExtra(ctx, entrada.id, permsDoPrincipal);
+      if (opcoes.fora) caixa.checked = false;
+      caixa.disabled = Boolean(opcoes.fora);
+      foraDoConvite.textContent = opcoes.fora ?? '';
+      foraDoConvite.hidden = !opcoes.fora;
+      for (const opcao of seletor.options) opcao.disabled = Boolean(opcoes[opcao.value]);
+      if (seletor.selectedOptions[0]?.disabled) seletor.value = 'consulta';
+      ajudaDoAcesso.textContent = opcoes.participa ?? opcoes.livre ?? '';
+      ajudaDoAcesso.hidden = !ajudaDoAcesso.textContent;
+      campoDoAcesso.hidden = !caixa.checked;
+    }
   };
   const dadosAtuais = () => {
     if (caixaSuperAdmin?.checked && podeSuperAdmin) {
@@ -237,9 +433,7 @@ export function telaConvite(ctx) {
         equipe: entrada.nome,
         id: idAtual,
       }));
-    const perms = caixasPerms
-      .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
-      .map(({ perm }) => perm.id);
+    const perms = permissoesMarcadas();
     return {
       ...conexaoAtual,
       id: idAtual,
@@ -270,10 +464,6 @@ export function telaConvite(ctx) {
       if (ativo) seletorPessoa.value = '';
       seletorPessoa.disabled = ativo;
     }
-    for (const { entrada, caixa } of caixasVer) {
-      if (ativo) caixa.checked = idsSuperAdmin.has(entrada.id);
-      caixa.disabled = ativo;
-    }
     for (const { caixa } of caixasPerms) {
       if (ativo) caixa.checked = true;
       caixa.disabled = ativo;
@@ -292,7 +482,7 @@ export function telaConvite(ctx) {
         const ehDesteAparelho = !item.revogado && item.id === estado.conexao?.conviteId;
         const tituloItem = item.superAdmin
           ? 'Super administrador'
-          : (item.pessoa ? nomeDe(estado.documento, item.pessoa) : (item.nome || 'Convite aberto'));
+          : (item.pessoa ? nomeDe(estado.documento, item.pessoa) : semMarcaDaExtra(item.nome || 'Convite aberto'));
         const partesDetalhe = [`Criado em ${dataHoraCurta(new Date(item.criadoEm))}`];
         if (item.usadoEm !== null) partesDetalhe.push(`Usado em ${dataHoraCurta(new Date(item.usadoEm))}`);
         if (item.revogado && item.revogadoEm !== null) partesDetalhe.push(`Revogado em ${dataHoraCurta(new Date(item.revogadoEm))}`);
@@ -323,6 +513,20 @@ export function telaConvite(ctx) {
             avisar('Convite revogado. Quem entrou por ele perde o acesso na próxima sincronia.');
           },
         });
+        // Mudar acesso: na licença ativa de outro aparelho, quando alguma equipe dela deixa; sem nenhuma, o motivo.
+        const daLicenca = item.revogado || item.superAdmin || ehDesteAparelho ? [] : equipesDaLicenca(ctx, item.id);
+        const mudavel = daLicenca.some((equipe) => equipe.motivo === null);
+        const mudarAcesso = mudavel && botao({
+          rotulo: 'Mudar acesso',
+          peso: 'secundario',
+          icone: 'editar',
+          aoClicar: () => abrirMudarAcesso(ctx, item, tituloItem, desenharEmitidos),
+        });
+        const porQueNaoMuda = daLicenca.length > 0 && !mudavel
+          && (daLicenca.find((equipe) => equipe.id === equipes?.ativa.id) ?? daLicenca[0]).motivo;
+        const linhaDoAcesso = item.superAdmin
+          ? resumoPermissoesDoConvite(item)
+          : (resumoDaLicenca(ctx, item.id, item) ?? resumoPermissoesDoConvite(item));
         const seloEstado = item.revogado
           ? selo('Revogado', 'perigo')
           : (ehDesteAparelho
@@ -357,10 +561,12 @@ export function telaConvite(ctx) {
           h('div', { class: 'convite-info' },
             h('strong', { class: 'item-titulo' }, tituloItem),
             h('span', { class: 'apoio-texto' }, detalhe),
-            h('span', { class: 'apoio-texto' }, resumoPermissoesDoConvite(item)),
+            h('span', { class: 'apoio-texto' }, linhaDoAcesso),
+            porQueNaoMuda && h('span', { class: 'apoio-texto' }, porQueNaoMuda),
           ),
           h('div', { class: 'acoes' },
             seloEstado,
+            mudarAcesso,
             revogar,
             excluir,
           ),
@@ -403,13 +609,11 @@ export function telaConvite(ctx) {
     const escolhida = superAtivo ? null : pessoaEscolhida();
     const nomeBase = superAtivo ? 'Super administrador' : (escolhida ? escolhida.nome : 'Convite aberto');
     const criadoEm = (ctx.agora instanceof Date ? ctx.agora : new Date()).getTime();
-    const permsAtuais = superAtivo
-      ? null
-      : caixasPerms.filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id)).map(({ perm }) => perm.id);
+    const permsAtuais = superAtivo ? null : permissoesMarcadas();
     const extrasSelecionadas = superAtivo
-      ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id))
-      : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada }) => entrada);
-    const nomesExtras = extrasSelecionadas.map((entrada) => entrada.nome);
+      ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id)).map((entrada) => ({ entrada, escolha: null }))
+      : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada, seletor }) => ({ entrada, escolha: seletor.value }));
+    const nomesExtras = extrasSelecionadas.map(({ entrada }) => entrada.nome);
     // Gira imediatamente para um novo id de uso único, mantendo as opções marcadas no formulário.
     idAtual = novoId();
     registradoAtual = false;
@@ -423,16 +627,22 @@ export function telaConvite(ctx) {
       criadoEm,
     }, carimbo));
     if (equipes) {
-      for (const entrada of extrasSelecionadas) {
+      for (const { entrada, escolha } of extrasSelecionadas) {
         if (!podeEditarEquipe(ctx, entrada.id)) continue;
-        await entrada.estado.editar((doc, carimbo) => registrarConvite(doc, id, {
-          pessoa: null,
-          nome: superAtivo ? 'Super administrador' : `${nomeBase} (consulta)`,
-          superAdmin: superAtivo,
-          perms: superAtivo ? null : [],
-          equipesExtras: [],
-          criadoEm,
-        }, carimbo));
+        if (superAtivo) {
+          await entrada.estado.editar((doc, carimbo) => registrarConvite(doc, id, {
+            pessoa: null, nome: 'Super administrador', superAdmin: true, perms: null, equipesExtras: [], criadoEm,
+          }, carimbo));
+          continue;
+        }
+        // O registro do convite guarda o que o link dá na extra; o acesso escolhido, quando difere, vai no registro de acesso.
+        const { perms, acesso } = emissaoNaExtra(ctx, entrada.id, escolha, permsAtuais);
+        await entrada.estado.editar((doc, carimbo) => {
+          const registrado = registrarConvite(doc, id, {
+            pessoa: null, nome: `${nomeBase}${MARCA_DA_EXTRA}`, superAdmin: false, perms, equipesExtras: [], criadoEm,
+          }, carimbo);
+          return acesso ? definirAcesso(registrado, id, acesso, carimbo) : registrado;
+        });
       }
     }
     desenharEmitidos();
@@ -455,7 +665,7 @@ export function telaConvite(ctx) {
       ? (outrasLigadas.every((e) => idsSuperAdmin.has(e.id))
         ? 'Todas as equipes conectadas entram com acesso total (leitura, edição e administrador).'
         : 'Apenas as equipes em que você tem acesso total entram no convite de Super administrador.')
-      : 'As equipes marcadas ficam disponíveis apenas para consulta no aparelho do convidado.';
+      : 'Em cada equipe marcada, escolha o acesso: só consulta, participar da escala ou participar com a Escala livre.';
 
     const copiar = async () => {
       try {
@@ -492,13 +702,17 @@ export function telaConvite(ctx) {
   };
 
   const aoAlterarOpcoes = () => {
+    atualizarExtras();
     idAtual = novoId();
     registradoAtual = false;
     desenharAcoes();
   };
 
   if (seletorPessoa) seletorPessoa.addEventListener('change', aoAlterarOpcoes);
-  for (const { caixa } of caixasVer) caixa.addEventListener('change', aoAlterarOpcoes);
+  for (const { caixa, seletor } of caixasVer) {
+    caixa.addEventListener('change', aoAlterarOpcoes);
+    seletor.addEventListener('change', aoAlterarOpcoes);
+  }
   for (const { caixa } of caixasPerms) caixa.addEventListener('change', aoAlterarOpcoes);
   caixaSuperAdmin?.addEventListener('change', () => {
     sincronizarModoSuperAdmin();
@@ -512,6 +726,7 @@ export function telaConvite(ctx) {
     for (const { perm, caixa } of caixasPerms) caixa.checked = todas ? true : perm.padrao;
     aoAlterarOpcoes();
   };
+  atualizarExtras();
   desenharAcoes();
   desenharEmitidos();
 
@@ -531,9 +746,12 @@ export function telaConvite(ctx) {
         seletorPessoa,
         ajudaPessoa),
       caixasVer.length > 0 && h('fieldset', { class: 'campo' },
-        h('legend', {}, 'Equipes que também pode visualizar'),
-        h('div', { class: 'opcoes opcoes-grade' }, caixasVer.map(({ entrada, caixa }) =>
-          h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)))),
+        h('legend', {}, 'Outras equipes neste convite'),
+        h('div', { class: 'opcoes opcoes-grade' }, caixasVer.map(({ entrada, caixa, foraDoConvite, campoDoAcesso }) =>
+          h('div', { class: 'equipe-extra' },
+            h('label', { class: 'caixa' }, caixa, h('span', {}, entrada.nome)),
+            foraDoConvite,
+            campoDoAcesso))),
         ajudaVer),
       h('fieldset', { class: 'campo' },
         h('legend', {}, 'Permissões deste convite'),

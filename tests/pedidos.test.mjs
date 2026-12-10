@@ -35,7 +35,7 @@ const pedido = (de, para, entrega, recebe, estado = 'pendente', t = 10) => ({ de
 
 function base() {
   return {
-    formato: 7,
+    formato: 8,
     leitura: 1,
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: {
@@ -53,6 +53,8 @@ function base() {
     aceitesHora: {},
     convites: {},
     exportacao: null,
+    acessos: {},
+    vinculos: {},
   };
 }
 
@@ -596,4 +598,156 @@ test('pedidos: um id herdado de Object.prototype, vindo da barra de endereço, n
     assertRecusa(criarPedido(doc, id, { de: 'ana', para: 'carla', entrega: ['2026-12-06'], recebe: [] }, AGORA, C), doc, NAO_CRIOU, `criar com ${id}`);
   }
   assert.equal(pedidoGravado(doc, 'troca'), doc.pedidos.troca, 'o id gravado acha o pedido');
+});
+
+// --- as outras equipes: ninguém fica de sobreaviso em duas ao mesmo tempo ---
+//
+// A pessoa daqui está também na equipe Predial quando o mesmo id aparece na escala lida de lá, ou quando uma marca ativa
+// diz isso (vinculos.js). Aqui e lá a passagem é às 08:00, e por isso só o mesmo dia cruza. Quem tem de estar livre em
+// cada dia do pedido é quem o recebe: `para` recebe os de entrega, e `de`, os de recebe. Cada teste traz, no comentário
+// logo acima, o controle negativo: a mutação do código que o faz falhar.
+
+const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
+
+/** A escala lida da equipe Predial: os mesmos ids de pessoa, a passagem na hora dada e o plantão de lá ({dia: id}). */
+function daPredial(dias, hora = '08:00') {
+  return {
+    equipe: PREDIAL,
+    nome: 'Predial',
+    documento: {
+      ...base(),
+      ajustes: { horaPassagem: hora, primeiroDia: 1, t: 1, por: 'x' },
+      dias: Object.fromEntries(Object.entries(dias).map(([dia, p]) => [dia, escalado(p)])),
+    },
+  };
+}
+
+/** O documento com a marca ativa de que a pessoa também está na Predial: sem a escala de lá, o aparelho não a lê. */
+const comMarca = (doc, pessoa) => com(doc, (d) => {
+  d.vinculos[`${pessoa}/${PREDIAL}`] = { nome: 'Predial', pessoa, ativo: true, t: 1, por: 'x' };
+});
+
+// Controle negativo (do arnês): dar à marca uma chave que não é de vínculo, ou à escala de lá um dia que não existe: a
+// normalização os descarta e a igualdade falha. Confere o instrumento antes de culpar o alvo.
+test('pedidos: a marca de vínculo e a escala da outra equipe, como os testes as montam, atravessam a normalização', () => {
+  assert.deepEqual(normalizarDocumento(comMarca(base(), 'bruno')), comMarca(base(), 'bruno'));
+  const { documento } = daPredial({ '2026-12-04': 'bruno' });
+  assert.deepEqual(normalizarDocumento(documento), documento);
+});
+
+// Controle negativo: tirar de criarPedido a conferência de motivoDeFora (nenhuma recusa de fora sai), ou trocar quem
+// recebe cada dia (o 04 iria para a Ana, que lá não tem plantão, e o pedido passaria).
+test('pedidos: criar recusa quando quem recebe ganharia um dia que cruza com o plantão dele em outra equipe', () => {
+  const doc = congelar(base());
+  // O Bruno ganha o 04 da Ana, e na Predial ele está de plantão no 04: com a mesma passagem, o mesmo dia cruza.
+  assertRecusa(criarPedido(doc, 'p1', TROCA, AGORA, C, [daPredial({ '2026-12-04': 'bruno' })]), doc,
+    'Bruno já está de sobreaviso na equipe Predial em sex, 4 de dez.', 'quem recebe o dia que entra');
+  // O plantão de lá de outra pessoa, o de outro dia, a equipe sem plantão e a falta das escalas deixam o pedido valer.
+  const livres = [
+    ['plantão de lá de outra pessoa', [daPredial({ '2026-12-04': 'carla' })]],
+    ['plantão de lá em outro dia', [daPredial({ '2026-12-06': 'bruno' })]],
+    ['equipe sem plantão', [daPredial({})]],
+    ['sem escalas', []],
+  ];
+  for (const [rotulo, escalas] of livres) assert.equal(criarPedido(doc, 'p1', TROCA, AGORA, C, escalas).motivo, null, rotulo);
+  assert.equal(criarPedido(doc, 'p1', TROCA, AGORA, C).motivo, null, 'sem o argumento das escalas, como antes');
+});
+
+// Controle negativo: montar as atribuições só com os dias de entrega (o dia de recebe ficaria sem conferência), ou
+// chamar motivoDeFora sem `de` como quem lê (a frase sairia com o nome dela, e não com "Você").
+test('pedidos: criar recusa quando quem pede receberia um dia que cruza com o plantão dele em outra equipe', () => {
+  const doc = congelar(base());
+  // A Ana recebe o 05 do Bruno, e na Predial ela está de plantão no 05. Quem cria é ela, e a frase fala com ela.
+  assertRecusa(criarPedido(doc, 'p1', TROCA, AGORA, C, [daPredial({ '2026-12-05': 'ana' })]), doc,
+    'Você já está de sobreaviso na equipe Predial em sáb, 5 de dez.', 'quem pede o dia que volta');
+  // Quem entrega um dia não o recebe: o plantão de lá da Ana no 04, que ela passa, e o do Bruno no 05, que ele dá, não pesam.
+  const saindo = [daPredial({ '2026-12-04': 'ana', '2026-12-05': 'bruno' })];
+  assert.equal(criarPedido(doc, 'p1', TROCA, AGORA, C, saindo).motivo, null, 'cada um só responde pelo dia que recebe');
+});
+
+// Controle negativo: tratar a escala que falta como "sem conflito" (a marca ativa deixaria de bloquear), ou conferir
+// também quem só entrega (o Bruno, que passa o dia e não recebe nada, seria recusado).
+test('pedidos: criar recusa quem tem marca de vínculo ativa e a escala de lá que o aparelho não tem, e pede a consulta', () => {
+  const doc = comMarca(base(), 'bruno');
+  const consulta = 'Bruno também está na escala da equipe Predial, que este aparelho não lê. '
+    + 'Para escalar Bruno, peça a quem administra as equipes um convite de consulta à equipe Predial.';
+  assertRecusa(criarPedido(doc, 'p1', TROCA, AGORA, C), doc, consulta, 'sem o argumento das escalas');
+  assertRecusa(criarPedido(doc, 'p1', TROCA, AGORA, C, []), doc, consulta, 'sem escalas');
+  // A escala que o aparelho tem e não conseguiu ler (null) também recusa: falha fechada.
+  assertRecusa(criarPedido(doc, 'p1', TROCA, AGORA, C, [{ equipe: PREDIAL, nome: 'Predial', documento: null }]), doc,
+    'Bruno também está na escala da equipe Predial, e este aparelho ainda não conseguiu ler essa escala. Sincronize e tente de novo.',
+    'escala ilegível');
+  // Com a escala lida e sem plantão que cruze, o pedido vale. E a marca só pesa para quem ganha um dia: o Bruno que só passa o 05 não é conferido.
+  assert.equal(criarPedido(doc, 'p1', TROCA, AGORA, C, [daPredial({ '2026-12-06': 'bruno' })]).motivo, null, 'escala lida');
+  const soEntrega = { de: 'bruno', para: 'carla', entrega: ['2026-12-05'], recebe: [] };
+  assert.equal(criarPedido(doc, 'p1', soEntrega, AGORA, C).motivo, null, 'quem só entrega não é conferido');
+});
+
+// Controle negativo: conferir as outras equipes antes da ausência, ou antes do dia que já está num pedido (a frase de
+// fora ganharia das duas).
+test('pedidos: criar confere as outras equipes por último, depois de todas as regras que já existiam', () => {
+  const escalas = [daPredial({ '2026-12-04': 'bruno' })];
+  const ferias = com(base(), (d) => { d.ausencias.f1 = ausencia('bruno', '2026-12-04', '2026-12-04'); });
+  assertRecusa(criarPedido(ferias, 'p1', TROCA, AGORA, C, escalas), ferias,
+    'Bruno marcou férias em sex, 4 de dez. Escolha outra pessoa ou outro dia.', 'a ausência vem antes');
+  const ocupado = congelar(docComTroca());
+  const outro = { de: 'ana', para: 'bruno', entrega: ['2026-12-04'], recebe: [] };
+  assertRecusa(criarPedido(ocupado, 'p2', outro, AGORA, C, escalas), ocupado,
+    'Sex, 4 de dez já tem um pedido esperando resposta.', 'o dia ocupado vem antes');
+});
+
+// Controle negativo: aceitarPedido sem passar `escalas` à situação do pedido (o aceite deixaria de olhar as outras equipes).
+test('pedidos: aceitar recusa o dia que cruza com o plantão de quem o recebe em outra equipe, e aceita quando o dia de lá é de outra pessoa', () => {
+  const doc = congelar(docComTroca());
+  // O Bruno aceita o 04 da Ana, e na Predial ele está de plantão no 04. Quem aceita é ele, e a frase fala com ele.
+  const cruza = aceitarPedido(doc, 'troca', 'bruno', AGORA, C, [daPredial({ '2026-12-04': 'bruno' })]);
+  assertRecusa(cruza, doc, 'Você já está de sobreaviso na equipe Predial em sex, 4 de dez.', 'o dia que o Bruno recebe');
+  assert.equal(cruza.documento.pedidos.troca.estado, 'pendente', 'o pedido continua pendente');
+  // O dia que a Ana recebe de volta conta do mesmo jeito, e para quem aceita ela fica na 3ª pessoa.
+  assertRecusa(aceitarPedido(doc, 'troca', 'bruno', AGORA, C, [daPredial({ '2026-12-05': 'ana' })]), doc,
+    'Ana já está de sobreaviso na equipe Predial em sáb, 5 de dez.', 'o dia que a Ana recebe');
+  // O plantão de lá é de outra pessoa: nada cruza, e o aceite vale, carimbando só o pedido e os dias dele.
+  const livre = aceitarPedido(doc, 'troca', 'bruno', AGORA, C, [daPredial({ '2026-12-04': 'carla', '2026-12-05': 'carla' })]);
+  assert.equal(livre.motivo, null);
+  assert.equal(livre.documento.dias['2026-12-04'].p, 'bruno');
+  assert.deepEqual(carimbados(livre.documento), ['dias/2026-12-04', 'dias/2026-12-05', 'pedidos/troca']);
+  // Sem `escalas`, o aceite é o de antes.
+  assert.equal(aceitarPedido(doc, 'troca', 'bruno', AGORA, C).motivo, null, 'sem o argumento das escalas');
+});
+
+// Controle negativo: situacaoDoPedido sem o motivoDeFora no impedimento (o pendente viria sem motivo, e a tela
+// ofereceria Aceitar), ou com ele antes do de pessoas ou do de ausências.
+test('pedidos: o pendente que cruza com outra equipe continua pendente, com o motivo dito a quem lê, depois dos de pessoas e de ausências', () => {
+  const doc = congelar(docComTroca());
+  const escalas = [daPredial({ '2026-12-04': 'bruno' })];
+  assert.deepEqual(situacaoDoPedido(doc, 'troca', AGORA, 'bruno', escalas),
+    { estado: 'pendente', pedido: doc.pedidos.troca, motivo: 'Você já está de sobreaviso na equipe Predial em sex, 4 de dez.' });
+  const dele = 'Bruno já está de sobreaviso na equipe Predial em sex, 4 de dez.';
+  assert.equal(situacaoDoPedido(doc, 'troca', AGORA, 'ana', escalas).motivo, dele, 'quem pediu lê o nome dele');
+  assert.equal(situacaoDoPedido(doc, 'troca', AGORA, undefined, escalas).motivo, dele, 'sem quem lê');
+  assert.equal(situacaoDoPedido(doc, 'troca', AGORA, 'bruno').motivo, null, 'sem o argumento das escalas, como antes');
+  // A ordem do impedimento: o revezamento, depois a ausência, depois as outras equipes.
+  const saiu = com(docComTroca(), (d) => { d.pessoas.bruno = cadastro('Bruno', 1, true); });
+  assert.equal(situacaoDoPedido(saiu, 'troca', AGORA, 'bruno', escalas).motivo, 'Bruno não está no revezamento.', 'o revezamento vem antes');
+  const ferias = com(docComTroca(), (d) => { d.ausencias.f1 = ausencia('bruno', '2026-12-04', '2026-12-04'); });
+  assert.equal(situacaoDoPedido(ferias, 'troca', AGORA, 'bruno', escalas).motivo,
+    'Você marcou férias em sex, 4 de dez. Cancele a ausência ou recuse o pedido.', 'a ausência vem antes');
+  // O motivo de fora é só do pendente: o desatualizado e o decidido ficam como eram.
+  const desatualizado = com(docComTroca(), (d) => { d.dias['2026-12-04'] = escalado('carla'); });
+  assert.equal(situacaoDoPedido(desatualizado, 'troca', AGORA, 'bruno', escalas).estado, 'desatualizado');
+  const aceito = com(docComTroca(), (d) => { d.pedidos.troca.estado = 'aceito'; });
+  assert.deepEqual(situacaoDoPedido(aceito, 'troca', AGORA, 'bruno', escalas), { estado: 'aceito', pedido: aceito.pedidos.troca, motivo: null });
+});
+
+// Controle negativo: pedidosPara e pedidosDe sem passar `escalas` a situacaoDoPedido (a lista "Esperando você" mostraria
+// Aceitar num pedido que o aceite recusaria).
+test('pedidos: as listas dizem, no pendente, o motivo de fora a quem não pode aceitá-lo agora', () => {
+  const { documento } = criarPedido(base(), 'novo', TROCA, AGORA, C);
+  const escalas = [daPredial({ '2026-12-04': 'bruno' })];
+  const paraBruno = pedidosPara(documento, 'bruno', AGORA, escalas).find((item) => item.id === 'novo');
+  assert.equal(paraBruno.estado, 'pendente');
+  assert.equal(paraBruno.motivo, 'Você já está de sobreaviso na equipe Predial em sex, 4 de dez.');
+  assert.equal(pedidosPara(documento, 'bruno', AGORA).find((item) => item.id === 'novo').motivo, null, 'sem as escalas de fora, nada muda');
+  const deAna = pedidosDe(documento, 'ana', AGORA, escalas).find((item) => item.id === 'novo');
+  assert.equal(deAna.motivo, 'Bruno já está de sobreaviso na equipe Predial em sex, 4 de dez.');
 });

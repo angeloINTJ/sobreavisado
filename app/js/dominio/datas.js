@@ -114,6 +114,27 @@ export function diasEntre(a, b) {
 }
 
 /**
+ * O número do dia: quantos dias vão de 1970-01-01 até a chave (negativo
+ * antes). É a régua do cruzamento entre equipes (dominio/vinculos.js), que
+ * conta o intervalo de cada dia em minutos sem passar por um Date local.
+ * @param {string} chave
+ * @returns {number}
+ */
+export function numeroDoDia(chave) {
+  return Math.round(reguaDe(chave) / UM_DIA);
+}
+
+/**
+ * Os minutos de uma hora "HH:MM" desde a meia-noite.
+ * @param {string} hora
+ * @returns {number}
+ */
+export function minutosDaHora(hora) {
+  const [, horas, minutos] = FORMATO_DA_HORA.exec(hora);
+  return Number(horas) * 60 + Number(minutos);
+}
+
+/**
  * O dia da semana da chave: 0 = domingo, 1 = segunda ... 6 = sábado.
  * @param {string} chave
  * @returns {number}

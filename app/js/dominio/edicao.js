@@ -3,10 +3,10 @@
  * cadastrar, remover, tirar do revezamento e reordenar pessoas, e gravar os
  * ajustes.
  *
- * A escala aceita (`dias`) só muda por decisão (estado.decidir): ficarComDia
- * e tirarDoRevezamento são decisões, e atribuirDias é a peça delas. Trocar e
- * passar dias entre pessoas são pedidos (pedidos.js), que só mudam a escala
- * quando a outra pessoa aceita.
+ * A escala aceita (`dias`) só muda por decisão (estado.decidir): ficarComDia,
+ * mudarDiasLivre e tirarDoRevezamento são decisões, e atribuirDias é a peça
+ * delas. Trocar e passar dias entre pessoas são pedidos (pedidos.js), que só
+ * mudam a escala quando a outra pessoa aceita.
  *
  * TRÊS REGRAS
  * -----------
@@ -19,23 +19,37 @@
  *
  * O DIA ACABA NA PASSAGEM
  * -----------------------
- * ficarComDia e tirarDoRevezamento olham o fim do dia de plantão
- * (plantao.js, diaEncerrado), e não a virada do calendário: com a passagem às
- * 08:00, às 03:00 de sexta o dia de quinta ainda está em curso. As duas são
- * decisões, como as de pedidos.js, e devolvem `{documento, motivo}`: com
- * `motivo` null o documento é o novo (ou o mesmo, se nada mudou); com uma
+ * ficarComDia, mudarDiasLivre e tirarDoRevezamento olham o fim do dia de
+ * plantão (plantao.js, diaEncerrado), e não a virada do calendário: com a
+ * passagem às 08:00, às 03:00 de sexta o dia de quinta ainda está em curso. As
+ * três são decisões, como as de pedidos.js, e devolvem `{documento, motivo}`:
+ * com `motivo` null o documento é o novo (ou o mesmo, se nada mudou); com uma
  * frase da tela, nada foi gravado e o documento é o mesmo que entrou.
  * tirarDoRevezamento nunca recusa, e o motivo dela é sempre null: o formato é
  * o mesmo para a tela tratar as decisões de um jeito só.
+ *
+ * AS OUTRAS EQUIPES
+ * -----------------
+ * Ninguém fica de sobreaviso em duas equipes ao mesmo tempo (vinculos.js).
+ * ficarComDia, definirDias e mudarDiasLivre recebem `escalas`, as escalas das
+ * outras equipes deste aparelho, e recusam o dia que cruza com o plantão da
+ * mesma pessoa lá (motivoDeFora); sem `escalas`, e sem marca de vínculo no
+ * documento, nada muda. Só dar o dia a uma pessoa é conferido: tirá-lo
+ * (Ninguém) nunca cruza com nada, e é o jeito de desfazer um conflito que
+ * passou pela corrida entre dois arquivos. A edição do administrador
+ * (definirDias) confere só os dias que mudam e, quando recebe `agora`, só os
+ * que ainda não acabaram: ele corrige a história, e uma regra sobre o plantão
+ * de agora não pode impedi-lo de registrar o que aconteceu.
  */
 import { motivoDaAusencia } from './ausencias.js';
 import { PERMISSOES_DO_CONVITE } from './convite.js';
 import { ehChave } from './datas.js';
 import {
-  EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, ehId, nomeDe, pessoasAtivas,
+  EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, ehId, nomeDe, ordemDoRodizio, pessoasAtivas,
 } from './escala.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
+import { marcarVinculo, motivoDeFora } from './vinculos.js';
 
 /**
  * O carimbo da próxima gravação: o relógio do aparelho, mas nunca menor que
@@ -107,6 +121,30 @@ export function salvarPessoa(documento, id, dados, carimbo) {
 }
 
 /**
+ * Traz uma pessoa de outra equipe para esta, com o mesmo id (a identidade
+ * entre as duas), e marca o vínculo aqui. O cadastro é copiado uma vez: quem
+ * já está aqui fica como está (nome, telefone e foto seguem cada um na sua
+ * equipe), e quem tinha saído daqui volta com o cadastro de lá, no fim da
+ * ordem. Repetir devolve o mesmo documento. A marca do outro lado é gravada
+ * pela tela na escala de lá, com marcarVinculo.
+ * @param {object} documento a escala daqui
+ * @param {string} pessoa o id da pessoa lá
+ * @param {{equipe: string, nome: string, documento: object}} origem a escala de lá, lida
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ * @throws {TypeError} se a pessoa não está ativa lá
+ */
+export function adicionarDeOutraEquipe(documento, pessoa, origem, carimbo) {
+  const la = Object.hasOwn(origem.documento.pessoas, pessoa) ? origem.documento.pessoas[pessoa] : null;
+  if (!la || la.removida) throw new TypeError(`A pessoa ${pessoa} não está na escala da outra equipe.`);
+  const aqui = Object.hasOwn(documento.pessoas, pessoa) ? documento.pessoas[pessoa] : null;
+  const comPessoa = aqui && !aqui.removida
+    ? documento
+    : salvarPessoa(documento, pessoa, { nome: la.nome, telefone: la.telefone, foto: la.foto }, carimbo);
+  return marcarVinculo(comPessoa, pessoa, { equipe: origem.equipe, nome: origem.nome, pessoaLa: pessoa, ativo: true }, carimbo);
+}
+
+/**
  * Tira uma pessoa do revezamento. Ela continua no documento, marcada como
  * removida e sem foto nem telefone, para a mesclagem não a trazer de volta e
  * para os dias passados ainda mostrarem o nome. Os dias não mudam: quem chama
@@ -152,18 +190,20 @@ export function salvarAjustes(documento, { horaPassagem, primeiroDia }, carimbo)
 
 /**
  * A pessoa fica com um dia vazio (sem registro, ou com o registro de ninguém).
- * Só em dia que não acabou, para quem está no revezamento e não está ausente
- * nesse dia. Só esse dia é carimbado. Quem pede o dia é quem está ausente, e a
- * recusa fala com ele: "Você marcou férias em dom, 6 de dez. Cancele a
- * ausência para ficar com o dia."
+ * Só em dia que não acabou, para quem está no revezamento, não está ausente
+ * nesse dia e não está de plantão, em outra equipe, num horário que cruza com
+ * ele. Só esse dia é carimbado. Quem pede o dia é quem está ausente (ou de
+ * plantão lá), e a recusa fala com ele: "Você marcou férias em dom, 6 de dez.
+ * Cancele a ausência para ficar com o dia."
  * @param {object} documento
  * @param {string} pessoa quem fica com o dia: o "eu" do aparelho
  * @param {string} dia a chave do dia
  * @param {Date} agora
  * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as escalas das outras equipes deste aparelho
  * @returns {{documento: object, motivo: string|null}}
  */
-export function ficarComDia(documento, pessoa, dia, agora, carimbo) {
+export function ficarComDia(documento, pessoa, dia, agora, carimbo, escalas = []) {
   const recusa = (motivo) => ({ documento, motivo });
   if (!ehChave(dia)) return recusa('Escolha um dia do calendário.');
   if (!pessoasAtivas(documento).some((ativa) => ativa.id === pessoa)) return recusa('Escolha quem usa este aparelho.');
@@ -173,6 +213,9 @@ export function ficarComDia(documento, pessoa, dia, agora, carimbo) {
   if (dono !== null) return recusa(`${doDia} já é de ${nomeDe(documento, dono)}.`);
   const ausencia = motivoDaAusencia(documento, pessoa, dia, pessoa);
   if (ausencia) return recusa(`${ausencia} Cancele a ausência para ficar com o dia.`);
+  // Quem pede o dia é quem lê: o plantão dele em outra equipe fala com ele ("Você já está de sobreaviso...").
+  const fora = motivoDeFora(documento, { [dia]: pessoa }, escalas, pessoa);
+  if (fora) return recusa(fora);
   return { documento: atribuirDias(documento, [dia], pessoa, carimbo), motivo: null };
 }
 
@@ -202,12 +245,22 @@ export function tirarDoRevezamento(documento, id, agora, carimbo) {
 /**
  * Edição direta de dias pelo modo administrador (inclusive meses passados).
  * Só carimba os dias cujo valor efetivamente mudou.
+ *
+ * Confere o plantão em outras equipes (motivoDeFora) só nos dias que mudam
+ * para uma pessoa: o dia que já era dela e o dia que passa a ser de ninguém
+ * não pedem nada. Com `agora`, confere só os dias que ainda não acabaram: o
+ * administrador corrige a história, e uma regra sobre o plantão de agora não
+ * pode impedi-lo de registrar o que aconteceu. Sem `agora`, confere todos. A
+ * frase fala da pessoa na 3ª pessoa, porque quem edita não é necessariamente
+ * ela.
  * @param {object} documento
  * @param {Record<string, string|null>} mudancas mapa dia -> id da pessoa (ou null)
  * @param {{t: number, por: string}} carimbo
+ * @param {{agora?: Date, escalas?: Array<{equipe: string, nome: string, documento: object|null}>}} [opcoes]
+ *   `agora`: sem ele, todos os dias que mudam são conferidos; `escalas`: as escalas das outras equipes deste aparelho
  * @returns {{documento: object, motivo: string|null}}
  */
-export function definirDias(documento, mudancas, carimbo) {
+export function definirDias(documento, mudancas, carimbo, { agora, escalas = [] } = {}) {
   const recusa = (motivo) => ({ documento, motivo });
   if (!mudancas || typeof mudancas !== 'object') return recusa('Nenhuma alteração para gravar.');
   const alterados = [];
@@ -219,10 +272,77 @@ export function definirDias(documento, mudancas, carimbo) {
     if (pessoaDe(documento, chave) !== pessoa) alterados.push([chave, pessoa]);
   }
   if (!alterados.length) return { documento, motivo: null };
+  const { horaPassagem } = ajustesDe(documento);
+  const paraPessoas = alterados.filter(([chave, pessoa]) => pessoa !== null && !(agora && diaEncerrado(chave, agora, horaPassagem)));
+  const fora = motivoDeFora(documento, Object.fromEntries(paraPessoas), escalas);
+  if (fora) return recusa(fora);
   const dias = { ...documento.dias };
   for (const [chave, pessoa] of alterados) {
     dias[chave] = { p: pessoa, t: carimbo.t, por: carimbo.por };
   }
+  return { documento: { ...documento, dias }, motivo: null };
+}
+
+/**
+ * A permissão "Escala livre": muda dias que ainda não acabaram sem o aceite
+ * dos colegas, sem pedido nem proposta. É uma DECISÃO (estado.decidir), e não
+ * uma edição, porque muda `dias`: pela mesclagem, sem compare-and-swap, o dia
+ * mudado venceria, calado, o que outro aparelho gravou ao mesmo tempo. Na
+ * decisão, as regras abaixo são conferidas sobre o documento recém-lido, e a
+ * gravação só vale depois do PUT aceito pelo `sha`.
+ *
+ * Confere dia a dia, em ordem de dia, e em cada dia nesta ordem, devolvendo a
+ * primeira recusa: o dia existe; o dia não acabou (o que já passou só o modo
+ * administrador muda, por definirDias); a pessoa, se há uma, está no
+ * revezamento; e ela não está ausente nesse dia. Depois confere o plantão em
+ * outras equipes (motivoDeFora) sobre as atribuições a uma pessoa: um dia que
+ * cruza recusa o conjunto, e a mudança vale inteira ou nenhuma. O dia que já
+ * está com quem a mudança põe nele não muda nada e não é conferido, como no
+ * Propor (rascunho.js) e no aceite da proposta: o conflito antigo aparece na
+ * faixa (vinculos.js, conflitosEntreEquipes), e não trava a mudança de outros
+ * dias. Ninguém
+ * (null) vale em qualquer dia que não acabou e não pede mais nada: liberar o
+ * dia é o jeito de resolver uma ausência ou um conflito entre equipes. As
+ * frases ficam na 3ª pessoa, porque quem muda não é necessariamente a pessoa
+ * do dia.
+ *
+ * Só os dias que mudam são gravados e carimbados; se nada muda, o documento é
+ * o mesmo. Não mexe em propostas: a pendente do mês fica desatualizada
+ * sozinha, porque a base dela deixa de bater com a escala aceita
+ * (propostas.js), como numa troca.
+ * @param {object} documento
+ * @param {Record<string, string|null>} mudancas mapa dia -> id da pessoa (ou null)
+ * @param {Date} agora
+ * @param {{t: number, por: string}} carimbo
+ * @param {Array<{equipe: string, nome: string, documento: object|null}>} [escalas] as escalas das outras equipes deste aparelho
+ * @returns {{documento: object, motivo: string|null}}
+ */
+export function mudarDiasLivre(documento, mudancas, agora, carimbo, escalas = []) {
+  const recusa = (motivo) => ({ documento, motivo });
+  if (!mudancas || typeof mudancas !== 'object') return recusa('Nenhuma alteração para gravar.');
+  const { horaPassagem } = ajustesDe(documento);
+  const noRevezamento = new Set(ordemDoRodizio(documento));
+  // Em ordem de dia (a chave ordena como o calendário), para a recusa ser a mesma qualquer que seja a ordem do objeto.
+  const emOrdem = Object.entries(mudancas).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const atribuicoes = {};
+  for (const [dia, pessoa] of emOrdem) {
+    if (!ehChave(dia)) return recusa('Escolha dias que existam no calendário.');
+    if (pessoaDe(documento, dia) === pessoa) continue;
+    if (diaEncerrado(dia, agora, horaPassagem)) {
+      return recusa(`${maiuscula(diaCurto(dia))} já passou. Só o modo administrador muda dias que já passaram.`);
+    }
+    if (pessoa === null) continue;
+    if (!noRevezamento.has(pessoa)) return recusa(`Escolha uma pessoa do revezamento para ${diaCurto(dia)}.`);
+    const ausencia = motivoDaAusencia(documento, pessoa, dia, null);
+    if (ausencia) return recusa(ausencia);
+    atribuicoes[dia] = pessoa;
+  }
+  const fora = motivoDeFora(documento, atribuicoes, escalas);
+  if (fora) return recusa(fora);
+  const alterados = emOrdem.filter(([dia, pessoa]) => pessoaDe(documento, dia) !== pessoa);
+  if (!alterados.length) return { documento, motivo: null };
+  const dias = { ...documento.dias };
+  for (const [dia, pessoa] of alterados) dias[dia] = { p: pessoa, t: carimbo.t, por: carimbo.por };
   return { documento: { ...documento, dias }, motivo: null };
 }
 

@@ -1,5 +1,32 @@
 # Mudanças
 
+## 0.6.0 — 2026-12-10
+
+**Atualize todos os aparelhos antes da primeira edição.** O formato 8 faz a 0.5.x parar de sincronizar, sem gravar nada, assim que um aparelho na 0.6.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O widget não muda (`leitura: 1`).
+
+Quatro pedidos do dono do projeto (2026-12-10): mudar as permissões das licenças (os convites) já emitidas; uma permissão para fazer a escala do mês sem o aceite dos colegas; escolher em quais planilhas (equipes) a licença dá essa permissão; e pôr pessoas de uma equipe na escala de outra, sem que ninguém fique de sobreaviso nas duas ao mesmo tempo.
+
+O que muda:
+
+- **Formato 8 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`).** Soma `acessos` (o acesso de cada convite na equipe, que muda depois de emitido) e `vinculos` (a marca de que uma pessoa está também noutra equipe), os dois mesclados pelo carimbo. `leitura` continua 1.
+- **Escala livre (`livre`).** A permissão nova publica a escala do mês sem o aceite dos colegas ("Publicar a escala", no construtor) e muda, em Mês e na folha do dia, os dias que ainda não passaram. Ela dá também Montar escalas.
+- **O acesso das licenças muda depois de emitido (`app/js/dominio/acessos.js`, `app/js/ui/acesso.js`, `app/js/ui/telas/conexao.js`).** "Mudar acesso", na lista de convites emitidos, escolhe em cada equipe da licença só consulta ou participa, e as permissões, até as que o aparelho concede lá. No formulário do convite, cada equipe extra tem o acesso dela: só consulta, participa ou participa com a Escala livre. A linha do convite emitido diz o acesso em cada equipe. O aparelho do convidado segue a mudança na sincronia seguinte, e o modo administrador se desliga quando nenhuma equipe o permite mais.
+- **O Modo administrador não vai mais, pelo convite, aonde quem convida não o concede.** Até a 0.5.4, um convite com o Modo administrador o levava a toda equipe extra dele. Agora a equipe em que quem convida não o concede fica de fora de um convite com ele, com o motivo e o que fazer.
+- **Pessoas em mais de uma equipe (`app/js/dominio/vinculos.js`, `app/js/ui/vinculo.js`).** "Adicionar de outra equipe" e "Vincular a um cadastro de outra equipe", em Pessoas. Ninguém fica de sobreaviso em duas equipes ao mesmo tempo, cada uma contada pela sua hora de passagem; o aparelho que não lê a escala da outra equipe não dá dia a quem está nela, e a frase pede um convite de consulta; o plantão na outra equipe conta como indisponível no saldo; e o conflito que passar aparece numa faixa em Agora e em Mês.
+- **O relógio dos aparelhos D do e2e (`tests/e2e/fluxo.e2e.mjs`).** Os aparelhos do passo das permissões rodavam na hora real, e não no AGORA: os convites e os usos deles saíam com a data de quem roda o teste. O relógio deles agora para no AGORA, e o último passo confere que todo convite das escalas de A foi criado, usado e revogado nele.
+
+O que foi medido em 2026-12-10 na versão 0.6.0 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 756 testes em 33 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 73 passos no Chromium, 0 falhas | `npm run e2e` |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| A justiça sem outras equipes | saída idêntica à da 0.5.4 em 400 casos sorteados (semente 20261210; sha256 `25211c21…` nos dois) | `app/js/dominio/justica.js` do `main` (514db05) contra o desta versão, no Node |
+| Tempo da sugestão, 3 pessoas e 12 meses de história | sem outra equipe, 1,63 ms em média (a primeira chamada, 10,6 ms); com as 3 também na Predial, 2,00 ms (a primeira, 9,0 ms) | média de 200 chamadas no Node |
+| Vetores do widget | iguais aos que o JavaScript gera | `node tools/gen_vetores.mjs && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.372 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+
 ## 0.5.4 — 2026-12-06
 
 Exibe as permissões concedidas em cada convite emitido e permite excluir o histórico de convites revogados mantendo o bloqueio permanente dos links.
