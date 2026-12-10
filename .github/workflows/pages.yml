@@ -9,6 +9,14 @@
 # As ações são as versões que rodam no Node 24 (veja ci.yml). Desde a v4, o
 # upload-pages-artifact deixa de fora os arquivos que começam com ponto:
 # app/ não tem nenhum.
+#
+# O deploy às vezes não acha o artefato que acabou de subir: a lista do
+# serviço de artefatos demora a mostrá-lo (actions/deploy-pages#451; aqui, em
+# 2026-12-10, o deploy procurou 0,4 s depois do envio). Por isso ele espera
+# 10 s antes e, se falhar, espera mais 30 s e tenta uma vez de novo. Repetir a
+# execução inteira não serve: ela subiria um segundo artefato com o mesmo nome,
+# e o deploy falharia por achar dois; uma execução nova (gh workflow run
+# pages.yml) serve.
 name: Publicar app
 
 on:
@@ -31,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-de-novo.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -45,5 +53,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app
+      - name: Esperar o artefato aparecer na lista
+        run: sleep 10
       - id: deploy
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Esperar de novo, se o artefato ainda não apareceu
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: deploy-de-novo
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
