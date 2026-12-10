@@ -115,18 +115,30 @@
  * Pessoas, dias e ajustes continuam com o mesmo sentido, e `leitura` continua
  * 1: o widget não lê nenhuma das duas. O PWA 0.5.x recusa o formato 8 e para
  * de sincronizar, sem gravar, até ser atualizado.
+ *
+ * O FORMATO 9
+ * -----------
+ * Soma `descricoes`: a descrição de cada convite emitido NESTA equipe, um
+ * registro por id de convite ({ texto, t, por }), que quem convida escreve
+ * para lembrar a quem o mandou. O texto sai aparado e com até
+ * LIMITE_DA_DESCRICAO letras, e o vazio é a lápide de quem a apagou. Ela não
+ * vai no link do convite. Mora fora de `convites` pelo motivo do acesso: lá o
+ * estado vence o carimbo, e a descrição escrita depois perderia, calada, para o
+ * uso do convite gravado ao mesmo tempo em outro aparelho. Pessoas, dias e
+ * ajustes continuam com o mesmo sentido, e `leitura` continua 1. O PWA 0.6.x
+ * recusa o formato 9 e para de sincronizar, sem gravar, até ser atualizado.
  */
 import { PERMISSOES_DO_CONVITE, arquivoDaEquipe, lerArquivoDaEquipe } from './convite.js';
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 8;
+export const FORMATO = 9;
 
 const CONJUNTO_PERMISSOES_CONVITE = new Set(PERMISSOES_DO_CONVITE);
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): do formato 2 ao 8, esses três não mudaram desde o formato 1.
+ * ajustes): do formato 2 ao 9, esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 
@@ -141,6 +153,9 @@ export const AJUSTES_PADRAO = Object.freeze({ horaPassagem: '08:00', primeiroDia
 
 /** Nome mais longo aceito (cabe na célula do mês e no widget). */
 export const LIMITE_DO_NOME = 40;
+
+/** Descrição de convite mais longa aceita, em letras (como LIMITE_DO_NOME): um lembrete curto. */
+export const LIMITE_DA_DESCRICAO = 60;
 
 /** Tamanho máximo da foto em data: (texto). Uma foto de 256 px em JPEG fica bem abaixo. */
 export const LIMITE_DA_FOTO = 200_000;
@@ -195,7 +210,7 @@ export function documentoVazio() {
   return {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {}, descricoes: {},
   };
 }
 
@@ -219,6 +234,18 @@ function nomeLimpo(valor) {
 
 function textoLimpo(valor, limite) {
   return String(valor ?? '').trim().slice(0, limite).trim();
+}
+
+/**
+ * A descrição de um convite como ela fica gravada: aparada e com até
+ * LIMITE_DA_DESCRICAO letras. É a mesma regra na normalização e na gravação
+ * (edicao.js, definirDescricao): uma gravação que a normalização mudasse
+ * sumiria na leitura seguinte.
+ * @param {string} valor
+ * @returns {string}
+ */
+export function descricaoLimpa(valor) {
+  return textoLimpo(valor, LIMITE_DA_DESCRICAO);
 }
 
 function normalizarExportacao(bruto) {
@@ -537,9 +564,20 @@ function normalizarVinculo(chave, bruto) {
 }
 
 /**
- * As coleções dos formatos 2 a 8 e quem confere cada registro, a chave junto:
+ * A descrição de um convite (formato 9): a chave é o id do convite, e o texto
+ * sai limpo (descricaoLimpa). O texto vazio fica: é a lápide de quem apagou a
+ * descrição. O texto que não é texto tira o registro inteiro, em vez de virar
+ * "42" ou "null".
+ */
+function normalizarDescricao(id, bruto) {
+  if (!ehId(id) || !ehObjeto(bruto) || typeof bruto.texto !== 'string') return null;
+  return { texto: descricaoLimpa(bruto.texto), ...carimboDe(bruto) };
+}
+
+/**
+ * As coleções dos formatos 2 a 9 e quem confere cada registro, a chave junto:
  * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa;
- * em acessos, o convite; no vínculo, a pessoa e o arquivo da outra equipe.
+ * em acessos e em descricoes, o convite; no vínculo, a pessoa e o arquivo da outra equipe.
  */
 const COLECOES_NOVAS = [
   ['pedidos', normalizarPedido],
@@ -551,6 +589,7 @@ const COLECOES_NOVAS = [
   ['convites', normalizarConvite],
   ['acessos', normalizarAcesso],
   ['vinculos', normalizarVinculo],
+  ['descricoes', normalizarDescricao],
 ];
 
 /**
@@ -711,8 +750,22 @@ export function maiorCarimbo(documento) {
     documento.exportacao?.t ?? 0,
     ...Object.values(documento.acessos).map((registro) => registro.t),
     ...Object.values(documento.vinculos).map((registro) => registro.t),
+    ...Object.values(documento.descricoes).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
+}
+
+/**
+ * A descrição de um convite nesta equipe (formato 9), ou o texto vazio quando
+ * não há: sem registro, na lápide e para um id que não é id.
+ * @param {object} documento
+ * @param {unknown} conviteId
+ * @returns {string}
+ */
+export function descricaoDe(documento, conviteId) {
+  if (!ehId(conviteId) || !ehObjeto(documento?.descricoes) || !Object.hasOwn(documento.descricoes, conviteId)) return '';
+  const texto = documento.descricoes[conviteId]?.texto;
+  return typeof texto === 'string' ? texto : '';
 }
 
 /** Diz se o convite informado está marcado como revogado no documento. */

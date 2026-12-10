@@ -14,6 +14,14 @@
  * convite tem o acesso dela (só consulta, participa ou participa com a Escala
  * livre). As regras e as contas estão em ui/acesso.js.
  *
+ * Cada convite pode levar uma descrição, que quem convida escreve para lembrar
+ * a quem o mandou (formato 9, dominio/escala.js): no formulário, antes de
+ * mandar, e na folha "Editar descrição" da lista. Ela não vai no link, e
+ * digitá-la não troca o convite. A lista fica retraída: o item fechado mostra
+ * só a descrição, ou o título e a data quando não há (ui/emitidos.js); o
+ * aberto mostra o selo, os detalhes e os botões, numa grade de colunas iguais.
+ * O item aberto continua aberto quando a sincronia redesenha a lista.
+ *
  * Formulários: não são redesenhados quando a escala sincroniza. A falha de
  * ligar ou de entrar entra numa região viva só, junto do botão e no mesmo
  * item da grade que ele (o padrão de telas/ausencias.js): vazia, ela não abre
@@ -24,18 +32,20 @@ import { MARCA_DA_EXTRA, definirAcesso } from '../../dominio/acessos.js';
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import {
-  ocultarConviteRevogado, ocultarConvitesRevogados, registrarConvite, revogarConvite,
+  definirDescricao, ocultarConviteRevogado, ocultarConvitesRevogados, registrarConvite, revogarConvite,
 } from '../../dominio/edicao.js';
-import { convitesDoDocumento, nomeDe, pessoasAtivas } from '../../dominio/escala.js';
+import {
+  LIMITE_DA_DESCRICAO, convitesDoDocumento, descricaoDe, descricaoLimpa, nomeDe, pessoasAtivas,
+} from '../../dominio/escala.js';
 import { dataHoraCurta, listarNomes, maiuscula, primeiroNome } from '../../dominio/textos.js';
 import { MAXIMO_DO_NOME, arquivoSugerido, nomeSugeridoDoCaminho } from '../../equipes.js';
 import { novoId } from '../../estado.js';
 import {
   acessoEscolhido, emissaoNaExtra, equipesDaLicenca, fraseDoAcesso, mesmoAcesso, mudancasDaLicenca, opcoesDaExtra, resumoDaLicenca,
-  semMarcaDaExtra,
 } from '../acesso.js';
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao, selo } from '../componentes.js';
-import { h, preencher } from '../dom.js';
+import { h, icone, preencher } from '../dom.js';
+import { decisaoDaDescricao, resumoDoConvite, tituloDoConvite } from '../emitidos.js';
 import { podeEditarEquipe } from '../hora.js';
 import {
   DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, exigeEdicao, permissoesQuePodeConceder, podeCriarSuperAdmin,
@@ -170,6 +180,111 @@ export function telaConectar(ctx) {
 }
 
 const FALHA_AO_GUARDAR = 'Não foi possível guardar a mudança neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
+
+/** A ajuda do campo da descrição, no formulário e na folha: o que o app faz com ela, e o que ela não faz. */
+const AJUDA_DA_DESCRICAO = 'Para lembrar a quem você mandou. Quem convida nesta equipe também a vê na lista de convites emitidos. Não vai no link.';
+
+/**
+ * As escalas em que a descrição de um convite se grava: a da lista e cada outra
+ * equipe deste aparelho que tem o convite e que ele edita, como em "Revogar".
+ * A lista de cada equipe mostra a descrição da escala dela.
+ * @param {object} ctx
+ * @param {string} conviteId
+ * @returns {{nome: string, estado: object}[]}
+ */
+function escalasDaDescricao(ctx, conviteId) {
+  const { estado, equipes } = ctx;
+  if (!equipes) return [{ nome: '', estado }];
+  const outras = equipes.todas.filter((entrada) => entrada.id !== equipes.ativa.id && entrada.estado.ligada
+    && podeEditarEquipe(ctx, entrada.id) && Object.hasOwn(entrada.estado.documento.convites, conviteId));
+  return [{ nome: equipes.ativa.nome, estado }, ...outras.map((entrada) => ({ nome: entrada.nome, estado: entrada.estado }))];
+}
+
+/**
+ * A folha "Editar descrição" de um convite emitido: o texto que quem convida
+ * escreve para lembrar a quem o mandou. O texto vazio tira a descrição. Grava
+ * em cada escala de escalasDaDescricao que ainda não tem o texto e sincroniza
+ * antes do aviso, que diz se ela subiu; se a gravação falha, a frase diz isso e
+ * em que equipe ela já ficou, e a nova tentativa grava só onde falta. Se a
+ * descrição mudou noutro aparelho com a folha aberta, ela não grava: a folha
+ * mostrava a velha, e salvar desfaria a nova sem ninguém ver (decisaoDaDescricao).
+ * @param {object} ctx
+ * @param {object} item o convite, como convitesDoDocumento o dá
+ * @param {string} nome o título do convite (tituloDoConvite)
+ * @param {() => void} depois redesenha a lista
+ */
+function abrirEditarDescricao(ctx, item, nome, depois) {
+  const { estado, equipes } = ctx;
+  abrirFolha({
+    titulo: nome === 'Convite aberto' ? 'Editar a descrição do convite aberto' : `Editar a descrição do convite de ${nome}`,
+    conteudo: (fechar) => {
+      // A descrição da equipe da lista quando a folha abriu; passa a ser a gravada, quando a folha grava nela.
+      let deAbertura = descricaoDe(estado.documento, item.id);
+      const texto = h('input', {
+        type: 'text', name: 'descricao', value: deAbertura, maxlength: LIMITE_DA_DESCRICAO, autocomplete: 'off',
+      });
+      const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
+      const salvar = botao({ rotulo: 'Salvar descrição', peso: 'primario', tipo: 'submit' });
+      const formulario = h('form', { class: 'formulario', novalidate: true },
+        campo({ id: 'descricao-do-convite', rotulo: 'Descrição', controle: texto, opcional: true, ajuda: AJUDA_DA_DESCRICAO }),
+        h('div', {}, resultado, h('div', { class: 'acoes' }, salvar, botao({ rotulo: 'Cancelar', peso: 'discreto', aoClicar: () => fechar() }))));
+
+      formulario.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        preencher(resultado);
+        const nova = descricaoLimpa(texto.value);
+        // As descrições de agora se leem de novo: uma sincronia, com a folha aberta, pode ter trazido a de outro aparelho.
+        const escalas = escalasDaDescricao(ctx, item.id);
+        const decisao = decisaoDaDescricao({
+          nova, deAbertura, agora: escalas.map(({ estado: daEscala }) => descricaoDe(daEscala.documento, item.id)),
+        });
+        if (decisao === 'igual') {
+          fechar();
+          avisar('Nada mudou: a descrição continua a mesma.');
+          return;
+        }
+        if (decisao === 'mudou') {
+          preencher(resultado, faixa('A descrição deste convite mudou noutro aparelho desde que você abriu esta folha. Feche e abra de novo para ver a de agora.', 'alerta'));
+          return;
+        }
+        const voltar = emCurso(salvar, 'Salvando…');
+        const salvas = [];
+        try {
+          for (const escala of escalas) {
+            await escala.estado.editar((doc, carimbo) => definirDescricao(doc, item.id, nova, carimbo));
+            salvas.push(escala.nome);
+            if (escala.estado === estado) deAbertura = nova;
+          }
+        } catch (erro) {
+          console.error(erro);
+          // A equipe gravada antes da falha fica gravada e sobe na sincronia: a frase diz qual é.
+          depois();
+          const nomes = salvas.filter(Boolean);
+          preencher(resultado, faixa(nomes.length > 0
+            ? `${FALHA_AO_GUARDAR} A descrição em ${listarNomes(nomes)} já foi salva.`
+            : FALHA_AO_GUARDAR, 'perigo'));
+          voltar();
+          return;
+        }
+        fechar();
+        depois();
+        document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
+        await (equipes ? equipes.sincronizarTodas() : estado.sincronizarAgora()).catch(() => {});
+        depois();
+        const subiu = escalas.every(({ estado: daEscala }) => {
+          const sincronia = daEscala.sincronia;
+          return Boolean(sincronia) && !sincronia.pendente && !sincronia.erro;
+        });
+        if (nova === '') {
+          avisar(subiu ? 'Descrição removida.' : 'Descrição removida neste aparelho. A mudança vai ao GitHub na próxima sincronia.');
+        } else {
+          avisar(subiu ? 'Descrição salva.' : 'Descrição salva neste aparelho. Ela vai ao GitHub na próxima sincronia.');
+        }
+      });
+      return formulario;
+    },
+  });
+}
 
 /**
  * A folha "Mudar acesso" de uma licença (um convite emitido): em cada equipe
@@ -358,8 +473,12 @@ export function telaConvite(ctx) {
   const idsSuperAdmin = new Set(equipesParaSuperAdmin(ctx).map((entrada) => entrada.id));
   const caixaSuperAdmin = podeSuperAdmin ? h('input', { type: 'checkbox', name: 'superAdmin' }) : null;
   const ajudaVer = h('p', { class: 'campo-ajuda' });
+  // A descrição não vai no link: ela fica de fora de aoAlterarOpcoes, e digitá-la não troca o convite.
+  const campoDescricao = h('input', { type: 'text', name: 'descricao', maxlength: LIMITE_DA_DESCRICAO, autocomplete: 'off' });
   const lugarAcoes = h('div', { class: 'acoes' });
   const lugarEmitidos = h('div');
+  /** Os convites abertos na lista: continuam abertos quando ela se redesenha (a sincronia, um botão). */
+  const abertos = new Set();
   let idAtual = novoId();
   let registradoAtual = false;
 
@@ -480,9 +599,8 @@ export function telaConvite(ctx) {
     preencher(lugarEmitidos,
       h('ul', { class: 'lista' }, lista.map((item) => {
         const ehDesteAparelho = !item.revogado && item.id === estado.conexao?.conviteId;
-        const tituloItem = item.superAdmin
-          ? 'Super administrador'
-          : (item.pessoa ? nomeDe(estado.documento, item.pessoa) : semMarcaDaExtra(item.nome || 'Convite aberto'));
+        const tituloItem = tituloDoConvite(estado.documento, item);
+        const descricao = descricaoDe(estado.documento, item.id);
         const partesDetalhe = [`Criado em ${dataHoraCurta(new Date(item.criadoEm))}`];
         if (item.usadoEm !== null) partesDetalhe.push(`Usado em ${dataHoraCurta(new Date(item.usadoEm))}`);
         if (item.revogado && item.revogadoEm !== null) partesDetalhe.push(`Revogado em ${dataHoraCurta(new Date(item.revogadoEm))}`);
@@ -519,7 +637,7 @@ export function telaConvite(ctx) {
         const mudarAcesso = mudavel && botao({
           rotulo: 'Mudar acesso',
           peso: 'secundario',
-          icone: 'editar',
+          icone: 'chave',
           aoClicar: () => abrirMudarAcesso(ctx, item, tituloItem, desenharEmitidos),
         });
         const porQueNaoMuda = daLicenca.length > 0 && !mudavel
@@ -557,20 +675,36 @@ export function telaConvite(ctx) {
             avisar('Convite revogado removido do histórico.');
           },
         });
-        return h('li', { class: 'convite-linha', dataset: { revogado: item.revogado ? 'true' : null } },
+        const editarDescricao = botao({
+          rotulo: 'Editar descrição',
+          peso: 'secundario',
+          icone: 'editar',
+          classe: 'botao-descricao',
+          aoClicar: () => abrirEditarDescricao(ctx, item, tituloItem, desenharEmitidos),
+        });
+        // Fechado, o item mostra só a descrição; aberto, o selo, o título (quando a descrição o tirou do resumo), os
+        // detalhes e os botões. O selo fica fora da grade dos botões, para eles ficarem alinhados.
+        const detalhes = h('details', {
+          class: 'convite-detalhes',
+          open: abertos.has(item.id),
+          ontoggle: () => { if (detalhes.open) abertos.add(item.id); else abertos.delete(item.id); },
+        },
+        h('summary', {}, icone('proximo', 24), h('span', { class: 'item-titulo' }, resumoDoConvite({ descricao, titulo: tituloItem, criadoEm: item.criadoEm }))),
+        h('div', { class: 'convite-corpo' },
           h('div', { class: 'convite-info' },
-            h('strong', { class: 'item-titulo' }, tituloItem),
+            h('div', { class: 'convite-estado' }, seloEstado, descricao !== '' && h('strong', { class: 'convite-nome' }, tituloItem)),
             h('span', { class: 'apoio-texto' }, detalhe),
             h('span', { class: 'apoio-texto' }, linhaDoAcesso),
             porQueNaoMuda && h('span', { class: 'apoio-texto' }, porQueNaoMuda),
           ),
-          h('div', { class: 'acoes' },
-            seloEstado,
+          h('div', { class: 'convite-acoes' },
+            editarDescricao,
             mudarAcesso,
             revogar,
             excluir,
           ),
-        );
+        ));
+        return h('li', { class: 'convite-linha', dataset: { revogado: item.revogado ? 'true' : null } }, detalhes);
       })),
       lista.some((item) => item.revogado) && h('div', { class: 'acoes' },
         botao({
@@ -614,33 +748,38 @@ export function telaConvite(ctx) {
       ? outrasLigadas.filter((entrada) => idsSuperAdmin.has(entrada.id)).map((entrada) => ({ entrada, escolha: null }))
       : caixasVer.filter(({ caixa }) => caixa.checked).map(({ entrada, seletor }) => ({ entrada, escolha: seletor.value }));
     const nomesExtras = extrasSelecionadas.map(({ entrada }) => entrada.nome);
+    // A descrição se lê antes de qualquer espera: ela é deste convite, e o campo se esvazia para o seguinte.
+    const digitada = campoDescricao.value;
+    const descricao = descricaoLimpa(digitada);
     // Gira imediatamente para um novo id de uso único, mantendo as opções marcadas no formulário.
     idAtual = novoId();
     registradoAtual = false;
     desenharAcoes();
-    await estado.editar((doc, carimbo) => registrarConvite(doc, id, {
+    await estado.editar((doc, carimbo) => definirDescricao(registrarConvite(doc, id, {
       pessoa: escolhida?.id ?? null,
       nome: nomeBase,
       superAdmin: superAtivo,
       perms: permsAtuais,
       equipesExtras: nomesExtras,
       criadoEm,
-    }, carimbo));
+    }, carimbo), id, descricao, carimbo));
+    // Só esvazia se ninguém digitou de novo enquanto o registro gravava.
+    if (campoDescricao.value === digitada) campoDescricao.value = '';
     if (equipes) {
       for (const { entrada, escolha } of extrasSelecionadas) {
         if (!podeEditarEquipe(ctx, entrada.id)) continue;
         if (superAtivo) {
-          await entrada.estado.editar((doc, carimbo) => registrarConvite(doc, id, {
+          await entrada.estado.editar((doc, carimbo) => definirDescricao(registrarConvite(doc, id, {
             pessoa: null, nome: 'Super administrador', superAdmin: true, perms: null, equipesExtras: [], criadoEm,
-          }, carimbo));
+          }, carimbo), id, descricao, carimbo));
           continue;
         }
         // O registro do convite guarda o que o link dá na extra; o acesso escolhido, quando difere, vai no registro de acesso.
         const { perms, acesso } = emissaoNaExtra(ctx, entrada.id, escolha, permsAtuais);
         await entrada.estado.editar((doc, carimbo) => {
-          const registrado = registrarConvite(doc, id, {
+          const registrado = definirDescricao(registrarConvite(doc, id, {
             pessoa: null, nome: `${nomeBase}${MARCA_DA_EXTRA}`, superAdmin: false, perms, equipesExtras: [], criadoEm,
-          }, carimbo);
+          }, carimbo), id, descricao, carimbo);
           return acesso ? definirAcesso(registrado, id, acesso, carimbo) : registrado;
         });
       }
@@ -745,6 +884,7 @@ export function telaConvite(ctx) {
         h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
         seletorPessoa,
         ajudaPessoa),
+      campo({ id: 'convite-descricao', rotulo: 'Descrição', controle: campoDescricao, opcional: true, ajuda: AJUDA_DA_DESCRICAO }),
       caixasVer.length > 0 && h('fieldset', { class: 'campo' },
         h('legend', {}, 'Outras equipes neste convite'),
         h('div', { class: 'opcoes opcoes-grade' }, caixasVer.map(({ entrada, caixa, foraDoConvite, campoDoAcesso }) =>

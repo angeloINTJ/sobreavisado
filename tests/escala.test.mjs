@@ -13,22 +13,26 @@
  *
  * O formato 8 trouxe `acessos` (o acesso de cada convite, por equipe) e
  * `vinculos` (a marca de quem também está na escala de outra equipe), e a
- * permissão `livre`: os testes deles também violam uma regra por caso.
+ * permissão `livre`: os testes deles também violam uma regra por caso. O
+ * formato 9 trouxe `descricoes` (a descrição de cada convite emitido, para
+ * quem convida lembrar a quem o mandou), com o mesmo cuidado.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { somarDias } from '../app/js/dominio/datas.js';
 import {
-  AJUSTES_PADRAO, EXPORTACAO_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DO_PEDIDO,
-  ajustesDe, chaveDoVinculo, conviteRevogado, conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, documentoVazio,
+  AJUSTES_PADRAO, EXPORTACAO_PADRAO, ErroDeFormato, FORMATO, LEITURA, LIMITE_DA_AUSENCIA, LIMITE_DA_DESCRICAO, LIMITE_DO_PEDIDO,
+  ajustesDe, chaveDoVinculo, conviteRevogado, conviteUsado, conviteUsadoPorOutro, convitesDoDocumento, descricaoDe, documentoVazio,
   exportacaoDe, leituraExigida, lerChaveDoVinculo, maiorCarimbo, nomeDe, normalizarDocumento, ordemDoRodizio,
   pessoasAtivas, validarPessoa,
 } from '../app/js/dominio/escala.js';
 import { mesclar } from '../app/js/dominio/mesclagem.js';
 
 const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const COLECOES_NOVAS = ['pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora', 'convites', 'acessos', 'vinculos'];
+const COLECOES_NOVAS = [
+  'pedidos', 'propostas', 'aceites', 'ausencias', 'feriados', 'aceitesHora', 'convites', 'acessos', 'vinculos', 'descricoes',
+];
 
 /** O arquivo da escala da Predial no GitHub: a identidade dela em qualquer aparelho. */
 const PREDIAL = 'angelo/sobreavisado-dados/predial.json';
@@ -84,9 +88,14 @@ function vinculo() {
   return { nome: 'Predial', pessoa: 'ana', ativo: true, t: 8, por: 'cel-a' };
 }
 
+/** A descrição do convite c1: a quem quem convidou o mandou. */
+function descricao() {
+  return { texto: 'Celular novo do Bruno', t: 8, por: 'cel-a' };
+}
+
 function valido() {
   return {
-    formato: 8,
+    formato: 9,
     leitura: 1,
     pessoas: {
       ana: { nome: 'Ana', telefone: '5511911110001', foto: FOTO, ordem: 1, removida: false, t: 3, por: 'cel-a' },
@@ -115,6 +124,8 @@ function valido() {
     exportacao: null,
     acessos: { c1: acesso() },
     vinculos: { [`ana/${PREDIAL}`]: vinculo() },
+    // Não vazia: cruComId põe o registro com o id herdado logo depois da chave da coleção, e numa vazia sobraria uma vírgula.
+    descricoes: { c1: descricao() },
   };
 }
 
@@ -142,6 +153,7 @@ function doFormato2() {
   delete documento.exportacao;
   delete documento.acessos;
   delete documento.vinculos;
+  delete documento.descricoes;
   return documento;
 }
 
@@ -149,7 +161,7 @@ test('escala: o documento vazio tem o formato atual e nada dentro', () => {
   assert.deepEqual(documentoVazio(), {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
-    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
+    propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {}, descricoes: {},
   });
   assert.notEqual(documentoVazio().dias, documentoVazio().dias, 'cada chamada é um objeto novo');
   assert.notEqual(documentoVazio().pedidos, documentoVazio().pedidos, 'cada chamada é um objeto novo');
@@ -159,10 +171,10 @@ test('escala: um documento válido atravessa a normalização igual', () => {
   assert.deepEqual(normalizarDocumento(valido()), valido());
 });
 
-test('escala: o formato 1 vira o formato 8, e os dias dele passam a ser a escala aceita', () => {
+test('escala: o formato 1 vira o formato 9, e os dias dele passam a ser a escala aceita', () => {
   const antigo = doFormato1();
   const documento = normalizarDocumento(antigo);
-  assert.equal(documento.formato, 8);
+  assert.equal(documento.formato, 9);
   assert.equal(documento.leitura, 1, 'quem lê o formato 1 continua lendo pessoas, dias e ajustes');
   for (const campo of ['pessoas', 'dias', 'ajustes']) assert.deepEqual(documento[campo], antigo[campo], campo);
   for (const colecao of COLECOES_NOVAS) assert.deepEqual(documento[colecao], {}, colecao);
@@ -171,24 +183,32 @@ test('escala: o formato 1 vira o formato 8, e os dias dele passam a ser a escala
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo do formato 1 cai na normalização');
 });
 
-test('escala: o formato é o 8, a leitura continua 1, e o 9 é recusado', () => {
-  assert.equal(FORMATO, 8);
-  assert.equal(LEITURA, 1, 'acessos e vínculos não mudam o sentido de pessoas, dias e ajustes');
+test('escala: o formato é o 9, a leitura continua 1, e o 10 é recusado', () => {
+  assert.equal(FORMATO, 9);
+  assert.equal(LEITURA, 1, 'as descrições, como os acessos e os vínculos, não mudam o sentido de pessoas, dias e ajustes');
   const documento = normalizarDocumento(valido());
-  assert.equal(documento.formato, 8);
+  assert.equal(documento.formato, 9);
   assert.equal(documento.leitura, 1);
   assert.equal(leituraExigida(documento), 1, 'o widget, que é a leitura 1, lê o documento que o app grava');
-  assert.throws(() => normalizarDocumento({ ...valido(), formato: 9 }), ErroDeFormato);
+  assert.throws(() => normalizarDocumento({ ...valido(), formato: 10 }), ErroDeFormato);
+});
+
+// Controle negativo: a normalização que não cria `descricoes` num documento que não a tem.
+test('escala: o formato 8 vira o 9 sem conversão, com as descrições vazias', () => {
+  const { descricoes, ...doFormato8 } = { ...valido(), formato: 8 };
+  assert.notDeepEqual(descricoes, {}, 'o documento de antes perde uma coleção que o válido tem');
+  assert.deepEqual(normalizarDocumento(doFormato8), { ...doFormato8, formato: 9, descricoes: {} });
 });
 
 // Controles negativos: a normalização que ainda copia `modelo` (ou o documento vazio com `modelo: null`).
-test('escala: o formato 2 vira o formato 8 sem conversão, com os feriados vazios e sem a semana modelo', () => {
+test('escala: o formato 2 vira o formato 9 sem conversão, com os feriados vazios e sem a semana modelo', () => {
   const antigo = doFormato2();
   assert.notEqual(antigo.modelo, null, 'o documento do formato 2 tem a semana modelo preenchida');
   const documento = normalizarDocumento(antigo);
   const { modelo, ...resto } = antigo;
   assert.deepEqual(documento, {
-    ...resto, formato: 8, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
+    ...resto, formato: 9, feriados: {}, propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {},
+    descricoes: {},
   }, 'o resto fica igual');
   assert.equal(Object.hasOwn(documento, 'modelo'), false, 'a semana modelo cai na normalização, como campo desconhecido');
 });
@@ -438,7 +458,7 @@ test('escala: maiorCarimbo olha pessoas, dias e ajustes', () => {
   assert.equal(maiorCarimbo(documentoVazio()), 0);
 });
 
-test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências, feriados, acessos e vínculos', () => {
+test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências, feriados, acessos, vínculos e descrições', () => {
   // Em valido() o maior carimbo é 9; em cada caso, o maior está numa coleção só.
   const casos = {
     pedidos: { troca: { ...pedido(), t: 50 } },
@@ -448,6 +468,7 @@ test('escala: maiorCarimbo vê pedidos, propostas, aceites, ausências, feriados
     feriados: { '2026-12-25': { ...feriado(), t: 54 } },
     acessos: { c1: { ...acesso(), t: 55 } },
     vinculos: { [`ana/${PREDIAL}`]: { ...vinculo(), t: 56 } },
+    descricoes: { c1: { ...descricao(), t: 57 } },
   };
   for (const [colecao, registros] of Object.entries(casos)) {
     const [registro] = Object.values(registros);
@@ -550,6 +571,7 @@ const COM_ID_HERDADO = [
   ['acessos', acesso()],
   // A chave de um vínculo tem barras, e nenhum nome herdado as tem: ele sai por não ter a forma da chave.
   ['vinculos', vinculo()],
+  ['descricoes', descricao()],
 ];
 
 for (const id of IDS_HERDADOS) {
@@ -752,4 +774,47 @@ test('escala: a chave do vínculo vai e volta, e a que não forma um arquivo vá
   for (const ruim of ['', 'bruno', 'bruno/angelo', 'bruno/angelo/sobreavisado-dados', '/angelo/repo/x.json', 42, null]) {
     assert.equal(lerChaveDoVinculo(ruim), null, JSON.stringify(ruim));
   }
+});
+
+// Controles negativos: aceitar texto que não é texto (com String(), o 42 viraria "42"), não aparar, não cortar em
+// LIMITE_DA_DESCRICAO, ou descartar o texto vazio, que é a lápide de quem tirou a descrição.
+test('escala: a descrição de um convite sai aparada e cortada, o vazio fica como lápide, e o malformado sai inteiro', () => {
+  const bom = descricao();
+  const longo = `  ${'Celular da manutenção, turno B, '.repeat(3)}  `;
+  const norm = normalizarDocumento({
+    ...valido(),
+    descricoes: {
+      c1: { ...bom, texto: '  Celular novo do Bruno  ' },
+      longo: { ...bom, texto: longo },
+      apagada: { ...bom, texto: '   ', t: 12 },
+      carimboRuim: { ...bom, t: -3, por: 7 },
+      'id ruim': bom,
+      numero: { ...bom, texto: 42 },
+      nulo: { ...bom, texto: null },
+      semTexto: { t: 1, por: 'a' },
+      naoObjeto: 'Celular do Bruno',
+    },
+  });
+  assert.deepEqual(Object.keys(norm.descricoes).sort(), ['apagada', 'c1', 'carimboRuim', 'longo']);
+  assert.deepEqual(norm.descricoes.c1, descricao(), 'o texto sai aparado');
+  assert.equal(LIMITE_DA_DESCRICAO, 60);
+  assert.equal(norm.descricoes.longo.texto, longo.trim().slice(0, LIMITE_DA_DESCRICAO).trim(), 'o texto sai com até 60 letras');
+  assert.equal(norm.descricoes.longo.texto.length <= LIMITE_DA_DESCRICAO, true);
+  assert.notEqual(norm.descricoes.longo.texto, longo.trim(), 'o caso de fato passa do limite');
+  assert.deepEqual(norm.descricoes.apagada, { texto: '', t: 12, por: 'cel-a' }, 'o vazio é a lápide de quem apagou');
+  assert.deepEqual(norm.descricoes.carimboRuim, { texto: 'Celular novo do Bruno', t: 0, por: '' },
+    'o carimbo ruim ganha o padrão, como nas outras coleções');
+});
+
+// Controles negativos: descricaoDe que devolve a função herdada para "constructor", ou que não trata a lápide.
+test('escala: descricaoDe diz a descrição do convite, e o texto vazio quando não há', () => {
+  assert.equal(descricaoDe(valido(), 'c1'), 'Celular novo do Bruno');
+  assert.equal(descricaoDe(valido(), 'c2'), '', 'sem registro');
+  assert.equal(descricaoDe({ ...valido(), descricoes: { c1: { ...descricao(), texto: '' } } }, 'c1'), '', 'na lápide');
+  for (const ruim of ['constructor', '__proto__', 'id ruim', 42, null, undefined]) {
+    assert.equal(descricaoDe(valido(), ruim), '', JSON.stringify(ruim));
+  }
+  assert.equal(descricaoDe(documentoVazio(), 'c1'), '');
+  const herdada = Object.create({ c9: { texto: 'Herdada', t: 1, por: 'a' } });
+  assert.equal(descricaoDe({ ...valido(), descricoes: herdada }, 'c9'), '', 'só o registro do próprio mapa conta, nunca um herdado');
 });

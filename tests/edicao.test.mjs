@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  atribuirDias, consumirConvite, definirDias, ficarComDia, mudarDiasLivre, ocultarConviteRevogado, ocultarConvitesRevogados,
-  proximoCarimbo, registrarConvite, removerPessoa, reordenarPessoas, revogarConvite, revogarTodosConvitesAtivos,
-  salvarAjustes, salvarExportacao, salvarPessoa, tirarDoRevezamento,
+  atribuirDias, consumirConvite, definirDescricao, definirDias, ficarComDia, mudarDiasLivre, ocultarConviteRevogado,
+  ocultarConvitesRevogados, proximoCarimbo, registrarConvite, removerPessoa, reordenarPessoas, revogarConvite,
+  revogarTodosConvitesAtivos, salvarAjustes, salvarExportacao, salvarPessoa, tirarDoRevezamento,
 } from '../app/js/dominio/edicao.js';
+import { LIMITE_DA_DESCRICAO, normalizarDocumento } from '../app/js/dominio/escala.js';
 import { fimDoDia } from '../app/js/dominio/plantao.js';
 
 const C = { t: 200, por: 'eu' };
@@ -615,4 +616,41 @@ test('edição: mudarDiasLivre não confere o dia que fica como já está, e gra
   const { documento, motivo } = mudarDiasLivre(doc, mudancas, AGORA, C, escalas);
   assert.equal(motivo, null, 'o 02 já passou, e a Ana do 07 está de férias e na Predial: nada disso muda');
   assert.deepEqual(carimbados(documento), ['dias/2026-12-09']);
+});
+
+// Controles negativos: gravar sem comparar (o mesmo texto carimbaria de novo e venceria, na mesclagem, a edição de
+// outro aparelho), criar uma lápide onde não havia descrição, não limpar o texto como a normalização limpa, ou mexer
+// no registro do convite.
+test('edição: definirDescricao grava a descrição limpa, carimba só quando muda e apaga com a lápide', () => {
+  const doc = congelar({ ...base2(), convites: {}, descricoes: {} });
+  const comConvite = congelar(registrarConvite(doc, 'conv-1', { nome: 'Convite aberto', criadoEm: 100 }, { t: 150, por: 'eu' }));
+  const descrito = congelar(definirDescricao(comConvite, 'conv-1', '  Celular novo do Bruno  ', C));
+  assert.deepEqual(descrito.descricoes, { 'conv-1': { texto: 'Celular novo do Bruno', t: 200, por: 'eu' } });
+  assert.equal(descrito.convites, comConvite.convites, 'o registro do convite fica intacto');
+  assert.deepEqual(normalizarDocumento(descrito).descricoes, descrito.descricoes, 'o registro atravessa a normalização igual');
+  assert.equal(definirDescricao(descrito, 'conv-1', ' Celular novo do Bruno', { t: 300, por: 'eu' }), descrito,
+    'o mesmo texto, depois de limpo, devolve o mesmo documento');
+  assert.equal(definirDescricao(comConvite, 'conv-1', '   ', { t: 300, por: 'eu' }), comConvite,
+    'apagar a descrição que não existe não grava nada');
+  const apagado = definirDescricao(descrito, 'conv-1', '', { t: 300, por: 'eu' });
+  assert.deepEqual(apagado.descricoes, { 'conv-1': { texto: '', t: 300, por: 'eu' } }, 'apagar grava a lápide');
+  assert.equal(definirDescricao(congelar(apagado), 'conv-1', '  ', { t: 400, por: 'eu' }), apagado, 'a lápide já é o vazio');
+  const longo = `${'Celular da manutenção, turno B. '.repeat(3)}`;
+  const cortado = definirDescricao(comConvite, 'conv-1', longo, C).descricoes['conv-1'].texto;
+  assert.equal(cortado, longo.trim().slice(0, LIMITE_DA_DESCRICAO).trim(), 'com até 60 letras, como a normalização corta');
+  const outro = definirDescricao(descrito, 'conv-2', 'Tablet da sala', C);
+  assert.deepEqual(Object.keys(outro.descricoes).sort(), ['conv-1', 'conv-2'], 'a descrição de um convite não mexe na de outro');
+  assert.equal(outro.descricoes['conv-1'], descrito.descricoes['conv-1']);
+});
+
+// Controle negativo: aceitar um nome herdado de Object.prototype como id (o registro sumiria na leitura seguinte) ou
+// converter em texto o que não é texto.
+test('edição: definirDescricao recusa id que não é id e texto que não é texto', () => {
+  const doc = congelar({ ...base2(), convites: {}, descricoes: {} });
+  for (const id of ['constructor', '__proto__', 'id ruim', 5, null]) {
+    assert.throws(() => definirDescricao(doc, id, 'Celular do Bruno', C), TypeError, JSON.stringify(id));
+  }
+  for (const texto of [5, null, undefined, {}]) {
+    assert.throws(() => definirDescricao(doc, 'conv-1', texto, C), TypeError, JSON.stringify(texto));
+  }
 });

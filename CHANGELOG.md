@@ -1,5 +1,29 @@
 # Mudanças
 
+## 0.7.0 — 2026-12-10
+
+**Atualize todos os aparelhos antes da primeira edição.** O formato 9 faz a 0.6.0 parar de sincronizar, sem gravar nada, assim que um aparelho na 0.7.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O widget não muda (`leitura: 1`).
+
+Três pedidos do dono do projeto (2026-12-10): pôr uma pequena descrição nos convites, para saber a quem cada um foi mandado; alinhar os botões da lista de convites e fazê-los ocupar menos espaço; e deixar a lista retraída, só com a descrição à mostra, abrindo o conteúdo e os botões com um toque.
+
+O que muda:
+
+- **Formato 9 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/edicao.js`).** Soma `descricoes`: a descrição de cada convite emitido, até 60 letras, mesclada pelo carimbo (`definirDescricao`). Ela mora fora de `convites` pelo motivo do acesso: lá o estado vence o carimbo, e a descrição escrita depois perderia, calada, para o uso do convite gravado ao mesmo tempo noutro aparelho. `leitura` continua 1.
+- **A descrição do convite (`app/js/ui/telas/conexao.js`).** O formulário do convite tem o campo "Descrição", e a lista de convites emitidos, o botão "Editar descrição", que também a apaga. Ela não vai no link, e digitá-la não troca o convite. Ela se grava em cada escala do convite que o aparelho edita e sobe cifrada, como o resto; quem convida na equipe a vê na lista. Se ela mudou noutro aparelho com a folha aberta, a folha não grava e pede para abrir de novo; depois de uma falha no meio, a nova tentativa grava só onde falta (`decisaoDaDescricao`).
+- **A lista de convites emitidos retraída (`app/js/ui/emitidos.js`, `app/css/app.css`).** Fechado, cada convite mostra só a descrição; sem ela, o título e a data em que foi criado, para dois convites à mesma pessoa não ficarem iguais. Um toque abre o selo, os detalhes e os botões, numa grade de colunas iguais (duas no celular, três na tela larga), com o selo fora da grade. O item aberto continua aberto quando a sincronia redesenha a lista. Abaixo de 400 px, os botões da grade ficam sem ícone, para nenhum rótulo quebrar de linha a 360 px. "Mudar acesso" passa a ter o ícone da chave, e o lápis fica com "Editar descrição".
+
+O que foi medido em 2026-12-10 na versão 0.7.0 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 770 testes em 34 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 74 passos no Chromium, 0 falhas | `npm run e2e` |
+| O e2e como controle negativo | contra a tela da 0.6.0, falha no primeiro passo alterado (o convite de Super administrador, à espera do item que abre) | o e2e novo, antes da tela nova |
+| Mutações | 20 nos testes de unidade (13 do formato 9, 4 do resumo do item e 3 da decisão da folha) e 4 no e2e (a grade dos botões trocada por flex, o item que não lembra que estava aberto, o campo da descrição que troca o convite, e os ícones na grade a 360 px): todas fazem um teste falhar | cada uma aplicada sozinha e desfeita; as do e2e, numa cópia do repositório |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `npm run vetores && git diff --exit-code -- tests/vetores` |
+| Java do widget, no JVM | 2.372 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+
 ## 0.6.0 — 2026-12-10
 
 **Atualize todos os aparelhos antes da primeira edição.** O formato 8 faz a 0.5.x parar de sincronizar, sem gravar nada, assim que um aparelho na 0.6.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O widget não muda (`leitura: 1`).

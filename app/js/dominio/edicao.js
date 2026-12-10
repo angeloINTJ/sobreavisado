@@ -45,7 +45,8 @@ import { motivoDaAusencia } from './ausencias.js';
 import { PERMISSOES_DO_CONVITE } from './convite.js';
 import { ehChave } from './datas.js';
 import {
-  EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, ehId, nomeDe, ordemDoRodizio, pessoasAtivas,
+  EXPORTACAO_PADRAO, LIMITE_DA_FOTO, LIMITE_DO_NOME, ajustesDe, descricaoDe, descricaoLimpa, ehId, nomeDe, ordemDoRodizio,
+  pessoasAtivas,
 } from './escala.js';
 import { diaEncerrado } from './plantao.js';
 import { diaCurto, maiuscula } from './textos.js';
@@ -396,6 +397,31 @@ export function registrarConvite(documento, id, { pessoa = null, nome = '', supe
     por: carimbo.por,
   };
   return { ...documento, convites: { ...documento.convites, [id]: registro } };
+}
+
+/**
+ * Grava a descrição de um convite emitido (formato 9): o lembrete de a quem
+ * quem convidou o mandou. O texto sai limpo como a normalização o deixa
+ * (descricaoLimpa), e o vazio grava a lápide de quem a apagou. O mesmo texto
+ * devolve o mesmo documento, sem carimbo, e apagar o que não existe também:
+ * um registro carimbado sem ter mudado venceria a edição de outro aparelho. O
+ * registro do convite não muda, porque a descrição mora fora dele.
+ * @param {object} documento
+ * @param {string} conviteId
+ * @param {string} texto
+ * @param {{t: number, por: string}} carimbo
+ * @returns {object}
+ * @throws {TypeError} se o id não é id ou o texto não é texto
+ */
+export function definirDescricao(documento, conviteId, texto, carimbo) {
+  if (!ehId(conviteId)) throw new TypeError(`Id de convite inválido: ${String(conviteId)}`);
+  if (typeof texto !== 'string') throw new TypeError('A descrição de um convite é um texto.');
+  const limpo = descricaoLimpa(texto);
+  if (limpo === descricaoDe(documento, conviteId)) return documento;
+  return {
+    ...documento,
+    descricoes: { ...documento.descricoes, [conviteId]: { texto: limpo, t: carimbo.t, por: carimbo.por } },
+  };
 }
 
 /**

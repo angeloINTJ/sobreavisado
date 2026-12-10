@@ -812,15 +812,41 @@ button.calendario-dia[data-muda]:hover:not(:focus-visible) { outline: 2px solid 
 .equipe-linha[data-ativa="true"] { border-color: var(--acento); }
 .equipe-linha .acoes { flex: 0 0 auto; min-height: var(--alvo-toque); }
 .equipe-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
+/* Os convites emitidos: uma lista retraída. O <summary> mostra só a descrição, com o alvo de toque e o chevron que
+   gira (a linguagem do .recolher); aberto, o item mostra o selo, os detalhes e os botões numa grade de colunas
+   iguais, duas no celular e três na tela larga. No celular, "Editar descrição" ocupa a linha toda: em meia coluna, a
+   390 px, o rótulo dele quebrava em duas linhas (visto na captura do e2e em 2026-12-10). O anel de foco fica por
+   dentro da linha do item. */
 .convite-linha {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4);
+  min-width: 0;
   background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--raio-controle);
 }
-.convite-linha[data-revogado="true"] .item-titulo { color: var(--tinta-2); }
-/* As ações encolhem e quebram de linha: com o selo, "Mudar acesso" e "Revogar", elas passam da largura do celular. */
-.convite-linha .acoes { flex: 0 1 auto; min-width: 0; min-height: var(--alvo-toque); }
-.convite-info { flex: 1 1 200px; display: grid; gap: var(--espaco-1); min-width: 0; }
+.convite-detalhes > summary {
+  display: flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-toque);
+  padding: var(--espaco-2) var(--espaco-4); border-radius: var(--raio-controle);
+  cursor: pointer; list-style: none;
+}
+.convite-detalhes > summary::-webkit-details-marker { display: none; }
+.convite-detalhes > summary:hover { color: var(--acento); }
+.convite-detalhes > summary:focus-visible { outline-offset: -2px; }
+.convite-detalhes > summary .ic { flex: 0 0 auto; color: var(--tinta-2); }
+.convite-detalhes > summary .item-titulo { flex: 1 1 auto; min-width: 0; }
+.convite-detalhes[open] > summary .ic { transform: rotate(90deg); }
+.convite-linha[data-revogado="true"] :is(.item-titulo, .convite-nome) { color: var(--tinta-2); }
+/* O hover vale também no revogado, cujo texto fica em tinta-2. */
+.convite-detalhes > summary:hover .item-titulo { color: var(--acento); }
+.convite-corpo { display: grid; gap: var(--espaco-3); padding: 0 var(--espaco-4) var(--espaco-4); }
+.convite-info { display: grid; gap: var(--espaco-1); min-width: 0; }
+.convite-estado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.convite-nome { font: 600 15px/20px var(--font-texto); overflow-wrap: anywhere; }
+.convite-acoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espaco-2); }
+.convite-acoes > .botao { width: 100%; min-width: 0; padding-inline: var(--espaco-3); }
+@media (max-width: 719px) { .convite-acoes > .botao-descricao { grid-column: 1 / -1; } }
+/* Abaixo de 400 px, os botões da grade ficam sem ícone: a 360 px, largura comum no Android, "Mudar acesso" com o
+   ícone quebra em duas linhas, e a linha da grade sobe de 44 para 58 px (medido no e2e em 2026-12-10, que confere a
+   grade a 360 e a 390 px). */
+@media (max-width: 399px) { .convite-acoes > .botao .ic { display: none; } }
+@media (min-width: 720px) { .convite-acoes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* ---------- lista de permissões ---------- */
 

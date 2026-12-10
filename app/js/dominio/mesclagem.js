@@ -168,5 +168,7 @@ export function mesclar(a, b) {
     // frente: vale o carimbo, como no feriado. O acesso mora fora de `convites` por isso (escala.js, formato 8).
     acessos: mesclarMapa(a.acessos, b.acessos),
     vinculos: mesclarMapa(a.vinculos, b.vinculos),
+    // A descrição de um convite também vale pelo carimbo, e mora fora de `convites` pelo mesmo motivo (escala.js, formato 9).
+    descricoes: mesclarMapa(a.descricoes, b.descricoes),
   };
 }

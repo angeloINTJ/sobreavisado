@@ -10,8 +10,9 @@
  * Nos pedidos o estado vem antes do carimbo (venceNoPedido): o sorteio cobre
  * os quatro estados, para a ordem dos pedidos também ser posta à prova. Os
  * feriados (formato 3) vão pelo carimbo, e o sorteio os liga, desliga e põe
- * diferentes nas duas cópias. Os acessos e os vínculos (formato 8) também vão
- * pelo carimbo, e o sorteio os põe diferentes nas duas cópias.
+ * diferentes nas duas cópias. Os acessos e os vínculos (formato 8) e as
+ * descrições dos convites (formato 9) também vão pelo carimbo, e o sorteio os
+ * põe diferentes nas duas cópias.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -172,7 +173,7 @@ const VAGO = fevereiro(() => null);
  * sorteados do mesmo, eles deslocariam o sorteio de tudo o que vem depois, e
  * os casos de antes do formato 3 deixariam de sair iguais.
  */
-function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos) {
+function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes) {
   const ids = ['ana', 'bruno', 'carla'];
   const aparelhos = ['a', 'b', 'c'];
   const carimbo = () => ({ t: sorte.inteiro(4), por: sorte.escolher(aparelhos) });
@@ -275,7 +276,18 @@ function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcesso
       };
     }
   }
-  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados, convites, acessos, vinculos });
+  // As descrições (formato 9) também saem de um gerador à parte. Os textos já vêm limpos, como a normalização os deixa.
+  const descricoes = {};
+  for (const id of ['c1', 'c2']) {
+    if (sorteDasDescricoes.inteiro(2)) {
+      descricoes[id] = {
+        texto: sorteDasDescricoes.escolher(['', 'Ana', 'Celular do Bruno']),
+        t: sorteDasDescricoes.inteiro(4),
+        por: sorteDasDescricoes.escolher(aparelhos),
+      };
+    }
+  }
+  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados, convites, acessos, vinculos, descricoes });
 }
 
 test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', () => {
@@ -283,7 +295,8 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   const sorteDosFeriados = sorteador(20270101);
   const sorteDosConvites = sorteador(20270202);
   const sorteDosAcessos = sorteador(20261210);
-  const sortear = () => copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos);
+  const sorteDasDescricoes = sorteador(20261211);
+  const sortear = () => copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes);
   // O sorteio só põe a ordem dos pedidos à prova se o mesmo pedido aparece em
   // estados diferentes nas duas cópias, e se todos os estados aparecem; a dos
   // feriados, se o mesmo dia aparece diferente nas duas, ligado e desligado.
@@ -293,6 +306,7 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   let conflitosDeFeriado = 0;
   let conflitosDeAcesso = 0;
   let conflitosDeVinculo = 0;
+  let conflitosDeDescricao = 0;
   for (let caso = 0; caso < 300; caso += 1) {
     const [a, b, c] = [sortear(), sortear(), sortear()];
     // A mesclagem recebe documentos normalizados: uma cópia com um registro que a normalização tira não diria nada
@@ -318,6 +332,9 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
     for (const [chave, registro] of Object.entries(a.vinculos)) {
       if (b.vinculos[chave] && !mesmoConteudo(b.vinculos[chave], registro)) conflitosDeVinculo += 1;
     }
+    for (const [id, registro] of Object.entries(a.descricoes)) {
+      if (b.descricoes[id] && !mesmoConteudo(b.descricoes[id], registro)) conflitosDeDescricao += 1;
+    }
   }
   assert.deepEqual([...estadosVistos].sort(), [...ESTADOS_DO_PEDIDO].sort(), 'o sorteio cobre os quatro estados de pedido');
   assert.ok(conflitosDeEstado > 0, 'o sorteio põe o mesmo pedido em estados diferentes');
@@ -325,6 +342,7 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   assert.ok(conflitosDeFeriado > 0, 'o sorteio põe o mesmo feriado diferente nas duas cópias');
   assert.ok(conflitosDeAcesso > 0, 'o sorteio põe o mesmo acesso diferente nas duas cópias');
   assert.ok(conflitosDeVinculo > 0, 'o sorteio põe o mesmo vínculo diferente nas duas cópias');
+  assert.ok(conflitosDeDescricao > 0, 'o sorteio põe a mesma descrição diferente nas duas cópias');
 });
 
 /** Nomes que Object.prototype tem e que servem de chave num literal (`__proto__`, num literal, trocaria o protótipo). */
@@ -408,4 +426,31 @@ test('mesclagem: acesso e vínculo vencem pelo maior carimbo, nos dois sentidos'
   }
   assert.deepEqual(mesclar(a, doc()).acessos, { c1: acessoVelho }, 'a chave que só uma cópia tem fica como está');
   assert.deepEqual(mesclar(doc(), b).vinculos, { 'ana/angelo/dados/predial.json': vinculoNovo });
+});
+
+// Controle negativo: deixar `descricoes` fora de `mesclar` (some da mescla), ou mesclá-la pelo estado do convite.
+test('mesclagem: a descrição vence pelo maior carimbo, a lápide nova apaga a velha, e o uso do convite não a leva', () => {
+  const velha = { texto: 'Celular do Bruno', t: 5, por: 'a' };
+  const nova = { texto: 'Celular novo do Bruno', t: 9, por: 'b' };
+  const apagada = { texto: '', t: 12, por: 'a' };
+  const a = doc({ descricoes: { c1: velha } });
+  const b = doc({ descricoes: { c1: nova } });
+  const c = doc({ descricoes: { c1: apagada } });
+  for (const [x, y] of [[a, b], [b, a]]) assert.deepEqual(mesclar(x, y).descricoes.c1, nova);
+  for (const [x, y] of [[b, c], [c, b]]) assert.deepEqual(mesclar(x, y).descricoes.c1, apagada, 'quem apagou por último vence');
+  assert.deepEqual(mesclar(a, doc()).descricoes, { c1: velha }, 'a chave que só uma cópia tem fica como está');
+  assert.deepEqual(mesclar(doc(), b).descricoes, { c1: nova });
+  // O convite usado noutro aparelho, com carimbo menor, e a descrição nova gravada aqui: os dois ficam.
+  const usado = {
+    pessoa: null, nome: 'Convite aberto', superAdmin: false, perms: [], equipesExtras: [], criadoEm: 1,
+    usadoPor: 'ap-2', usadoEm: 3, revogado: false, revogadoEm: null, oculto: false, t: 3, por: 'ap-2',
+  };
+  const disponivel = { ...usado, usadoPor: null, usadoEm: null, t: 1, por: 'a' };
+  const aqui = doc({ convites: { c1: disponivel }, descricoes: { c1: nova } });
+  const la = doc({ convites: { c1: usado } });
+  for (const [x, y] of [[aqui, la], [la, aqui]]) {
+    const mescla = mesclar(x, y);
+    assert.equal(mescla.convites.c1.usadoPor, 'ap-2', 'o uso do convite vale');
+    assert.deepEqual(mescla.descricoes.c1, nova, 'e a descrição gravada ao mesmo tempo também');
+  }
 });

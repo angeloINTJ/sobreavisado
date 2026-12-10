@@ -157,7 +157,14 @@
  *      convidado entrar; "Mudar acesso" põe a Eletrônica em consulta, tira a
  *      Escala livre da Predial e o Modo administrador das duas, e o aparelho
  *      do convidado segue na sincronia dele, com o modo administrador
- *      desligado;
+ *      desligado; o item aberto da lista continua aberto quando a sincronia
+ *      redesenha a lista;
+ *   6d. a descrição do convite: digitá-la não troca o convite, ela não vai no
+ *      link nem às claras para o GitHub, sobe cifrada nas duas escalas, e o
+ *      campo fica vazio para o convite seguinte; fechado, o item mostra só a
+ *      descrição; aberto, os botões ficam numa grade alinhada, sem o selo;
+ *      "Editar descrição" troca e apaga o texto, e sem ele o item mostra o
+ *      título e a data; o summary tem o anel de foco;
  *   7. nenhuma exceção, nenhum erro de console, nenhuma violação de CSP, e
  *      o único 409 do GitHub é o das edições simultâneas.
  * Depois de cada ação que tira o botão tocado da tela (aceitar, recusar,
@@ -263,8 +270,11 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 7, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_8 = ['aceites', 'aceitesHora', 'acessos', 'ajustes', 'ausencias', 'convites', 'dias', 'exportacao', 'feriados', 'formato', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas', 'vinculos'];
+/** As partes do documento do formato 9, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_9 = [
+  'aceites', 'aceitesHora', 'acessos', 'ajustes', 'ausencias', 'convites', 'descricoes', 'dias', 'exportacao', 'feriados', 'formato',
+  'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas', 'vinculos',
+];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
 const PAGINAS = new Map();
@@ -421,7 +431,12 @@ async function principal() {
     // A captura espera as transições de CSS da troca de tema terminarem (o fundo do botão tem uma de 0,15 s): sem isso,
     // o tema escuro saía fotografado no meio dela, com o fundo cinza e o texto já claro. Só as transições, porque uma
     // animação sem fim nunca termina.
-    const capturar = async (pagina, nome) => {
+    /**
+     * Captura a página inteira nos dois temas; com `elemento`, só ele, centrado na tela: na página inteira, o que é fixo
+     * (a navegação do pé) fica onde estava na tela e cobre o que estiver embaixo.
+     */
+    const capturar = async (pagina, nome, elemento = null) => {
+      if (elemento) await elemento.evaluate((alvo) => alvo.scrollIntoView({ block: 'center' }));
       for (const tema of ['claro', 'escuro']) {
         await pagina.evaluate(async (valor) => {
           document.documentElement.dataset.theme = valor;
@@ -430,7 +445,9 @@ async function principal() {
             .filter((animacao) => animacao instanceof CSSTransition)
             .map((animacao) => animacao.finished.catch(() => {})));
         }, tema);
-        await pagina.screenshot({ path: join(SAIDA, `${nome}-${tema}.png`), fullPage: true });
+        const caminho = join(SAIDA, `${nome}-${tema}.png`);
+        if (elemento) await elemento.screenshot({ path: caminho });
+        else await pagina.screenshot({ path: caminho, fullPage: true });
       }
       await pagina.evaluate(() => { document.documentElement.dataset.theme = 'claro'; });
     };
@@ -593,6 +610,14 @@ async function principal() {
     const nomeDoMes = (mes) => tituloDe(mes).split(' ')[0].toLocaleLowerCase('pt-BR');
     const idDe = (documento, nome) => Object.keys(documento.pessoas).find((id) => documento.pessoas[id].nome === nome);
     const seloDe = (pagina, nome, texto) => pagina.locator('li.linha-aceite', { hasText: nome }).getByText(texto, { exact: true });
+    /**
+     * Abre um item da lista de convites emitidos (um <details>), se ele ainda está fechado: um clique a mais o fecharia.
+     * Fechado, o item mostra só o resumo; o selo, os detalhes e os botões aparecem quando ele abre.
+     */
+    const abrirConvite = async (linha) => {
+      if (!(await linha.locator('details').evaluate((detalhes) => detalhes.open))) await linha.locator('summary').click();
+      await linha.locator('.convite-acoes').waitFor();
+    };
     // Troca quem usa o aparelho em Ajustes, como a pessoa faz ao passar o celular para outra.
     const usarComo = async (pagina, rotulo) => {
       await pagina.goto(`${base}#/ajustes/aparelho`);
@@ -864,7 +889,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_8, 'o documento guardado tem só as partes do formato 8');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_9, 'o documento guardado tem só as partes do formato 9');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -910,7 +935,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_8, 'o documento guardado tem só as partes do formato 8');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_9, 'o documento guardado tem só as partes do formato 9');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -3325,7 +3350,9 @@ async function principal() {
       await a.getByRole('button', { name: 'Copiar convite', exact: true }).click();
       const linkSuper = await a.evaluate(() => window.__copiadoSuper);
       assert.match(linkSuper, /^http[^\s]+#convite=[A-Za-z0-9_-]+$/, 'link de Super administrador copiado');
-      await a.locator('.convite-linha').filter({ hasText: 'Super administrador' }).first().getByText('Disponível', { exact: true }).waitFor();
+      const linhaSuper = a.locator('.convite-linha').filter({ hasText: 'Super administrador' }).first();
+      await abrirConvite(linhaSuper);
+      await linhaSuper.getByText('Disponível', { exact: true }).waitFor();
 
       // O relógio parado no AGORA, como o dos outros aparelhos (O RELÓGIO, no começo do arquivo): sem isso, os aparelhos D
       // rodavam na hora real, e o uso e os convites deles saíam com a data de quem roda o teste.
@@ -3977,7 +4004,9 @@ async function principal() {
       const linkRevogavel = await a.evaluate(() => window.__copiadoRevogacao);
       const lidoRevogavel = lerConvite(linkRevogavel);
       assert.ok(lidoRevogavel.id, 'convite emitido leva identificador único');
-      await a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first().getByText('Disponível', { exact: true }).waitFor();
+      const linhaNova = a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first();
+      await abrirConvite(linhaNova);
+      await linhaNova.getByText('Disponível', { exact: true }).waitFor();
 
       const ctxRev = await navegador.newContext({
         viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
@@ -4015,10 +4044,12 @@ async function principal() {
         await a.getByRole('button', { name: 'Sincronizar agora' }).click();
         await a.goto(`${base}#/convite`);
         const linhaAna = a.locator('.convite-linha').filter({ hasText: 'Ana Lima' }).first();
+        await abrirConvite(linhaAna);
         await linhaAna.getByText('Usado', { exact: true }).waitFor();
         await linhaAna.getByText('Eletrônica: participa, com Widget na tela inicial · Predial: só consulta', { exact: true }).waitFor();
         await linhaAna.getByRole('button', { name: 'Revogar' }).click();
         await a.locator('dialog').getByRole('button', { name: 'Revogar convite' }).click();
+        // Sem abrir de novo: o item aberto continua aberto quando a lista se redesenha.
         await linhaAna.getByText('Revogado', { exact: true }).waitFor();
 
         // Aparelho revogado sincroniza: perde acesso às duas equipes e limpa tudo localmente.
@@ -4081,7 +4112,7 @@ async function principal() {
         assert.equal(bruto.includes(segredo), false, `"${segredo}" não vai às claras para o GitHub`);
       }
       const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
-      assert.equal(remoto.formato, 8, 'documento remoto gravado no formato 8');
+      assert.equal(remoto.formato, 9, 'documento remoto gravado no formato 9');
       assert.equal(remoto.exportacao?.area, 'MANUTENÇÃO');
       assert.equal(remoto.exportacao?.codigo, '0123');
       assert.match(remoto.exportacao?.logo || '', /^data:image\/jpeg;base64,/, 'logo JPEG salvo cifrado no JSON da equipe');
@@ -4207,7 +4238,7 @@ async function principal() {
      * extras (o nome, para consulta, ou {nome, acesso}, com o valor do campo "Acesso em"); devolve o link, depois de o
      * registro do convite subir (o aparelho novo o consome em seguida).
      */
-    const conviteDeA = async ({ pessoa, permissoes, extras = [] }) => {
+    const conviteDeA = async ({ pessoa, permissoes, extras = [], descricao = null }) => {
       await a.goto(`${base}#/convite`);
       await a.getByRole('heading', { level: 1, name: /Convidar colegas/ }).waitFor();
       await a.getByRole('button', { name: 'Padrão (usuário comum)', exact: true }).click();
@@ -4217,6 +4248,15 @@ async function principal() {
         const { nome, acesso = null } = typeof extra === 'string' ? { nome: extra } : extra;
         await a.getByLabel(nome, { exact: true }).check();
         if (acesso) await a.getByLabel(`Acesso em ${nome}`, { exact: true }).selectOption(acesso);
+      }
+      const campoDaDescricao = a.getByLabel('Descrição (opcional)', { exact: true });
+      if (descricao !== null) {
+        // O link do WhatsApp leva o convite de agora: digitar a descrição não o troca, porque ela não vai no link.
+        const whatsapp = a.getByRole('link', { name: /^Mandar pelo WhatsApp de / });
+        const antes = await whatsapp.getAttribute('href');
+        await campoDaDescricao.fill(descricao);
+        assert.equal(await whatsapp.getAttribute('href'), antes, 'digitar a descrição não troca o convite');
+        assert.equal(decodeURIComponent(antes).includes(descricao), false, 'a mensagem do WhatsApp não leva a descrição');
       }
       await a.evaluate(() => {
         window.__copiadoDuas = null;
@@ -4229,6 +4269,7 @@ async function principal() {
       await esperarAte(async () => Boolean(await a.evaluate(() => window.__copiadoDuas)), 'o convite foi copiado');
       const link = await a.evaluate(() => window.__copiadoDuas);
       await esperarSemPendencia(a, 'o registro do convite subiu');
+      if (descricao !== null) assert.equal(await campoDaDescricao.inputValue(), '', 'o campo fica vazio para o convite seguinte');
       return link;
     };
 
@@ -4604,13 +4645,15 @@ async function principal() {
       await n.getByLabel('Modo administrador', { exact: true }).check();
       await avisoDe(n, 'Modo administrador ativado neste aparelho.').waitFor();
 
-      // A vê o uso, e muda o acesso da licença.
-      await a.goto(base);
-      await a.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
-      await esperarAte(async () => (await documentoDe(a, eletronica.prefixo)).convites[id].usadoPor !== null, 'A soube do uso do convite', 15_000);
+      // A vê o uso, e muda o acesso da licença. O item fica aberto antes da sincronia: ela redesenha a lista
+      // (aoReceber), e ele continua aberto, agora com o selo "Usado".
       await a.goto(`${base}#/convite`);
       const antes = 'Eletrônica: participa, com Widget na tela inicial e Modo administrador · Predial: participa, com Escala livre e Modo administrador';
       const linha = a.locator('.convite-linha').filter({ hasText: antes });
+      await abrirConvite(linha);
+      await linha.getByText('Disponível', { exact: true }).waitFor();
+      await a.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => (await documentoDe(a, eletronica.prefixo)).convites[id].usadoPor !== null, 'A soube do uso do convite', 15_000);
       await linha.getByText('Usado', { exact: true }).waitFor();
       assert.equal(await a.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0,
         'a lista de convites, com Mudar acesso, cabe na largura do celular');
@@ -4654,6 +4697,103 @@ async function principal() {
       assert.equal(await n.getByLabel('Modo administrador', { exact: true }).count(), 0, 'e o interruptor some');
       await contextoN.close();
       PAGINAS.delete('N');
+    });
+
+    await passo('descrição do convite: não vai no link nem às claras, sobe nas duas escalas; o item fechado mostra só ela, o aberto alinha os botões; Editar descrição troca e apaga', async () => {
+      const { predial, conexaoE, conexaoP } = duas;
+      await escolherEquipe(a, 'Eletrônica');
+      const texto = 'Celular novo do Bruno, turno B';
+      const link = await conviteDeA({ pessoa: 'Bruno Reis', permissoes: [], extras: [{ nome: 'Predial', acesso: 'participa' }], descricao: texto });
+      const { id } = lerConvite(link);
+      // A carga crua do link, e não o que lerConvite devolve: ele filtra os campos, e esconderia um campo a mais.
+      const carga = Buffer.from(link.slice(link.indexOf('#convite=') + '#convite='.length), 'base64url').toString('utf8');
+      assert.ok(carga.includes('"token"') && carga.includes('"chave"'), 'a carga decodificada é a do convite');
+      assert.equal(carga.includes(texto), false, 'o link não leva a descrição');
+      await esperarEquipeSemPendencia(a, predial.prefixo, 'a descrição subiu na Predial');
+      const descricoesNoGitHub = async () => [
+        (await noArquivo('escala.json', conexaoE.chave)).descricoes[id], (await noArquivo('predial.json', conexaoP.chave)).descricoes[id],
+      ];
+      const [naEletronica, naPredial] = await descricoesNoGitHub();
+      assert.deepEqual([naEletronica?.texto, naPredial?.texto], [texto, texto], 'a descrição sobe nas duas escalas do convite');
+      for (const caminho of ['escala.json', 'predial.json']) {
+        assert.equal((await noArquivo(caminho, caminho === 'escala.json' ? conexaoE.chave : conexaoP.chave)).formato, 9, `${caminho} no formato 9`);
+        assert.equal(github.arquivos.get(caminho).conteudo.includes('Celular novo'), false, `a descrição não vai às claras em ${caminho}`);
+      }
+
+      // Fechado, o item mostra só a descrição; os botões ficam escondidos até ele abrir.
+      const linha = a.locator('.convite-linha').filter({ has: a.locator('summary', { hasText: texto }) });
+      assert.equal((await linha.locator('summary').innerText()).trim(), texto, 'o item fechado mostra só a descrição');
+      assert.equal(await linha.getByRole('button', { name: 'Revogar' }).isVisible(), false, 'fechado, sem botões');
+      await semAviso(a);
+      await capturar(a, '27a-convites-retraidos');
+
+      // Aberto: o selo e os detalhes, e os botões numa grade de colunas iguais, sem o selo no meio.
+      await abrirConvite(linha);
+      await linha.getByText('Disponível', { exact: true }).waitFor();
+      await linha.getByText('Bruno Reis', { exact: true }).waitFor();
+      assert.equal(await linha.locator('.convite-acoes .selo').count(), 0, 'o selo não fica entre os botões');
+      // No celular: "Editar descrição" na linha toda, e os outros dois lado a lado, em colunas iguais e nas mesmas
+      // bordas; nenhum rótulo quebra de linha, a 390 px e a 360 px (largura comum no Android), e a página não rola de lado.
+      const perto = (x, y) => Math.abs(x - y) <= 1;
+      const conferirGrade = async (largura) => {
+        await a.setViewportSize({ width: largura, height: 844 });
+        const caixas = await linha.locator('.convite-acoes .botao').evaluateAll((botoes) => botoes.map((botao) => {
+          const { top, left, width, height } = botao.getBoundingClientRect();
+          return { rotulo: botao.textContent.trim(), top, left, width, height };
+        }));
+        assert.deepEqual(caixas.map((caixa) => caixa.rotulo), ['Editar descrição', 'Mudar acesso', 'Revogar']);
+        const [editar, mudar, revogar] = caixas;
+        assert.ok(perto(mudar.width, revogar.width), `${largura} px: as duas colunas têm a mesma largura (${mudar.width} e ${revogar.width})`);
+        assert.ok(perto(mudar.top, revogar.top) && mudar.left < revogar.left, `${largura} px: Mudar acesso e Revogar ficam lado a lado`);
+        assert.ok(perto(editar.left, mudar.left) && perto(editar.left + editar.width, revogar.left + revogar.width),
+          `${largura} px: Editar descrição ocupa a linha toda, nas mesmas bordas da grade`);
+        assert.ok(caixas.every((caixa) => perto(caixa.height, editar.height)),
+          `${largura} px: nenhum rótulo quebra de linha (${caixas.map((caixa) => caixa.height).join(', ')})`);
+        assert.ok(caixas.every((caixa) => caixa.height >= 44), `${largura} px: cada botão tem o alvo de toque de 44 px`);
+        assert.equal(await a.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0,
+          `${largura} px: o item aberto cabe na largura do celular`);
+      };
+      await conferirGrade(360);
+      await conferirGrade(390);
+      await capturar(a, '27b-convite-aberto', linha);
+
+      // Editar descrição: a folha abre preenchida, e o texto novo sobe nas duas escalas, com carimbo maior.
+      await linha.getByRole('button', { name: 'Editar descrição' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Editar a descrição do convite de Bruno Reis' }).waitFor();
+      const campo = folha.getByLabel('Descrição (opcional)', { exact: true });
+      assert.equal(await campo.inputValue(), texto, 'a folha abre com a descrição de agora');
+      await capturar(a, '27c-editar-descricao');
+      const trocado = 'Celular do Bruno, turno C';
+      await campo.fill(trocado);
+      await folha.getByRole('button', { name: 'Salvar descrição' }).click();
+      await avisoDe(a, 'Descrição salva.').waitFor();
+      await folha.waitFor({ state: 'detached' });
+      const aberto = a.locator('.convite-linha').filter({ has: a.locator('details[open]') });
+      assert.equal((await aberto.locator('summary').innerText()).trim(), trocado, 'o item mostra o texto novo e continua aberto');
+      const trocados = await descricoesNoGitHub();
+      assert.deepEqual(trocados.map((registro) => registro?.texto), [trocado, trocado], 'o texto novo nas duas escalas, antes do aviso');
+      assert.ok(trocados.every((registro, indice) => registro.t > [naEletronica, naPredial][indice].t), 'com carimbo maior');
+
+      // Apagar: a lápide fica nas duas escalas, e o item volta a mostrar o título e a data.
+      await aberto.getByRole('button', { name: 'Editar descrição' }).click();
+      await folha.getByLabel('Descrição (opcional)', { exact: true }).fill('');
+      await folha.getByRole('button', { name: 'Salvar descrição' }).click();
+      await avisoDe(a, 'Descrição removida.').waitFor();
+      await folha.waitFor({ state: 'detached' });
+      const apagados = await descricoesNoGitHub();
+      assert.deepEqual(apagados.map((registro) => registro?.texto), ['', ''], 'a lápide nas duas escalas');
+      // Só o começo: o Node roda noutro fuso que a página, e a data do fim é a da página.
+      assert.ok((await aberto.locator('summary').innerText()).trim().startsWith('Bruno Reis · '), 'sem descrição, o título e a data');
+
+      // O summary leva o anel de foco de quem navega pelo teclado.
+      await aberto.locator('summary').focus();
+      await a.keyboard.press('Shift+Tab');
+      await a.keyboard.press('Tab');
+      const foco = await a.evaluate(() => ({
+        noSummary: document.activeElement?.tagName === 'SUMMARY', contorno: getComputedStyle(document.activeElement).outlineStyle,
+      }));
+      assert.deepEqual(foco, { noSummary: true, contorno: 'solid' }, 'o summary focado pelo teclado mostra o anel');
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

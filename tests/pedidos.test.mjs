@@ -35,7 +35,7 @@ const pedido = (de, para, entrega, recebe, estado = 'pendente', t = 10) => ({ de
 
 function base() {
   return {
-    formato: 8,
+    formato: 9,
     leitura: 1,
     pessoas: { ana: cadastro('Ana', 0), bruno: cadastro('Bruno', 1), carla: cadastro('Carla', 2), velho: cadastro('Velho', 3, true) },
     dias: {
@@ -55,6 +55,7 @@ function base() {
     exportacao: null,
     acessos: {},
     vinculos: {},
+    descricoes: {},
   };
 }
 

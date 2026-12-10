@@ -164,7 +164,7 @@ test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isola
   await assert.rejects(() => equipes.remover('principal'), /pelo menos uma equipe/);
 
   // Garante que documentoVazio continua sendo a base sem erro.
-  assert.equal(documentoVazio().formato, 8);
+  assert.equal(documentoVazio().formato, 9);
 });
 
 test('convite pessoal valida e trava eu nas duas equipes e sobrevive ao recarregamento', async () => {
