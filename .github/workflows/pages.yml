@@ -5,6 +5,10 @@
 # Só tem efeito depois que alguém liga o Pages no repositório com a fonte
 # "GitHub Actions" (Settings > Pages). Sem isso, o job de deploy falha sem
 # publicar nada.
+#
+# As ações são as versões que rodam no Node 24 (veja ci.yml). Desde a v4, o
+# upload-pages-artifact deixa de fora os arquivos que começam com ponto:
+# app/ não tem nenhum.
 name: Publicar app
 
 on:
@@ -29,16 +33,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          package-manager-cache: false
       # Não publica uma versão que não passa nos portões.
       - name: Testes e padrão Ângulo
         run: npm run portoes
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: app
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

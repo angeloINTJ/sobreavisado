@@ -33,7 +33,9 @@
  * A EDIÇÃO EM LOTE
  * ----------------
  * "Editar planilha deste mês" escolhe uma pessoa (ou "Ninguém") e pinta os
- * dias tocados; "Salvar alterações" grava tudo numa decisão. Há dois modos:
+ * dias tocados; "Salvar alterações" grava tudo numa decisão. O toque inverte o
+ * dia: o que já mostra a pessoa escolhida fica sem ninguém, e o toque seguinte
+ * o devolve (ui/planilha.js). Há dois modos:
  *   - o do modo administrador (definirDias), que muda qualquer dia, inclusive
  *     os que já passaram: ele corrige a história, e o plantão em outra equipe
  *     só é conferido nos dias que não acabaram;
@@ -67,6 +69,7 @@ import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { acessoAosPedidos, rotaDoPedido } from '../pedido.js';
 import { avatar, pessoaDoAparelho } from '../pessoa.js';
 import { adminAtivo, podeVer } from '../permissoes.js';
+import { tocarNaPlanilha } from '../planilha.js';
 import { faixaDoMes, mesDePlantao, rotaDoConstrutor } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { escalasDeFora, faixaDosConflitos, sincronizarOutras } from '../vinculo.js';
@@ -233,8 +236,7 @@ function calendario(ctx, ano, mes, edicao) {
           onclick: () => {
             if (edicao) {
               if (travado) return;
-              if (edicao.pincel === dia.pessoa) delete edicao.mudancas[dia.chave];
-              else edicao.mudancas[dia.chave] = edicao.pincel;
+              edicao.mudancas = tocarNaPlanilha(edicao.mudancas, dia, edicao.pincel);
               edicao.erro = null;
               ctx.navegar(location.hash || rotaDoMes(ano, mes));
               return;
@@ -420,8 +422,8 @@ export function telaMes(ctx, parametro) {
     });
     const temDiaPassado = grade.querySelector('.calendario-dia[data-encerrado]') !== null;
     const explicacao = edicao.modo === 'admin'
-      ? 'Modo administrador: escolha a pessoa abaixo e toque nos dias do calendário para preencher a planilha. Depois toque em Salvar alterações.'
-      : `Escala livre: escolha a pessoa abaixo e toque nos dias que ainda não passaram. A mudança vale na hora, sem o aceite dos colegas. Depois toque em Salvar alterações.${
+      ? 'Modo administrador: escolha a pessoa abaixo e toque nos dias do calendário para preencher a planilha. Tocar num dia que já é dessa pessoa o deixa sem ninguém. Depois toque em Salvar alterações.'
+      : `Escala livre: escolha a pessoa abaixo e toque nos dias que ainda não passaram. Tocar num dia que já é dessa pessoa o deixa sem ninguém. A mudança vale na hora, sem o aceite dos colegas. Depois toque em Salvar alterações.${
         temDiaPassado ? ' Os dias que já passaram ficam como estão: só o modo administrador muda o passado.' : ''}`;
     painelDaEdicao = h('section', { class: 'cartao pilha-curta' },
       h('p', { class: 'corpo-texto' }, explicacao),

@@ -253,7 +253,7 @@ As regras moram no domínio (`propostas.js`, `rascunho.js`, `pedidos.js`, `ausen
 A permissão `livre` (decisão do dono do projeto, 2026-12-10) deixa montar e mudar a escala do mês sem o aceite dos colegas, nas equipes em que a licença a tem (§6). Ela dá também Montar escalas.
 
 - **Publicar.** No construtor, "Publicar a escala de janeiro" grava o mês na escala aceita, depois de uma confirmação: confere o rascunho como o Propor (a ausência, a saída do revezamento, a escala que mudou desde que o mês foi montado e as outras equipes), grava só os dias não encerrados que mudam e descarta a proposta pendente do mês (`publicarEscala`, decisão).
-- **Mudar dias.** No Mês e na folha do dia, quem tem a Escala livre muda a pessoa dos dias que ainda não acabaram, com as regras do construtor (`mudarDiasLivre`, decisão). A proposta pendente do mês fica desatualizada, como numa troca.
+- **Mudar dias.** No Mês e na folha do dia, quem tem a Escala livre muda a pessoa dos dias que ainda não acabaram, com as regras do construtor (`mudarDiasLivre`, decisão). A proposta pendente do mês fica desatualizada, como numa troca. Na edição do mês, o toque inverte o dia: o que já mostra a pessoa escolhida fica sem ninguém, e o toque seguinte o devolve (`ui/planilha.js`, pedido do dono do projeto, 2026-12-10); o modo administrador, que usa a mesma edição, faz igual.
 - **O passado** continua só do modo administrador.
 
 ### Ficar com um dia e tirar do revezamento
@@ -309,7 +309,7 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 ## 10. Como se prova
 
-Contagens medidas em 2026-12-10, na versão **0.7.0**. `npm run portoes` roda 770 testes em 34 arquivos, todos passando, e o portão do Ângulo, sem achado.
+Contagens medidas em 2026-12-10, na versão **0.7.1**. `npm run portoes` roda 775 testes em 35 arquivos, todos passando, e o portão do Ângulo, sem achado.
 
 | O quê | Como |
 | --- | --- |
@@ -319,6 +319,7 @@ Contagens medidas em 2026-12-10, na versão **0.7.0**. `npm run portoes` roda 77
 | O rascunho do construtor | `tests/rascunho.test.mjs` (38 testes): por onde o rascunho começa, escolher e soltar, Sugerir de novo, a recusa do Propor (a ausência, a saída do revezamento e a escala aceita que mudou), o Publicar da Escala livre e as frases da tela |
 | Pessoas em mais de uma equipe | `tests/vinculos.test.mjs` (18 testes) e `tests/vinculo.test.mjs` (5): o cruzamento pela hora de cada equipe (semiaberto, simétrico, em 200 casos sorteados), a recusa sem a escala de lá, a ocupação de fora, as marcas e a reconciliação, e as frases e a faixa de conflito; o plantão de fora que pesa como ausência no saldo, em `tests/justica.test.mjs`, e a recusa do Propor e da escolha, em `tests/rascunho.test.mjs` |
 | As licenças | `tests/acessos.test.mjs` (6 testes), `tests/acesso.test.mjs` (11), `tests/permissoes.test.mjs` (12) e `tests/emitidos.test.mjs` (3): o acesso de agora de cada licença, quem muda e até onde (ninguém concede o que não tem), o que a emissão grava numa equipe extra, o Modo administrador que fica de fora, o que o item fechado da lista de convites emitidos mostra, e o que a folha "Editar descrição" grava |
+| A edição do mês | `tests/planilha.test.mjs` (5 testes): o toque que inverte o dia, e a mudança que devolve o dia à escala aceita, que sai da lista |
 | Cifra | ida e volta, chave errada, envelope adulterado e dado adicional trocado falham |
 | Cliente do GitHub, rodada e decisões | um GitHub falso em memória, com `sha`, 409 e falhas provocadas: dois aparelhos que editam ao mesmo tempo convergem; um aceite gravado entre a leitura e o PUT efetiva a proposta; decidir sem rede não muda nada; dois aparelhos que aceitam juntos terminam iguais, com uma efetivação só; a trava recusa a edição que muda `dias`; o GitHub mudo estoura o limite de tempo; o arquivo gravado é do formato 9 e exige só a leitura 1 |
 | A troca de formato | os formatos 1, 2 e 8 viram o 9 na normalização, sem conversão (`tests/escala.test.mjs`), e o formato mais novo para a sincronia sem gravar (`tests/sincronia.test.mjs`). Que a 0.3.0 só lendo não regrava o arquivo, e que a 0.2.0 para diante do formato 3 e sobe depois o que editou parada, foi conferido uma vez, em 2026-12-04, com o código das duas versões (`CHANGELOG.md`, 0.3.0): nenhum teste do repositório prende isso |
@@ -337,3 +338,4 @@ Contagens medidas em 2026-12-10, na versão **0.7.0**. `npm run portoes` roda 77
 7. Múltiplas equipes, permissões, formato 4 e widget multi-equipe (0.4.0): gestão de múltiplas equipes (`equipes.js`), nova tela Agora, menu hambúrguer, permissões granulares e Super administrador global, modo administrador e hora de passagem (`formato 4`), prova isolada da passkey, widget Android 0.4.0 multi-equipe e licença MIT (`Ângelo Moisés Alves`). Feito e publicado em 2026-12-06.
 8. Licenças, Escala livre e pessoas em mais de uma equipe (0.6.0): formato 8 com `acessos` e `vinculos`, a permissão `livre` (publicar o mês e mudar dias sem aceite), o acesso de cada licença por equipe, que muda depois de emitida, e a mesma pessoa em várias equipes sem dois plantões ao mesmo tempo. Feito e publicado em 2026-12-10.
 9. A descrição do convite e a lista retraída (0.7.0): formato 9 com `descricoes`, a descrição no formulário do convite e em "Editar descrição", e a lista de convites emitidos retraída, com os botões numa grade alinhada. Feito e publicado em 2026-12-10.
+10. O toque que inverte o dia na edição do mês e as ações do GitHub no Node 24 (0.7.1). Feito e publicado em 2026-12-10.

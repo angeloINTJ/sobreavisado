@@ -1,6 +1,10 @@
 # Os portões do repositório: os testes de unidade e o verificador do Ângulo.
 # Não instala nada: o projeto não tem dependência, só precisa do Node. O
 # teste do Java do widget roda também, com o JDK que a imagem já traz.
+#
+# As ações são as versões que rodam no Node 24: as anteriores rodavam no Node
+# 20, que o GitHub descontinuou (aviso nas execuções de 2026-12-10). O Node
+# dos testes é outro, o de `node-version`.
 name: Portões
 
 on:
@@ -14,10 +18,12 @@ jobs:
   portoes:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          # Sem dependência, não há o que guardar em cache.
+          package-manager-cache: false
       - name: Testes e padrão Ângulo
         run: npm run portoes
       - name: Vetores do widget em dia

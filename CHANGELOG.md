@@ -1,5 +1,26 @@
 # Mudanças
 
+## 0.7.1 — 2026-12-10
+
+Dois pedidos do dono do projeto (2026-12-10): tirar as ações do GitHub do Node 20 e, na edição do mês da Escala livre, limpar um dia com um toque. Nenhuma mudança no formato da escala: a 0.7.0 e a 0.7.1 sincronizam juntas.
+
+O que muda:
+
+- **O toque inverte o dia na edição do mês (`app/js/ui/planilha.js`, `app/js/ui/telas/mes.js`).** Em "Editar planilha deste mês", tocar num dia que já mostra a pessoa escolhida o deixa sem ninguém, e o toque seguinte o devolve. Antes, esse toque não fazia nada, e limpar um dia pedia trocar a pessoa para "Ninguém". O modo administrador, que usa a mesma edição, faz igual. Com "Ninguém" escolhido, o toque esvazia o dia, como antes. A frase da edição diz isso.
+- **As ações do GitHub no Node 24 (`.github/workflows/`).** `actions/checkout` e `actions/setup-node` passam à v7, `actions/configure-pages` à v6, e `actions/upload-pages-artifact` e `actions/deploy-pages` à v5: as versões de antes rodavam no Node 20, que o GitHub descontinuou. O `action.yml` de cada versão nova declara `node24`, e o do `upload-artifact` que o `upload-pages-artifact` v5 fixa por dentro também (conferido no GitHub em 2026-12-10). O Node dos testes continua o 22, e o `setup-node` fica sem cache, porque o projeto não tem dependência. Desde a v4, o `upload-pages-artifact` deixa de fora os arquivos que começam com ponto, e `app/` não tem nenhum.
+
+O que foi medido em 2026-12-10 na versão 0.7.1 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 775 testes em 35 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 74 passos no Chromium, 0 falhas | `npm run e2e` |
+| O e2e como controle negativo | com o `mes.js` da 0.7.0, falha no toque que devia deixar o dia sem ninguém | o e2e novo numa cópia com a tela de antes |
+| Mutações | 4 em `tests/planilha.test.mjs` (o toque que só pinta, a mudança igual à escala aceita que fica na lista, a lista recebida alterada, o toque que olha só a escala aceita): todas fazem um teste falhar | cada uma aplicada sozinha e desfeita |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `npm run vetores && git diff --exit-code -- tests/vetores` |
+| O widget | não muda: `android/` e `tests/vetores/` são os da 0.7.0, e o APK publicado continua o `0.7.0` | `git diff` |
+
 ## 0.7.0 — 2026-12-10
 
 **Atualize todos os aparelhos antes da primeira edição.** O formato 9 faz a 0.6.0 parar de sincronizar, sem gravar nada, assim que um aparelho na 0.7.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O widget não muda (`leitura: 1`).

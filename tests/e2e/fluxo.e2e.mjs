@@ -149,7 +149,8 @@
  *      aparece na faixa de conflito em Mês e uma vez em Agora, em A e em B, e
  *      não em C; um aparelho que entra por um convite com a Escala livre
  *      publica o mês sem aceite (a proposta pendente é descartada) e, na
- *      edição do mês, não pinta o dia que já passou; sem a Escala livre, nada
+ *      edição do mês, não pinta o dia que já passou, e o toque no dia que
+ *      já é da pessoa do pincel o deixa sem ninguém; sem a Escala livre, nada
  *      disso aparece; vincular dois cadastros feitos à mão grava a marca dos
  *      dois lados, e desfazer, com confirmação, desliga as duas;
  *   6c. a licença (o convite emitido): o convite dá à Predial, equipe extra,
@@ -4541,6 +4542,17 @@ async function principal() {
         assert.equal(await celulaDoDia(l, passado).isDisabled(), true, `${passado}: o dia que já passou fica desabilitado`);
       }
       assert.equal(await celulaDoDia(l, aberto).isDisabled(), false, `${aberto}: o dia que não acabou se pinta`);
+      // O toque inverte o dia: o que já mostra a pessoa do pincel fica sem ninguém, e o toque seguinte o devolve.
+      const pincel = (await l.getByRole('group', { name: 'Pessoa para preencher os dias' })
+        .getByRole('button', { pressed: true }).innerText()).trim();
+      const quemNoDia = async () => (await celulaDoDia(l, aberto).getAttribute('aria-label')).split(': ')[1].split('. ')[0];
+      const tocarEsperando = async (esperado, descricao) => {
+        await celulaDoDia(l, aberto).click();
+        await esperarAte(async () => (await quemNoDia()) === esperado, `${aberto}: ${descricao}`);
+      };
+      if ((await quemNoDia()) !== pincel) await tocarEsperando(pincel, 'o dia passa à pessoa do pincel');
+      await tocarEsperando('ninguém', 'o toque no dia que já é da pessoa do pincel o deixa sem ninguém');
+      await tocarEsperando(pincel, 'o toque seguinte o devolve à pessoa do pincel');
       await capturar(l, '24c-escala-livre-no-mes');
       await l.getByRole('button', { name: 'Cancelar edição' }).click();
       await contextoL.close();
