@@ -11,6 +11,7 @@ O que muda:
 - **Formato 9 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/edicao.js`).** Soma `descricoes`: a descrição de cada convite emitido, até 60 letras, mesclada pelo carimbo (`definirDescricao`). Ela mora fora de `convites` pelo motivo do acesso: lá o estado vence o carimbo, e a descrição escrita depois perderia, calada, para o uso do convite gravado ao mesmo tempo noutro aparelho. `leitura` continua 1.
 - **A descrição do convite (`app/js/ui/telas/conexao.js`).** O formulário do convite tem o campo "Descrição", e a lista de convites emitidos, o botão "Editar descrição", que também a apaga. Ela não vai no link, e digitá-la não troca o convite. Ela se grava em cada escala do convite que o aparelho edita e sobe cifrada, como o resto; quem convida na equipe a vê na lista. Se ela mudou noutro aparelho com a folha aberta, a folha não grava e pede para abrir de novo; depois de uma falha no meio, a nova tentativa grava só onde falta (`decisaoDaDescricao`).
 - **A lista de convites emitidos retraída (`app/js/ui/emitidos.js`, `app/css/app.css`).** Fechado, cada convite mostra só a descrição; sem ela, o título e a data em que foi criado, para dois convites à mesma pessoa não ficarem iguais. Um toque abre o selo, os detalhes e os botões, numa grade de colunas iguais (duas no celular, três na tela larga), com o selo fora da grade. O item aberto continua aberto quando a sincronia redesenha a lista. Abaixo de 400 px, os botões da grade ficam sem ícone, para nenhum rótulo quebrar de linha a 360 px. "Mudar acesso" passa a ter o ícone da chave, e o lápis fica com "Editar descrição".
+- **O APK do widget recompilado (`app/widget/sobreavisado-widget.apk`).** Agora é o `0.7.0` (`versionCode 101`), assinado com a mesma chave. O código do widget não muda desde a 0.5.0. O site servia o `0.5.1` (`versionCode 95`): os APKs da 0.5.2 à 0.5.4 foram compilados, mas ficaram só em `android/dist/` (fora do git) e nunca foram copiados para `app/widget/`. O widget de antes e o de agora fazem o mesmo; o número novo instala por cima dos dois.
 
 O que foi medido em 2026-12-10 na versão 0.7.0 neste computador (Node 22.23.2):
 
@@ -23,6 +24,7 @@ O que foi medido em 2026-12-10 na versão 0.7.0 neste computador (Node 22.23.2):
 | Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
 | Vetores do widget | iguais aos que o JavaScript gera | `npm run vetores && git diff --exit-code -- tests/vetores` |
 | Java do widget, no JVM | 2.372 verificações, 0 falhas, 0 pulados | `npm run android:teste` |
+| APK do widget | `0.7.0` (`versionCode 101`), assinado v2/v3, com o mesmo certificado do `0.5.1` que o site servia (SHA-256 `7680fdaa…`) | `npm run android`, `apksigner verify --print-certs` e `aapt2 dump badging` |
 
 ## 0.6.0 — 2026-12-10
 
