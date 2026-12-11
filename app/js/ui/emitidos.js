@@ -11,23 +11,66 @@
  * A folha "Editar descrição" decide ao salvar (decisaoDaDescricao) olhando as
  * descrições de agora em todas as escalas do convite, e não só na da lista:
  * depois de uma falha no meio, a nova tentativa grava na equipe que ficou sem.
+ *
+ * O título do convite é o de quem usa o aparelho dele agora (formato 10,
+ * dominio/identidades.js), lido da escala principal da licença, onde a pessoa
+ * existe; sem ela neste aparelho, o do registro do convite.
  */
 import { nomeDe } from '../dominio/escala.js';
 import { dataHoraCurta } from '../dominio/textos.js';
 import { semMarcaDaExtra } from './acesso.js';
 
+/** O nome de quem usa o aparelho de um convite sem pessoa da escala. */
+export const NINGUEM_EM_ESPECIAL = 'Ninguém em especial';
+
 /**
- * O título de um convite emitido: "Super administrador", a pessoa para quem
- * ele foi feito, ou o nome gravado nele ("Convite aberto"), sem a marca que o
- * registro de uma equipe extra leva.
+ * O valor do "Ninguém em especial" num seletor de pessoas: o `*` não cabe num
+ * id (escala.js, ehId), e por isso ele nunca é o de uma pessoa.
+ */
+export const VALOR_DO_NINGUEM = '*ninguem';
+
+/**
+ * O título de um convite emitido: "Super administrador"; quem usa o aparelho
+ * dele agora, quando a escala principal da licença está neste aparelho
+ * (`licenca`); senão, a pessoa ou o nome gravados no registro, sem a marca que
+ * o registro de uma equipe extra leva.
  * @param {object} documento a escala da equipe da lista
- * @param {{superAdmin: boolean, pessoa: string|null, nome: string}} item
+ * @param {{superAdmin: boolean, pessoa: string|null, nome: string, ninguem?: boolean}} item
+ * @param {{identidade: {pessoa: string|null, ninguem: boolean}|null, documento: object}|null} [licenca] a identidade de
+ *   agora (identidadeDaLicenca) e a escala principal, onde a pessoa existe
  * @returns {string}
  */
-export function tituloDoConvite(documento, item) {
+export function tituloDoConvite(documento, item, licenca = null) {
   if (item.superAdmin) return 'Super administrador';
+  const identidade = licenca?.identidade;
+  if (identidade) {
+    if (identidade.ninguem) return NINGUEM_EM_ESPECIAL;
+    return identidade.pessoa ? nomeDe(licenca.documento, identidade.pessoa) : 'Convite aberto';
+  }
   if (item.pessoa) return nomeDe(documento, item.pessoa);
+  if (item.ninguem) return NINGUEM_EM_ESPECIAL;
   return semMarcaDaExtra(item.nome || 'Convite aberto');
+}
+
+/**
+ * O valor do seletor de quem usa o aparelho do convite para uma identidade:
+ * o id da pessoa, VALOR_DO_NINGUEM, ou '' para "Qualquer pessoa".
+ * @param {{pessoa: string|null, ninguem: boolean}} identidade
+ * @returns {string}
+ */
+export function escolhaDaIdentidade({ pessoa, ninguem }) {
+  if (pessoa) return pessoa;
+  return ninguem ? VALOR_DO_NINGUEM : '';
+}
+
+/**
+ * A identidade de um valor do seletor (o contrário de escolhaDaIdentidade).
+ * @param {string} valor
+ * @returns {{pessoa: string|null, ninguem: boolean}}
+ */
+export function identidadeDaEscolha(valor) {
+  if (valor === VALOR_DO_NINGUEM) return { pessoa: null, ninguem: true };
+  return { pessoa: valor || null, ninguem: false };
 }
 
 /**

@@ -22,6 +22,12 @@
  * aberto mostra o selo, os detalhes e os botões, numa grade de colunas iguais.
  * O item aberto continua aberto quando a sincronia redesenha a lista.
  *
+ * Quem usa o aparelho do convite (formato 10, dominio/identidades.js): o
+ * formulário escolhe "Qualquer pessoa", "Ninguém em especial" (fora da escala,
+ * travado sem pessoa) ou uma pessoa (travado nela), e a folha "Mudar acesso"
+ * a muda depois, na escala principal da licença. O aparelho do convidado
+ * segue a mudança na sincronia dele, e o modo administrador não solta a trava.
+ *
  * Formulários: não são redesenhados quando a escala sincroniza. A falha de
  * ligar ou de entrar entra numa região viva só, junto do botão e no mesmo
  * item da grade que ele (o padrão de telas/ausencias.js): vazia, ela não abre
@@ -29,6 +35,7 @@
  * dentro de outra é lida duas vezes.
  */
 import { MARCA_DA_EXTRA, definirAcesso } from '../../dominio/acessos.js';
+import { definirIdentidade, ehPrincipalDaLicenca, identidadeDaLicenca } from '../../dominio/identidades.js';
 import { linkDoWhatsApp } from '../../dominio/contatos.js';
 import { lerConvite, linkDoConvite, linkParaWidget, validarConexao } from '../../dominio/convite.js';
 import {
@@ -45,11 +52,14 @@ import {
 } from '../acesso.js';
 import { abrirFolha, avisar, botao, cabecalho, campo, confirmar, faixa, mostrarErros, secao, selo } from '../componentes.js';
 import { h, icone, preencher } from '../dom.js';
-import { decisaoDaDescricao, resumoDoConvite, tituloDoConvite } from '../emitidos.js';
+import {
+  NINGUEM_EM_ESPECIAL, VALOR_DO_NINGUEM, decisaoDaDescricao, escolhaDaIdentidade, identidadeDaEscolha, resumoDoConvite,
+  tituloDoConvite,
+} from '../emitidos.js';
 import { podeEditarEquipe } from '../hora.js';
 import {
   DESCRICAO_DAS_PERMISSOES, acessoIndisponivel, equipesParaSuperAdmin, exigeEdicao, permissoesQuePodeConceder, podeCriarSuperAdmin,
-  podeGravarAcesso, podeVer,
+  podeEditarPessoa, podeGravarAcesso, podeGravarPessoa, podeVer,
 } from '../permissoes.js';
 import { definirModoAdmin } from '../preferencias.js';
 
@@ -181,6 +191,48 @@ export function telaConectar(ctx) {
 
 const FALHA_AO_GUARDAR = 'Não foi possível guardar a mudança neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
 
+/**
+ * A equipe ligada deste aparelho que é a escala principal da licença (dominio/identidades.js), onde a pessoa dela
+ * existe, ou null quando ele não a tem. Só a ligada, como em equipesDaLicenca: a mudança na outra não sobe.
+ */
+function principalDaLicenca(ctx, conviteId) {
+  const todas = ctx.equipes?.todas ?? [{ id: 'principal', nome: '', estado: ctx.estado }];
+  return todas.find((entrada) => entrada.estado?.ligada && ehPrincipalDaLicenca(entrada.estado.documento, conviteId)) ?? null;
+}
+
+/** A identidade de agora da licença e a escala principal dela, para o título do convite (ui/emitidos.js), ou null. */
+function licencaDoConvite(ctx, conviteId) {
+  const principal = principalDaLicenca(ctx, conviteId);
+  if (!principal) return null;
+  return { identidade: identidadeDaLicenca(principal.estado.documento, conviteId), documento: principal.estado.documento };
+}
+
+/** Diz se duas identidades (dominio/identidades.js) são a mesma; null só é igual a null. */
+function mesmaIdentidade(a, b) {
+  if (a === null || b === null) return a === b;
+  return a.pessoa === b.pessoa && a.ninguem === b.ninguem;
+}
+
+/** O que a escolha de quem usa o aparelho do convite faz, para a ajuda do campo. */
+function ajudaDaIdentidade({ pessoa, ninguem }, documento) {
+  if (pessoa) return `O aparelho do convite fica com ${nomeDe(documento, pessoa)}, sem deixar trocar.`;
+  if (ninguem) return 'O aparelho do convite fica sem pessoa da escala, aqui e nas outras equipes do convite.';
+  return 'Quem usa o aparelho do convite escolhe o próprio nome nele.';
+}
+
+/** Quem usa o aparelho do convite, em palavras, onde a folha só mostra. */
+function nomeDaIdentidade({ pessoa, ninguem }, documento) {
+  if (pessoa) return nomeDe(documento, pessoa);
+  return ninguem ? NINGUEM_EM_ESPECIAL : 'Qualquer pessoa (escolhe no aparelho)';
+}
+
+/** O fim do título de uma folha sobre o convite: "do convite aberto", "do convite sem pessoa" ou "de Ana Lima". */
+function doConvite(nome) {
+  if (nome === 'Convite aberto') return 'do convite aberto';
+  if (nome === NINGUEM_EM_ESPECIAL) return 'do convite sem pessoa';
+  return `de ${nome}`;
+}
+
 /** A ajuda do campo da descrição, no formulário e na folha: o que o app faz com ela, e o que ela não faz. */
 const AJUDA_DA_DESCRICAO = 'Para lembrar a quem você mandou. Quem convida nesta equipe também a vê na lista de convites emitidos. Não vai no link.';
 
@@ -216,7 +268,9 @@ function escalasDaDescricao(ctx, conviteId) {
 function abrirEditarDescricao(ctx, item, nome, depois) {
   const { estado, equipes } = ctx;
   abrirFolha({
-    titulo: nome === 'Convite aberto' ? 'Editar a descrição do convite aberto' : `Editar a descrição do convite de ${nome}`,
+    titulo: nome === 'Convite aberto' || nome === NINGUEM_EM_ESPECIAL
+      ? `Editar a descrição ${doConvite(nome)}`
+      : `Editar a descrição do convite de ${nome}`,
     conteudo: (fechar) => {
       // A descrição da equipe da lista quando a folha abriu; passa a ser a gravada, quando a folha grava nela.
       let deAbertura = descricaoDe(estado.documento, item.id);
@@ -296,6 +350,9 @@ function abrirEditarDescricao(ctx, item, nome, depois) {
  * folha mostrava o velho, e salvar o desfaria sem ninguém ver. A licença sem
  * permissões registradas só entra na gravação se a pessoa mexeu nela, porque
  * gravá-la como a folha a abre tiraria tudo de quem tinha o acesso irrestrito.
+ * O primeiro campo é quem usa o aparelho do convite, na escala principal da
+ * licença (podeEditarPessoa); onde este aparelho não a muda, a folha diz quem
+ * é e o motivo.
  * @param {object} ctx
  * @param {object} item o convite, como convitesDoDocumento o dá
  * @param {string} nome o nome da licença na lista
@@ -304,8 +361,41 @@ function abrirEditarDescricao(ctx, item, nome, depois) {
 function abrirMudarAcesso(ctx, item, nome, depois) {
   const { equipes } = ctx;
   abrirFolha({
-    titulo: nome === 'Convite aberto' ? 'Mudar o acesso do convite aberto' : `Mudar o acesso de ${nome}`,
+    titulo: `Mudar o acesso ${doConvite(nome)}`,
     conteudo: (fechar) => {
+      const principal = principalDaLicenca(ctx, item.id);
+      const identidadeAoAbrir = principal ? identidadeDaLicenca(principal.estado.documento, item.id) : null;
+      const motivoDaPessoa = principal ? podeEditarPessoa(ctx, principal.id, item.id) : null;
+      let seletorDaPessoa = null;
+      let grupoDaPessoa = null;
+      if (identidadeAoAbrir) {
+        const documentoPrincipal = principal.estado.documento;
+        if (motivoDaPessoa === null) {
+          const ativasLa = pessoasAtivas(documentoPrincipal);
+          const foraDaEscala = identidadeAoAbrir.pessoa !== null && !ativasLa.some((pessoa) => pessoa.id === identidadeAoAbrir.pessoa);
+          const ajudaDaPessoa = h('p', { class: 'campo-ajuda', id: 'licenca-pessoa-ajuda' });
+          seletorDaPessoa = h('select', { id: 'licenca-pessoa', name: 'licenca-pessoa', 'aria-describedby': ajudaDaPessoa.id },
+            h('option', { value: '' }, 'Qualquer pessoa (escolhe no aparelho)'),
+            h('option', { value: VALOR_DO_NINGUEM }, `${NINGUEM_EM_ESPECIAL} (fora da escala)`),
+            ativasLa.map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)),
+            // A pessoa de agora que saiu da escala aparece marcada, mas não se escolhe de novo.
+            foraDaEscala && h('option', { value: identidadeAoAbrir.pessoa, disabled: true },
+              `${nomeDe(documentoPrincipal, identidadeAoAbrir.pessoa)} (fora da escala)`));
+          seletorDaPessoa.value = escolhaDaIdentidade(identidadeAoAbrir);
+          const aplicarAjuda = () => {
+            ajudaDaPessoa.textContent = ajudaDaIdentidade(identidadeDaEscolha(seletorDaPessoa.value), documentoPrincipal);
+          };
+          seletorDaPessoa.addEventListener('change', aplicarAjuda);
+          aplicarAjuda();
+          grupoDaPessoa = h('div', { class: 'campo' },
+            h('label', { for: 'licenca-pessoa' }, 'Quem usa o aparelho do convite'), seletorDaPessoa, ajudaDaPessoa);
+        } else {
+          grupoDaPessoa = h('div', { class: 'campo' },
+            h('span', { class: 'campo-rotulo' }, 'Quem usa o aparelho do convite'),
+            h('p', { class: 'corpo-texto' }, nomeDaIdentidade(identidadeAoAbrir, documentoPrincipal)),
+            h('p', { class: 'campo-ajuda' }, motivoDaPessoa));
+        }
+      }
       const editaveis = [];
       const aoAbrir = equipesDaLicenca(ctx, item.id);
       const grupos = aoAbrir.map((equipe) => {
@@ -349,7 +439,10 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
       const resultado = h('div', { class: 'faixa-viva', 'aria-live': 'polite' });
       const salvar = botao({ rotulo: 'Salvar acesso', peso: 'primario', tipo: 'submit' });
       const formulario = h('form', { class: 'formulario', novalidate: true },
-        h('p', { class: 'corpo-texto' }, 'O aparelho que entrou por este convite passa a seguir o acesso novo na próxima sincronia dele. O que ficar desmarcado some de lá.'),
+        h('p', { class: 'corpo-texto' }, seletorDaPessoa
+          ? 'O aparelho que entrou por este convite segue a pessoa e o acesso novos na próxima sincronia dele. O que ficar desmarcado some de lá.'
+          : 'O aparelho que entrou por este convite passa a seguir o acesso novo na próxima sincronia dele. O que ficar desmarcado some de lá.'),
+        grupoDaPessoa,
         grupos,
         h('div', {}, resultado, h('div', { class: 'acoes' }, salvar, botao({ rotulo: 'Cancelar', peso: 'discreto', aoClicar: () => fechar() }))));
 
@@ -358,14 +451,17 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
         preencher(resultado);
         // O acesso de agora se lê de novo: uma sincronia, com a folha aberta, pode ter trazido a mudança de outro aparelho.
         const agora = equipesDaLicenca(ctx, item.id);
-        const mudouLaFora = editaveis.some(({ equipe }) => {
+        const identidadeAgora = principal ? identidadeDaLicenca(principal.estado.documento, item.id) : null;
+        const mudouLaFora = !mesmaIdentidade(identidadeAgora, identidadeAoAbrir) || editaveis.some(({ equipe }) => {
           const deAgora = agora.find(({ id }) => id === equipe.id);
           return !deAgora || !mesmoAcesso(deAgora.acesso, equipe.acesso);
         });
         if (mudouLaFora) {
-          preencher(resultado, faixa('O acesso deste convite mudou noutro aparelho desde que você abriu esta folha. Feche e abra de novo para ver o de agora.', 'alerta'));
+          preencher(resultado, faixa('Este convite mudou noutro aparelho desde que você abriu esta folha. Feche e abra de novo para ver como ele está agora.', 'alerta'));
           return;
         }
+        const novaIdentidade = seletorDaPessoa ? identidadeDaEscolha(seletorDaPessoa.value) : null;
+        const mudaPessoa = novaIdentidade !== null && !mesmaIdentidade(novaIdentidade, identidadeAgora);
         const escolhas = Object.fromEntries(editaveis
           .filter(({ equipe, mexida }) => equipe.acesso.perms !== null || mexida)
           .map(({ equipe, consulta, caixas }) => [equipe.id, acessoEscolhido(
@@ -374,10 +470,17 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
             equipe.concediveis,
           )]));
         const mudancas = mudancasDaLicenca(agora, escolhas);
-        if (mudancas.length === 0) {
+        if (mudancas.length === 0 && !mudaPessoa) {
           fechar();
           avisar('Nada mudou: o acesso deste convite continua o mesmo.');
           return;
+        }
+        if (mudaPessoa) {
+          const motivo = podeGravarPessoa(ctx, principal.id, item.id, novaIdentidade);
+          if (motivo) {
+            preencher(resultado, faixa(motivo, 'perigo'));
+            return;
+          }
         }
         for (const { equipeId, acesso } of mudancas) {
           const motivo = podeGravarAcesso(ctx, equipeId, item.id, acesso);
@@ -388,7 +491,12 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
         }
         const voltar = emCurso(salvar, 'Salvando…');
         const salvas = [];
+        let pessoaSalva = false;
         try {
+          if (mudaPessoa) {
+            await principal.estado.editar((doc, carimbo) => definirIdentidade(doc, item.id, novaIdentidade, carimbo));
+            pessoaSalva = true;
+          }
           for (const { equipeId, acesso } of mudancas) {
             const entrada = equipes.porId(equipeId);
             await entrada.estado.editar((doc, carimbo) => definirAcesso(doc, item.id, acesso, carimbo));
@@ -396,11 +504,13 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
           }
         } catch (erro) {
           console.error(erro);
-          // A equipe gravada antes da falha fica gravada e sobe na sincronia: a frase diz qual é, e a lista atrás mostra.
+          // O que foi gravado antes da falha fica gravado e sobe na sincronia: a frase diz o quê, e a lista atrás mostra.
           depois();
-          preencher(resultado, faixa(salvas.length > 0
-            ? `${FALHA_AO_GUARDAR} O acesso em ${listarNomes(salvas)} já foi salvo.`
-            : FALHA_AO_GUARDAR, 'perigo'));
+          preencher(resultado, faixa([
+            FALHA_AO_GUARDAR,
+            pessoaSalva && 'A pessoa do convite já foi salva.',
+            salvas.length > 0 && `O acesso em ${listarNomes(salvas)} já foi salvo.`,
+          ].filter(Boolean).join(' '), 'perigo'));
           voltar();
           return;
         }
@@ -409,13 +519,19 @@ function abrirMudarAcesso(ctx, item, nome, depois) {
         document.querySelector('#conteudo h1')?.focus({ preventScroll: true });
         await equipes.sincronizarTodas().catch(() => {});
         depois();
-        const subiu = mudancas.every(({ equipeId }) => {
+        const subiu = [...(mudaPessoa ? [principal.id] : []), ...mudancas.map(({ equipeId }) => equipeId)].every((equipeId) => {
           const sincronia = equipes.porId(equipeId)?.estado?.sincronia;
           return Boolean(sincronia) && !sincronia.pendente && !sincronia.erro;
         });
-        avisar(subiu
-          ? 'Acesso salvo. O aparelho que entrou por este convite passa a segui-lo na próxima sincronia dele.'
-          : 'Acesso salvo neste aparelho. Ele vai ao GitHub na próxima sincronia, e o aparelho do convite o segue depois.');
+        if (mudaPessoa) {
+          avisar(subiu
+            ? 'Convite salvo. O aparelho que entrou por ele passa a seguir a mudança na próxima sincronia dele.'
+            : 'Convite salvo neste aparelho. A mudança vai ao GitHub na próxima sincronia, e o aparelho do convite a segue depois.');
+        } else {
+          avisar(subiu
+            ? 'Acesso salvo. O aparelho que entrou por este convite passa a segui-lo na próxima sincronia dele.'
+            : 'Acesso salvo neste aparelho. Ele vai ao GitHub na próxima sincronia, e o aparelho do convite o segue depois.');
+        }
       });
       return formulario;
     },
@@ -440,8 +556,10 @@ export function telaConvite(ctx) {
   }
   const conexaoAtual = estado.conexao.app ? estado.conexao : { ...estado.conexao, app: enderecoDoApp() };
   const ativas = pessoasAtivas(estado.documento);
-  const seletorPessoa = ativas.length > 0 && h('select', { id: 'convite-pessoa', name: 'pessoa' },
+  // O seletor existe mesmo sem ninguém na escala: o "Ninguém em especial" não depende dela.
+  const seletorPessoa = h('select', { id: 'convite-pessoa', name: 'pessoa' },
     h('option', { value: '' }, 'Qualquer pessoa (escolhe no aparelho)'),
+    h('option', { value: VALOR_DO_NINGUEM }, `${NINGUEM_EM_ESPECIAL} (fora da escala)`),
     ativas.map((pessoa) => h('option', { value: pessoa.id }, pessoa.nome)));
   const ajudaPessoa = h('p', { class: 'campo-ajuda' });
   const outrasLigadas = (equipes?.todas ?? []).filter((entrada) => entrada.id !== equipes.ativa.id && entrada.estado.ligada);
@@ -483,9 +601,11 @@ export function telaConvite(ctx) {
   let registradoAtual = false;
 
   const pessoaEscolhida = () => {
-    const id = seletorPessoa ? seletorPessoa.value : '';
-    return id ? ativas.find((pessoa) => pessoa.id === id) ?? null : null;
+    const { pessoa } = identidadeDaEscolha(seletorPessoa.value);
+    return pessoa ? ativas.find((ativa) => ativa.id === pessoa) ?? null : null;
   };
+  /** "Ninguém em especial": o convite entra sem pessoa da escala e não deixa escolher uma (dominio/identidades.js). */
+  const ninguemEscolhido = () => identidadeDaEscolha(seletorPessoa.value).ninguem;
   const permissoesMarcadas = () => caixasPerms
     .filter(({ caixa, perm }) => caixa.checked && concediveis.has(perm.id))
     .map(({ perm }) => perm.id);
@@ -558,6 +678,7 @@ export function telaConvite(ctx) {
       id: idAtual,
       ...(nomeEquipe ? { equipe: nomeEquipe } : {}),
       ...(escolhida ? { pessoa: escolhida.id, pessoaNome: escolhida.nome } : {}),
+      ...(ninguemEscolhido() ? { ninguem: true } : {}),
       perms,
       ...(ver.length > 0 ? { ver } : {}),
     };
@@ -579,10 +700,8 @@ export function telaConvite(ctx) {
 
   const sincronizarModoSuperAdmin = () => {
     const ativo = Boolean(caixaSuperAdmin?.checked);
-    if (seletorPessoa) {
-      if (ativo) seletorPessoa.value = '';
-      seletorPessoa.disabled = ativo;
-    }
+    if (ativo) seletorPessoa.value = '';
+    seletorPessoa.disabled = ativo;
     for (const { caixa } of caixasPerms) {
       if (ativo) caixa.checked = true;
       caixa.disabled = ativo;
@@ -599,7 +718,7 @@ export function telaConvite(ctx) {
     preencher(lugarEmitidos,
       h('ul', { class: 'lista' }, lista.map((item) => {
         const ehDesteAparelho = !item.revogado && item.id === estado.conexao?.conviteId;
-        const tituloItem = tituloDoConvite(estado.documento, item);
+        const tituloItem = tituloDoConvite(estado.documento, item, licencaDoConvite(ctx, item.id));
         const descricao = descricaoDe(estado.documento, item.id);
         const partesDetalhe = [`Criado em ${dataHoraCurta(new Date(item.criadoEm))}`];
         if (item.usadoEm !== null) partesDetalhe.push(`Usado em ${dataHoraCurta(new Date(item.usadoEm))}`);
@@ -631,9 +750,13 @@ export function telaConvite(ctx) {
             avisar('Convite revogado. Quem entrou por ele perde o acesso na próxima sincronia.');
           },
         });
-        // Mudar acesso: na licença ativa de outro aparelho, quando alguma equipe dela deixa; sem nenhuma, o motivo.
-        const daLicenca = item.revogado || item.superAdmin || ehDesteAparelho ? [] : equipesDaLicenca(ctx, item.id);
-        const mudavel = daLicenca.some((equipe) => equipe.motivo === null);
+        // Mudar acesso: na licença ativa de outro aparelho, quando a pessoa dela ou alguma equipe dela deixa; sem
+        // nenhuma, o motivo.
+        const deOutroAparelho = !item.revogado && !item.superAdmin && !ehDesteAparelho;
+        const daLicenca = deOutroAparelho ? equipesDaLicenca(ctx, item.id) : [];
+        const principalDoItem = deOutroAparelho ? principalDaLicenca(ctx, item.id) : null;
+        const pessoaMudavel = principalDoItem !== null && podeEditarPessoa(ctx, principalDoItem.id, item.id) === null;
+        const mudavel = pessoaMudavel || daLicenca.some((equipe) => equipe.motivo === null);
         const mudarAcesso = mudavel && botao({
           rotulo: 'Mudar acesso',
           peso: 'secundario',
@@ -741,7 +864,8 @@ export function telaConvite(ctx) {
     const id = idAtual;
     const superAtivo = Boolean(caixaSuperAdmin?.checked && podeSuperAdmin);
     const escolhida = superAtivo ? null : pessoaEscolhida();
-    const nomeBase = superAtivo ? 'Super administrador' : (escolhida ? escolhida.nome : 'Convite aberto');
+    const ninguem = !superAtivo && ninguemEscolhido();
+    const nomeBase = superAtivo ? 'Super administrador' : (escolhida?.nome ?? (ninguem ? NINGUEM_EM_ESPECIAL : 'Convite aberto'));
     const criadoEm = (ctx.agora instanceof Date ? ctx.agora : new Date()).getTime();
     const permsAtuais = superAtivo ? null : permissoesMarcadas();
     const extrasSelecionadas = superAtivo
@@ -757,6 +881,7 @@ export function telaConvite(ctx) {
     desenharAcoes();
     await estado.editar((doc, carimbo) => definirDescricao(registrarConvite(doc, id, {
       pessoa: escolhida?.id ?? null,
+      ninguem,
       nome: nomeBase,
       superAdmin: superAtivo,
       perms: permsAtuais,
@@ -778,7 +903,7 @@ export function telaConvite(ctx) {
         const { perms, acesso } = emissaoNaExtra(ctx, entrada.id, escolha, permsAtuais);
         await entrada.estado.editar((doc, carimbo) => {
           const registrado = definirDescricao(registrarConvite(doc, id, {
-            pessoa: null, nome: `${nomeBase}${MARCA_DA_EXTRA}`, superAdmin: false, perms, equipesExtras: [], criadoEm,
+            pessoa: null, ninguem, nome: `${nomeBase}${MARCA_DA_EXTRA}`, superAdmin: false, perms, equipesExtras: [], criadoEm,
           }, carimbo), id, descricao, carimbo);
           return acesso ? definirAcesso(registrado, id, acesso, carimbo) : registrado;
         });
@@ -795,6 +920,8 @@ export function telaConvite(ctx) {
     const texto = textoAtual(escolhida);
     if (superAtivo) {
       ajudaPessoa.textContent = 'Super administrador não fica preso a uma pessoa e pode atuar em todas as equipes.';
+    } else if (ninguemEscolhido()) {
+      ajudaPessoa.textContent = 'Ao abrir este link, o app entra sem pessoa da escala e não deixa escolher uma, nem nas outras equipes do convite.';
     } else {
       ajudaPessoa.textContent = escolhida
         ? `Ao abrir este link, o app já entra validado como ${escolhida.nome} (sem deixar trocar de pessoa em Ajustes).`
@@ -847,7 +974,7 @@ export function telaConvite(ctx) {
     desenharAcoes();
   };
 
-  if (seletorPessoa) seletorPessoa.addEventListener('change', aoAlterarOpcoes);
+  seletorPessoa.addEventListener('change', aoAlterarOpcoes);
   for (const { caixa, seletor } of caixasVer) {
     caixa.addEventListener('change', aoAlterarOpcoes);
     seletor.addEventListener('change', aoAlterarOpcoes);
@@ -880,7 +1007,7 @@ export function telaConvite(ctx) {
       cabeca,
       faixa('O convite é uma senha de uso único: vale para um aparelho e pode ser revogado abaixo. Mande só para quem está no revezamento.', 'alerta'),
       h('p', { class: 'corpo-texto' }, 'Mande o link pelo WhatsApp. Quem abrir no Chrome do celular já entra na escala direto e pode instalar o app na tela inicial.'),
-      seletorPessoa && h('div', { class: 'campo' },
+      h('div', { class: 'campo' },
         h('label', { for: 'convite-pessoa' }, 'Para quem é este convite?'),
         seletorPessoa,
         ajudaPessoa),
@@ -982,19 +1109,21 @@ export function telaEntrar(ctx) {
     ));
   }
   if (recebido?.convite) {
-    const { dono, repo, caminho, pessoa, pessoaNome, superAdmin } = recebido.convite;
+    const { dono, repo, caminho, pessoa, pessoaNome, superAdmin, ninguem } = recebido.convite;
     const jaExiste = equipes?.todas.some(({ estado: est }) => est.conexao
       && est.conexao.dono === dono && est.conexao.repo === repo && est.conexao.caminho === caminho);
     const temDados = equipes && (equipes.todas.length > 1 || equipes.algumaLigada
       || pessoasAtivas(equipes.estado.documento).length > 0 || Object.keys(equipes.estado.documento.dias).length > 0);
-    formulario.append(
+    // O append nativo escreveria "undefined" e "false" na tela: as faixas que não valem saem antes.
+    formulario.append(...[
       h('p', { class: 'corpo-texto' }, `Este convite liga o app à escala do sobreaviso guardada em ${dono}/${repo}, no GitHub.`),
       superAdmin && faixa('Convite de Super administrador. Libera acesso total e modo administrador em todas as equipes incluídas.', 'positivo'),
       pessoa && faixa(pessoaNome
         ? `Convite pessoal para ${pessoaNome}. O app já entra validado com o seu nome.`
         : 'Convite pessoal. O app já entra validado com o seu nome.', 'positivo'),
+      ninguem && faixa('Convite sem pessoa da escala. O app entra sem nome e não deixa escolher um.', 'neutro'),
       !jaExiste && temDados && faixa('Este convite adiciona uma nova equipe neste aparelho, mantendo as outras.', 'neutro'),
-    );
+    ].filter(Boolean));
   } else {
     formulario.append(
       h('p', { class: 'corpo-texto' }, 'Cole o convite que chegou pelo WhatsApp. Se o link abrir direto no Chrome, esta tela já vem preenchida.'),

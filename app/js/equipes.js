@@ -27,14 +27,28 @@
  *     lê (`reconciliarVinculos`), mesmo numa equipe só de consulta: a marca
  *     não muda a escala, e sem ela quem só tem a outra equipe não sabe que
  *     precisa conferir (desvio registrado no AGENTS.md);
- *   - preenche quem usa o aparelho numa equipe com a mesma pessoa de outra
- *     (`ajustarIdentidades`), e destrava o "eu" vazio da equipe que passou de
- *     consulta a participa. O Super administrador não fica preso a ninguém.
+ *   - acerta quem usa o aparelho em cada equipe (`ajustarIdentidades`).
  * As duas só gravam o que falta: a segunda passada não muda nada, e a fila
  * para sozinha.
+ *
+ * QUEM USA O APARELHO
+ * -------------------
+ * Na equipe que entrou por convite, vale a regra da licença
+ * (dominio/identidades.js, formato 10): a pessoa, "Ninguém em especial" ou
+ * "Qualquer pessoa", como o convite diz agora, lida da escala principal da
+ * licença neste aparelho. Ela vale também logo depois da entrada, e passa por
+ * cima da correspondência abaixo. A licença é a do convite na conexão da
+ * equipe. Enquanto a principal não se lê (o token, a chave, o arquivo), ou
+ * depois que ela sai do aparelho, quem usa o aparelho fica como está: a trava
+ * não se solta por uma falha, nem por tirar a principal. Na equipe sem regra
+ * (a criada neste aparelho, a que saiu da escala ou trocou a chave), o "eu"
+ * vazio passa a ser a mesma pessoa de outra equipe, travado se lá é travado;
+ * e o "eu" vazio e travado se destrava. O Super administrador não fica preso
+ * a ninguém.
  */
 import { API_DO_GITHUB } from './dados/github.js';
 import { acessoEfetivo, permissoesDaExtra } from './dominio/acessos.js';
+import { ehPrincipalDaLicenca, euQueVale, identidadeDaLicenca } from './dominio/identidades.js';
 import { PERMISSOES_DO_CONVITE, arquivoDaEquipe } from './dominio/convite.js';
 import { pessoasAtivas } from './dominio/escala.js';
 import { marcarVinculo, pessoaCorrespondente, vinculosQueFaltam } from './dominio/vinculos.js';
@@ -61,6 +75,12 @@ const ERROS_PASSAGEIROS = new Set(['rede', 'limite', 'conflito', 'inesperado']);
 
 /** Os motivos de mudança depois dos quais as marcas e quem usa o aparelho são conferidos de novo. */
 const MOTIVOS_DE_AJUSTE = new Set(['recebido', 'sincronizado', 'edicao', 'conexao']);
+
+/**
+ * A regra de quem usa o aparelho que manda não mexer nele agora (veja QUEM USA O APARELHO): a escala que decide está
+ * neste aparelho, mas não se lê nesta rodada.
+ */
+const MANTER = Object.freeze({ manter: true });
 
 /** Diz se a cópia local vale como a escala da equipe: ligada ao GitHub, e a última rodada não falhou ao lê-la. */
 function leuEmDia(estado) {
@@ -434,6 +454,7 @@ export class Equipes extends EventTarget {
       novoSomenteLeitura: convite.somenteLeitura === true,
       novasPerms: Array.isArray(convite.perms) ? normalizarPermissoes(convite.perms) : null,
       novaPessoa: Boolean(convite.pessoa),
+      ninguem: !convite.pessoa && convite.ninguem === true,
     }];
     if (Array.isArray(convite.ver)) {
       const permsExtra = permissoesDaExtra(convite.perms);
@@ -443,6 +464,7 @@ export class Equipes extends EventTarget {
           novoSomenteLeitura: true,
           novasPerms: permsExtra,
           novaPessoa: false,
+          ninguem: !convite.pessoa && convite.ninguem === true,
         });
       }
     }
@@ -456,6 +478,8 @@ export class Equipes extends EventTarget {
       if (!existente.somenteLeitura && alvo.novoSomenteLeitura) return true;
       if (existente.permissoes === null && Array.isArray(alvo.novasPerms)) return true;
       if (!existente.estado.aparelho.euTravado && alvo.novaPessoa) return true;
+      // "Ninguém em especial" trava sem pessoa: rebaixa o aparelho destravado e o que tem uma pessoa.
+      if (alvo.ninguem && (!existente.estado.aparelho.euTravado || existente.estado.aparelho.eu !== null)) return true;
     }
     return false;
   }
@@ -518,6 +542,7 @@ export class Equipes extends EventTarget {
             app: extra.app || convite.app,
             ...(convite.id ? { id: convite.id } : {}),
             ...(convite.pessoaNome ? { pessoaNome: convite.pessoaNome } : {}),
+            ...(!convite.pessoa && convite.ninguem === true ? { ninguem: true } : {}),
             perms: permsExtra,
           }, {
             somenteLeitura: true,
@@ -527,6 +552,8 @@ export class Equipes extends EventTarget {
         }
       }
       await this.guardar();
+      // A regra de quem usa o aparelho vale já: na equipe nova, o aviso da entrada chega antes de ela ser ouvida.
+      await this.ajustarIdentidades();
       return principal;
     } catch (erro) {
       if (erro instanceof ErroDeConviteRevogado && convite?.id) {
@@ -671,13 +698,54 @@ export class Equipes extends EventTarget {
   }
 
   /**
-   * Quem usa o aparelho nas equipes em que a mesma pessoa está: onde o "eu"
-   * está vazio e a equipe não é só de consulta, ele passa a ser a pessoa que
-   * corresponde ao "eu" de outra equipe (dominio/vinculos.js,
-   * pessoaCorrespondente), travado se lá ele é travado. Sem correspondente, o
-   * "eu" vazio e travado da entrada como consulta se destrava, porque a equipe
-   * passou a participa e quem usa o aparelho precisa poder escolher-se. O
-   * Super administrador não fica preso a ninguém.
+   * A regra de quem usa o aparelho numa equipe que entrou por convite (veja
+   * QUEM USA O APARELHO); null sem regra: a equipe sem convite na conexão. O
+   * "ninguém em especial" do registro do convite na própria equipe vale mesmo
+   * sem a principal. MANTER quando a principal não se lê agora ou não está
+   * mais neste aparelho, ou quando a pessoa numa extra não se confere agora:
+   * o caminho sem regra destravaria o "eu" vazio, e a trava se soltaria.
+   * @param {object} aqui a equipe, como `todas` a dá
+   * @param {object[]} todas
+   * @returns {{eu: string|null, travado: boolean}|MANTER|null}
+   */
+  #regraDaLicenca(aqui, todas) {
+    // A licença é a da conexão, e não a do item da lista: na entrada por um convite novo numa equipe que já existe, a
+    // conexão muda junto com a escala, e o item só depois (o ajuste que roda no meio leria o convite velho); e a equipe
+    // que saiu da escala, ou trocou a chave, deixa de ter licença, mas o item guarda o id velho.
+    const licencaDe = (entrada) => entrada.estado?.conexao?.conviteId ?? null;
+    const conviteId = licencaDe(aqui);
+    if (!conviteId) return null;
+    const principal = todas.find((entrada) => licencaDe(entrada) === conviteId && entrada.estado?.ligada
+      && ehPrincipalDaLicenca(entrada.estado.documento, conviteId)) ?? null;
+    const convites = aqui.estado.documento.convites ?? {};
+    const proprio = Object.hasOwn(convites, conviteId) ? convites[conviteId] : null;
+    let identidade = null;
+    if (principal && leuEmDia(principal.estado)) identidade = identidadeDaLicenca(principal.estado.documento, conviteId);
+    else if (proprio?.ninguem === true) identidade = { pessoa: null, ninguem: true };
+    // A principal está aqui mas não se lê agora, ou saiu deste aparelho: quem usa o aparelho fica como está. Tirar a
+    // principal não solta a trava das outras equipes da licença.
+    if (!identidade) return MANTER;
+    const ehPrincipal = principal?.id === aqui.id;
+    const atual = { eu: aqui.estado.aparelho.eu, travado: aqui.estado.aparelho.euTravado };
+    const pessoas = aqui.estado.documento.pessoas;
+    if (ehPrincipal) {
+      const pessoaAtiva = identidade.pessoa !== null && Object.hasOwn(pessoas, identidade.pessoa) && !pessoas[identidade.pessoa].removida;
+      return euQueVale({ identidade, principal: true, pessoaAtiva, consulta: aqui.somenteLeitura, atual });
+    }
+    if (identidade.pessoa === null) return euQueVale({ identidade, principal: false, consulta: aqui.somenteLeitura, atual });
+    // A pessoa, numa extra: a de lá que corresponde a ela, se as duas cópias se leem agora.
+    const [ladoAqui, ladoPrincipal] = [this.#lado(aqui), this.#lado(principal)];
+    if (!ladoAqui || !ladoPrincipal) return MANTER;
+    const correspondente = pessoaCorrespondente(ladoAqui, ladoPrincipal, identidade.pessoa);
+    return euQueVale({ identidade, principal: false, correspondente, consulta: aqui.somenteLeitura, atual });
+  }
+
+  /**
+   * Acerta quem usa o aparelho em cada equipe (veja QUEM USA O APARELHO):
+   * primeiro a regra da licença; sem ela, ou com "Qualquer pessoa" e ninguém
+   * escolhido, o "eu" vazio passa a ser a pessoa que corresponde ao "eu" de
+   * outra equipe (dominio/vinculos.js, pessoaCorrespondente). Só grava o que
+   * muda.
    */
   async ajustarIdentidades() {
     // Uma revogação na fila apaga equipes e o "eu" delas: ajustar depois dela não grava o "eu" de quem saiu.
@@ -686,7 +754,17 @@ export class Equipes extends EventTarget {
     for (const aqui of this.todas) {
       const { estado } = aqui;
       if (this.estados.get(aqui.id) !== estado) continue;
-      if (!estado?.ligada || aqui.somenteLeitura || estado.aparelho.eu !== null) continue;
+      if (!estado?.ligada) continue;
+      const regra = this.#regraDaLicenca(aqui, this.todas);
+      if (regra === MANTER) continue;
+      if (regra) {
+        if (estado.aparelho.eu !== regra.eu || estado.aparelho.euTravado !== regra.travado) {
+          await estado.definirEu(regra.eu, { travar: regra.travado });
+        }
+        // Travado, ou com alguém: a regra decidiu. "Qualquer pessoa" sem ninguém escolhido ainda aceita a correspondência.
+        if (regra.travado || regra.eu !== null) continue;
+      }
+      if (aqui.somenteLeitura || estado.aparelho.eu !== null) continue;
       const ladoAqui = this.#lado(aqui);
       let achada = null;
       for (const la of this.todas) {
@@ -698,7 +776,7 @@ export class Equipes extends EventTarget {
           break;
         }
       }
-      if (achada) await estado.definirEu(achada.pessoa, { travar: achada.travar });
+      if (achada) await estado.definirEu(achada.pessoa, { travar: regra ? false : achada.travar });
       else if (estado.aparelho.euTravado) await estado.definirEu(null, { travar: false });
     }
   }

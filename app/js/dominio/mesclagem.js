@@ -170,5 +170,7 @@ export function mesclar(a, b) {
     vinculos: mesclarMapa(a.vinculos, b.vinculos),
     // A descrição de um convite também vale pelo carimbo, e mora fora de `convites` pelo mesmo motivo (escala.js, formato 9).
     descricoes: mesclarMapa(a.descricoes, b.descricoes),
+    // Quem usa o aparelho de um convite também vale pelo carimbo, fora de `convites` e de `acessos` (escala.js, formato 10).
+    identidades: mesclarMapa(a.identidades, b.identidades),
   };
 }

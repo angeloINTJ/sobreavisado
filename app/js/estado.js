@@ -387,7 +387,10 @@ export class Estado extends EventTarget {
     return { feito: true, motivo: null };
   }
 
-  /** Marca quem usa este aparelho (só neste aparelho; não vai para a escala). */
+  /**
+   * Marca quem usa este aparelho. O "eu" e a trava ficam só neste aparelho, e não vão para a escala; quem convida muda
+   * a pessoa do convite pela escala (formato 10), e equipes.js aplica a mudança aqui (dominio/identidades.js).
+   */
   async definirEu(pessoa, { travar = false } = {}) {
     this.aparelho = { ...this.aparelho, eu: pessoa, euTravado: Boolean(travar) };
     if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
@@ -562,6 +565,9 @@ export class Estado extends EventTarget {
           equipesExtras: Array.isArray(convite.ver) ? convite.ver.map((v) => v?.equipe).filter(Boolean) : [],
           usadoPor: this.aparelho.id,
           usadoEm: this.relogio().getTime(),
+          // O "Ninguém em especial" vai ao registro do uso, na principal e nas extras: é por ele que a lista de convites
+          // e a regra de quem usa o aparelho o reconhecem (dominio/identidades.js).
+          ninguem: convite.superAdmin !== true && !convite.pessoa && convite.ninguem === true,
         }, this.carimboPara(mesclado));
         if (motivo === 'revogado') throw new ErroDeConviteRevogado();
         if (motivo === 'usado') throw new ErroDeConviteUsado();
@@ -571,7 +577,8 @@ export class Estado extends EventTarget {
     await this.adotar(conexaoLimpa, resultado);
     if (convite.superAdmin === true) {
       await this.definirEu(null, { travar: false });
-    } else if (convite.somenteLeitura === true) {
+    } else if (convite.somenteLeitura === true || convite.ninguem === true) {
+      // A extra só de consulta, e o "Ninguém em especial" em qualquer equipe: sem pessoa da escala, e travado.
       await this.definirEu(null, { travar: true });
     } else {
       const pessoa = convite.pessoa;
@@ -639,11 +646,16 @@ export class Estado extends EventTarget {
    * Desliga este aparelho da escala e apaga a cópia local, na fila das
    * mudanças locais: o resultado de uma rodada que já estava sendo guardado
    * termina antes, e o de uma que ainda está no ar encontra a conexão trocada.
+   * Quem usa o aparelho sai junto, sem trava, como na revogação: a pessoa e a
+   * trava eram as do convite desta escala (formato 10), e fora dela não valem.
    */
   sair() {
     return this.naFila(async () => {
       clearTimeout(this.temporizador);
       await Promise.all(['documento', 'conexao', 'sincronia'].map((nome) => this.armazem.apagar(this.chave(nome))));
+      this.aparelho = { ...this.aparelho, eu: null, euTravado: false };
+      if (this.prefixo === '') await this.armazem.gravar('aparelho', this.aparelho);
+      else await this.armazem.apagar(this.chave('eu'));
       this.conexao = null;
       this.documento = documentoVazio();
       this.sincronia = { ...SINCRONIA_INICIAL };

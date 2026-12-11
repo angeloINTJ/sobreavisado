@@ -18,11 +18,19 @@
  * nunca repassados: um convite forjado não pode, por exemplo, apontar a
  * sincronia para outro servidor (e a política de segurança da página também
  * não deixaria).
+ *
+ * AS VERSÕES
+ * ----------
+ * O convite "Ninguém em especial" (`ninguem`, formato 10 da escala) vai na
+ * versão 2: o app de antes dela ignoraria o campo e entraria destravado, e
+ * assim ele recusa o link e pede para atualizar. Todo outro convite continua
+ * na versão 1, inclusive o do widget, que só lê a 1 (Convite.java): o
+ * `ninguem` nunca vai para ele.
  */
 import { deBase64Url, paraBase64Url } from './base64.js';
 
-/** A versão do formato do convite. */
-export const VERSAO_DO_CONVITE = 1;
+/** A maior versão do convite que o app lê (veja AS VERSÕES). */
+export const VERSAO_DO_CONVITE = 2;
 
 /** O pacote do app Android do widget (android/AndroidManifest.xml). */
 export const PACOTE_ANDROID = 'br.com.angelo.sobreavisado';
@@ -187,6 +195,9 @@ function camposConferidos(dados) {
       base.pessoa = dados.pessoa;
       const pessoaNome = textoCurto(dados?.pessoaNome, 60);
       if (pessoaNome) base.pessoaNome = pessoaNome;
+    } else if (dados?.ninguem === true) {
+      // "Ninguém em especial": sem pessoa da escala, e travado assim (dominio/identidades.js).
+      base.ninguem = true;
     }
     if (dados?.somenteLeitura === true) base.somenteLeitura = true;
     if (Array.isArray(dados?.perms)) {
@@ -222,7 +233,7 @@ function camposConferidos(dados) {
 export function criarConvite(dados) {
   const campos = camposConferidos(dados);
   if (!campos) throw new Error('Não foi possível criar o convite: confira a conexão com o GitHub em Ajustes.');
-  return paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: VERSAO_DO_CONVITE, ...campos })));
+  return paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: campos.ninguem ? 2 : 1, ...campos })));
 }
 
 /**

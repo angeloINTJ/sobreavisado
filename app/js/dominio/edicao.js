@@ -368,16 +368,30 @@ function normalizarEquipesExtras(lista) {
 }
 
 /**
+ * O `ninguem` de um convite ("Ninguém em especial", formato 10): só sem pessoa
+ * e sem Super administrador. Junto deles é erro de quem chama: o link e o
+ * formulário não os misturam, e a normalização tiraria o registro inteiro.
+ */
+function conferirNinguem({ ninguem, pessoa, superAdmin }) {
+  if (typeof ninguem !== 'boolean') throw new TypeError('O "ninguém em especial" do convite é booleano.');
+  if (ninguem && (pessoa !== null || superAdmin === true)) {
+    throw new TypeError('Um convite "ninguém em especial" não tem pessoa nem é de Super administrador.');
+  }
+}
+
+/**
  * Registra um convite emitido no documento. Se o mesmo id já constar como
  * usado ou revogado, nunca volta atrás.
  * @param {object} documento
  * @param {string} id
- * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], criadoEm?: number}} [dados]
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], criadoEm?: number, ninguem?: boolean}} [dados]
  * @param {{t: number, por: string}} carimbo
  * @returns {object}
+ * @throws {TypeError} se o id não é de convite, ou se `ninguem` vem com uma pessoa ou com o Super administrador
  */
-export function registrarConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], criadoEm } = {}, carimbo) {
+export function registrarConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], criadoEm, ninguem = false } = {}, carimbo) {
   if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
+  conferirNinguem({ ninguem, pessoa, superAdmin });
   const existente = Object.hasOwn(documento.convites, id) ? documento.convites[id] : null;
   if (existente?.revogado || (existente?.usadoPor !== null && existente?.usadoPor !== undefined)) return documento;
   const ehSuper = superAdmin === true;
@@ -393,6 +407,7 @@ export function registrarConvite(documento, id, { pessoa = null, nome = '', supe
     revogado: false,
     revogadoEm: null,
     oculto: false,
+    ...(ninguem ? { ninguem: true } : {}),
     t: carimbo.t,
     por: carimbo.por,
   };
@@ -429,12 +444,14 @@ export function definirDescricao(documento, conviteId, texto, carimbo) {
  * estiver revogado ou já usado.
  * @param {object} documento
  * @param {string} id
- * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], usadoPor: string, usadoEm?: number}} dados
+ * @param {{pessoa?: string|null, nome?: string, superAdmin?: boolean, perms?: string[]|null, equipesExtras?: string[], usadoPor: string, usadoEm?: number, ninguem?: boolean}} dados
  * @param {{t: number, por: string}} carimbo
  * @returns {{documento: object, motivo: null|'revogado'|'usado'}}
+ * @throws {TypeError} como registrarConvite, e se o aparelho não é dado
  */
-export function consumirConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], usadoPor, usadoEm } = {}, carimbo) {
+export function consumirConvite(documento, id, { pessoa = null, nome = '', superAdmin = false, perms = null, equipesExtras = [], usadoPor, usadoEm, ninguem = false } = {}, carimbo) {
   if (!ehId(id)) throw new TypeError(`Id de convite inválido: ${id}`);
+  conferirNinguem({ ninguem, pessoa, superAdmin });
   if (typeof usadoPor !== 'string' || !usadoPor || usadoPor.length > 64) {
     throw new TypeError(`Id de aparelho inválido: ${usadoPor}`);
   }
@@ -468,6 +485,7 @@ export function consumirConvite(documento, id, { pessoa = null, nome = '', super
       revogado: false,
       revogadoEm: null,
       oculto: false,
+      ...(ninguem ? { ninguem: true } : {}),
       t: carimbo.t,
       por: carimbo.por,
     };

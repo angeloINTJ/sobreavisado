@@ -654,3 +654,25 @@ test('edição: definirDescricao recusa id que não é id e texto que não é te
     assert.throws(() => definirDescricao(doc, 'conv-1', texto, C), TypeError, JSON.stringify(texto));
   }
 });
+
+// Controles negativos: registrar ou consumir sem levar o `ninguem` (o convite sem pessoa viraria um convite aberto),
+// o uso que apaga o `ninguem` que a emissão gravou, ou aceitar o `ninguem` junto de uma pessoa ou do Super administrador.
+test('edição: registrarConvite e consumirConvite levam o "ninguém em especial", e o uso mantém o da emissão', () => {
+  const doc = congelar({ ...base2(), convites: {} });
+  const emitido = registrarConvite(doc, 'conv-n', { nome: 'Ninguém em especial', ninguem: true, criadoEm: 100 }, C);
+  assert.equal(emitido.convites['conv-n'].ninguem, true);
+  assert.equal(emitido.convites['conv-n'].pessoa, null);
+  const aberto = registrarConvite(doc, 'conv-a', { nome: 'Convite aberto', criadoEm: 100 }, C);
+  assert.equal(Object.hasOwn(aberto.convites['conv-a'], 'ninguem'), false, 'o falso não é gravado: o registro de antes fica igual');
+  const { documento: semEmissao } = consumirConvite(doc, 'conv-u', {
+    nome: 'Ninguém em especial', ninguem: true, usadoPor: 'ap-1', usadoEm: 200,
+  }, { t: 201, por: 'ap-1' });
+  assert.equal(semEmissao.convites['conv-u'].ninguem, true, 'o uso sem a emissão grava o que o link diz');
+  const { documento: usado } = consumirConvite(congelar(emitido), 'conv-n', {
+    nome: 'Convite aberto', usadoPor: 'ap-1', usadoEm: 200,
+  }, { t: 202, por: 'ap-1' });
+  assert.equal(usado.convites['conv-n'].ninguem, true, 'o uso mantém o da emissão');
+  assert.throws(() => registrarConvite(doc, 'conv-x', { pessoa: 'ana', ninguem: true, criadoEm: 1 }, C), TypeError);
+  assert.throws(() => registrarConvite(doc, 'conv-y', { superAdmin: true, ninguem: true, criadoEm: 1 }, C), TypeError);
+  assert.throws(() => consumirConvite(doc, 'conv-z', { pessoa: 'ana', ninguem: true, usadoPor: 'ap-1' }, C), TypeError);
+});

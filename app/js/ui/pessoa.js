@@ -29,13 +29,19 @@
  * pessoa, e a pessoa é quem usa o aparelho (Ajustes; só neste aparelho).
  * Quem saiu do revezamento conta como ninguém. Sem saber quem é, a tela que
  * precisa pergunta ali mesmo, com o mesmo campo de Ajustes.
+ *
+ * O convite pode travar quem usa o aparelho (formato 10, dominio/identidades.js):
+ * numa pessoa, ou sem pessoa da escala. Travado, nenhuma tela pergunta: a que
+ * precisaria diz por que não há escolha (textoDaTrava), e a trava só muda pelo
+ * convite, nunca pelo modo administrador.
  */
 import { LIMITE_DA_FOTO, nomeDe, pessoasAtivas } from '../dominio/escala.js';
 import { linkDoWhatsApp } from '../dominio/contatos.js';
 import { iniciais } from '../dominio/textos.js';
 import { avisar, campo } from './componentes.js';
 import { h } from './dom.js';
-import { podeEscolherUsuario } from './permissoes.js';
+import { NINGUEM_EM_ESPECIAL } from './emitidos.js';
+import { podeEscolherUsuario, travaDeQuemUsa } from './permissoes.js';
 
 /** Lado da foto guardada, em px. */
 const LADO_DA_FOTO = 256;
@@ -144,12 +150,21 @@ export function pessoaDoAparelho(estado) {
  * @returns {HTMLElement}
  */
 export function seletorDeQuemUsa(ctx, { id, explicacao, foco }) {
-  if (!podeEscolherUsuario(ctx)) return null;
+  if (!podeEscolherUsuario(ctx)) {
+    // Travado sem pessoa: a tela diz por quê, em vez de pedir uma escolha que não pode haver.
+    const trava = travaDeQuemUsa(ctx);
+    return trava && trava !== 'pessoa' ? h('p', { class: 'corpo-texto' }, textoDaTrava(trava).porque) : null;
+  }
   const { estado } = ctx;
   const escolha = h('select', {
     name: 'eu',
     onchange: async () => {
       if (!escolha.value) return;
+      // A trava pode chegar com a folha aberta, que a sincronia não redesenha: só o convite muda quem usa o aparelho.
+      if (!podeEscolherUsuario(ctx)) {
+        avisar('O convite deste aparelho passou a travar quem o usa. Para mudar, peça a quem convidou você.');
+        return;
+      }
       await estado.definirEu(escolha.value);
       (foco?.() ?? document.querySelector('h1'))?.focus();
       avisar(`Este aparelho é de ${nomeDe(estado.documento, escolha.value)} agora. Para mudar, abra Ajustes.`);
@@ -160,4 +175,24 @@ export function seletorDeQuemUsa(ctx, { id, explicacao, foco }) {
   return h('div', { class: 'formulario' },
     h('p', { class: 'corpo-texto' }, explicacao),
     campo({ id, rotulo: 'Quem usa este aparelho', controle: escolha, ajuda: 'Só neste aparelho. Dá para mudar depois em Ajustes.' }));
+}
+
+/**
+ * O que a tela diz de quem usa o aparelho travado pelo convite
+ * (permissoes.js, travaDeQuemUsa): `quem`, o que ela mostra no lugar do
+ * campo, e `porque`, por que ele não muda ali. Nenhuma frase fala do modo
+ * administrador, que não solta a trava.
+ * @param {null|'pessoa'|'ninguem'|'consulta'|'fora'} trava
+ * @param {string} [nome] o de quem usa o aparelho, na trava numa pessoa
+ * @returns {{quem: string, porque: string}|null} null sem trava
+ */
+export function textoDaTrava(trava, nome = '') {
+  const pedir = 'Para mudar, peça a quem convidou você.';
+  switch (trava) {
+    case 'pessoa': return { quem: nome, porque: `Validado pelo convite pessoal. ${pedir}` };
+    case 'ninguem': return { quem: NINGUEM_EM_ESPECIAL, porque: `O convite deste aparelho não o liga a ninguém da escala. ${pedir}` };
+    case 'consulta': return { quem: 'Ninguém desta escala', porque: `Nesta equipe, o convite deste aparelho é só de consulta, sem pessoa da escala. ${pedir}` };
+    case 'fora': return { quem: 'Ninguém desta escala', porque: `A pessoa do convite deste aparelho não está nesta escala. ${pedir}` };
+    default: return null;
+  }
 }

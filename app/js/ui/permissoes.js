@@ -9,6 +9,7 @@
  */
 import { acessoDaLicenca, permissoesDoPrincipal } from '../dominio/acessos.js';
 import { PERMISSOES_DO_CONVITE } from '../dominio/convite.js';
+import { ehPrincipalDaLicenca, identidadeDaLicenca } from '../dominio/identidades.js';
 import { listarNomes } from '../dominio/textos.js';
 import { botao, cabecalho, estadoVazio } from './componentes.js';
 import { modoAdmin } from './preferencias.js';
@@ -231,6 +232,47 @@ export function podeGravarAcesso(ctx, equipeId, conviteId, novo) {
   return podeEditarAcesso(ctx, equipeId, conviteId, novo);
 }
 
+/**
+ * Por que este aparelho não pode mudar quem usa o aparelho de um convite
+ * emitido (dominio/identidades.js), numa frase para a tela; null quando pode.
+ * A pessoa muda na escala principal da licença, onde ela existe, e com as
+ * mesmas recusas do acesso (podeEditarAcesso): quem não concede o que o
+ * convite tem não troca a pessoa dele, porque daria esse acesso a outra pessoa.
+ * @param {object} ctx
+ * @param {string} equipeId
+ * @param {string} conviteId
+ * @returns {string|null}
+ */
+export function podeEditarPessoa(ctx, equipeId, conviteId) {
+  const documento = ctx.equipes?.porId?.(equipeId)?.estado?.documento;
+  const convite = documento?.convites && Object.hasOwn(documento.convites, conviteId) ? documento.convites[conviteId] : null;
+  if (convite && !convite.superAdmin && !ehPrincipalDaLicenca(documento, conviteId)) {
+    return 'A pessoa deste convite muda na equipe em que ele foi emitido.';
+  }
+  return podeEditarAcesso(ctx, equipeId, conviteId);
+}
+
+/**
+ * A conferência de antes de GRAVAR quem usa o aparelho de um convite
+ * (definirIdentidade): a de podeEditarPessoa, e a pessoa nova na escala.
+ * @param {object} ctx
+ * @param {string} equipeId
+ * @param {string} conviteId
+ * @param {{pessoa: string|null, ninguem: boolean}} nova
+ * @returns {string|null}
+ * @throws {TypeError} sem a identidade nova
+ */
+export function podeGravarPessoa(ctx, equipeId, conviteId, nova) {
+  if (!nova || typeof nova.ninguem !== 'boolean' || (nova.pessoa !== null && typeof nova.pessoa !== 'string')) {
+    throw new TypeError('Para gravar quem usa o aparelho do convite, diga quem é.');
+  }
+  const motivo = podeEditarPessoa(ctx, equipeId, conviteId);
+  if (motivo || nova.pessoa === null) return motivo;
+  const pessoas = ctx.equipes?.porId?.(equipeId)?.estado?.documento?.pessoas ?? {};
+  const ativa = Object.hasOwn(pessoas, nova.pessoa) && !pessoas[nova.pessoa].removida;
+  return ativa ? null : 'Esta pessoa saiu da escala. Escolha outra.';
+}
+
 /** Verdadeiro quando o modo administrador está ligado E permitido pelo convite. */
 export function adminAtivo(ctx, equipeId = ctx.equipes?.ativa.id) {
   return Boolean(modoAdmin() && podeUsarAdmin(ctx, equipeId));
@@ -242,12 +284,53 @@ export function podeEditarEquipe(ctx, equipeId = ctx.equipes?.ativa.id) {
   return Boolean(adminAtivo(ctx, equipeId) || !ctx.equipes?.ehSomenteLeitura?.(equipeId));
 }
 
-/** Verdadeiro se o aparelho pode escolher/trocar quem usa o aparelho nesta equipe. */
+/**
+ * Verdadeiro se o aparelho pode escolher/trocar quem usa o aparelho nesta
+ * equipe. A trava do convite (uma pessoa, ou "Ninguém em especial") só muda
+ * pelo convite: o modo administrador não a solta (decisão do dono do projeto,
+ * 2026-12-10; dominio/identidades.js). A trava é a da equipe perguntada; sem
+ * ela no contexto (os testes), vale a do estado do contexto.
+ */
 export function podeEscolherUsuario(ctx, equipeId = ctx.equipes?.ativa.id) {
   if (ctx.equipes?.ehSuperAdmin) return true;
+  const aparelho = ctx.equipes?.porId?.(equipeId)?.estado?.aparelho ?? ctx.estado?.aparelho;
+  if (aparelho?.euTravado) return false;
   if (adminAtivo(ctx, equipeId)) return true;
-  if (!podeEditarEquipe(ctx, equipeId)) return false;
-  return !ctx.estado?.aparelho?.euTravado;
+  return podeEditarEquipe(ctx, equipeId);
+}
+
+/**
+ * Como quem usa o aparelho está travado numa equipe, para a tela dizer por
+ * quê (dominio/identidades.js; equipes.js, QUEM USA O APARELHO):
+ *   null        sem trava, ou o Super administrador, que não fica preso;
+ *   'pessoa'    numa pessoa da escala, a do convite;
+ *   'ninguem'   sem pessoa, porque o convite é "Ninguém em especial";
+ *   'consulta'  sem pessoa, porque nesta equipe o convite é só de consulta;
+ *   'fora'      sem pessoa, porque a do convite não está nesta escala.
+ * O convite se lê como a regra do aparelho o lê: da escala principal da
+ * licença neste aparelho; sem ela, do registro do convite na própria equipe.
+ * @param {object} ctx
+ * @param {string} [equipeId]
+ * @returns {null|'pessoa'|'ninguem'|'consulta'|'fora'}
+ */
+export function travaDeQuemUsa(ctx, equipeId = ctx.equipes?.ativa.id) {
+  if (ctx.equipes?.ehSuperAdmin) return null;
+  const entrada = ctx.equipes?.porId?.(equipeId) ?? null;
+  const estado = entrada?.estado ?? ctx.estado;
+  const aparelho = estado?.aparelho;
+  if (!aparelho?.euTravado) return null;
+  if (aparelho.eu !== null) return 'pessoa';
+  // Como a regra do aparelho a lê (equipes.js): a licença é a do convite na conexão.
+  const licencaDe = (item) => item?.estado?.conexao?.conviteId ?? null;
+  const conviteId = estado.conexao?.conviteId ?? null;
+  const principal = conviteId ? (ctx.equipes?.todas ?? []).find((item) => licencaDe(item) === conviteId
+    && item.estado?.ligada && ehPrincipalDaLicenca(item.estado.documento, conviteId)) ?? null : null;
+  const identidade = principal ? identidadeDaLicenca(principal.estado.documento, conviteId) : null;
+  const convites = estado.documento?.convites ?? {};
+  const proprio = conviteId && Object.hasOwn(convites, conviteId) ? convites[conviteId] : null;
+  if (identidade ? identidade.ninguem : proprio?.ninguem === true) return 'ninguem';
+  if (identidade?.pessoa) return 'fora';
+  return ctx.equipes?.ehSomenteLeitura?.(equipeId) ? 'consulta' : 'fora';
 }
 
 /**

@@ -10,9 +10,9 @@
  * Nos pedidos o estado vem antes do carimbo (venceNoPedido): o sorteio cobre
  * os quatro estados, para a ordem dos pedidos também ser posta à prova. Os
  * feriados (formato 3) vão pelo carimbo, e o sorteio os liga, desliga e põe
- * diferentes nas duas cópias. Os acessos e os vínculos (formato 8) e as
- * descrições dos convites (formato 9) também vão pelo carimbo, e o sorteio os
- * põe diferentes nas duas cópias.
+ * diferentes nas duas cópias. Os acessos e os vínculos (formato 8), as
+ * descrições dos convites (formato 9) e as identidades (formato 10) também vão
+ * pelo carimbo, e o sorteio os põe diferentes nas duas cópias.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -173,7 +173,7 @@ const VAGO = fevereiro(() => null);
  * sorteados do mesmo, eles deslocariam o sorteio de tudo o que vem depois, e
  * os casos de antes do formato 3 deixariam de sair iguais.
  */
-function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes) {
+function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes, sorteDasIdentidades) {
   const ids = ['ana', 'bruno', 'carla'];
   const aparelhos = ['a', 'b', 'c'];
   const carimbo = () => ({ t: sorte.inteiro(4), por: sorte.escolher(aparelhos) });
@@ -287,7 +287,15 @@ function copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcesso
       };
     }
   }
-  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados, convites, acessos, vinculos, descricoes });
+  // As identidades (formato 10) também saem de um gerador à parte: uma pessoa, ninguém ou qualquer pessoa.
+  const identidades = {};
+  for (const id of ['c1', 'c2']) {
+    if (sorteDasIdentidades.inteiro(2)) {
+      const [pessoa, ninguem] = sorteDasIdentidades.escolher([['ana', false], ['bruno', false], [null, true], [null, false]]);
+      identidades[id] = { pessoa, ninguem, t: sorteDasIdentidades.inteiro(4), por: sorteDasIdentidades.escolher(aparelhos) };
+    }
+  }
+  return doc({ pessoas, dias, ajustes, pedidos, propostas, aceites, ausencias, feriados, convites, acessos, vinculos, descricoes, identidades });
 }
 
 test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', () => {
@@ -296,7 +304,8 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   const sorteDosConvites = sorteador(20270202);
   const sorteDosAcessos = sorteador(20261210);
   const sorteDasDescricoes = sorteador(20261211);
-  const sortear = () => copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes);
+  const sorteDasIdentidades = sorteador(20261212);
+  const sortear = () => copiaSorteada(sorte, sorteDosFeriados, sorteDosConvites, sorteDosAcessos, sorteDasDescricoes, sorteDasIdentidades);
   // O sorteio só põe a ordem dos pedidos à prova se o mesmo pedido aparece em
   // estados diferentes nas duas cópias, e se todos os estados aparecem; a dos
   // feriados, se o mesmo dia aparece diferente nas duas, ligado e desligado.
@@ -307,6 +316,7 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   let conflitosDeAcesso = 0;
   let conflitosDeVinculo = 0;
   let conflitosDeDescricao = 0;
+  let conflitosDeIdentidade = 0;
   for (let caso = 0; caso < 300; caso += 1) {
     const [a, b, c] = [sortear(), sortear(), sortear()];
     // A mesclagem recebe documentos normalizados: uma cópia com um registro que a normalização tira não diria nada
@@ -335,6 +345,9 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
     for (const [id, registro] of Object.entries(a.descricoes)) {
       if (b.descricoes[id] && !mesmoConteudo(b.descricoes[id], registro)) conflitosDeDescricao += 1;
     }
+    for (const [id, registro] of Object.entries(a.identidades)) {
+      if (b.identidades[id] && !mesmoConteudo(b.identidades[id], registro)) conflitosDeIdentidade += 1;
+    }
   }
   assert.deepEqual([...estadosVistos].sort(), [...ESTADOS_DO_PEDIDO].sort(), 'o sorteio cobre os quatro estados de pedido');
   assert.ok(conflitosDeEstado > 0, 'o sorteio põe o mesmo pedido em estados diferentes');
@@ -343,6 +356,7 @@ test('mesclagem: comutativa, associativa e idempotente em 300 casos sorteados', 
   assert.ok(conflitosDeAcesso > 0, 'o sorteio põe o mesmo acesso diferente nas duas cópias');
   assert.ok(conflitosDeVinculo > 0, 'o sorteio põe o mesmo vínculo diferente nas duas cópias');
   assert.ok(conflitosDeDescricao > 0, 'o sorteio põe a mesma descrição diferente nas duas cópias');
+  assert.ok(conflitosDeIdentidade > 0, 'o sorteio põe a mesma identidade diferente nas duas cópias');
 });
 
 /** Nomes que Object.prototype tem e que servem de chave num literal (`__proto__`, num literal, trocaria o protótipo). */
@@ -452,5 +466,24 @@ test('mesclagem: a descrição vence pelo maior carimbo, a lápide nova apaga a 
     const mescla = mesclar(x, y);
     assert.equal(mescla.convites.c1.usadoPor, 'ap-2', 'o uso do convite vale');
     assert.deepEqual(mescla.descricoes.c1, nova, 'e a descrição gravada ao mesmo tempo também');
+  }
+});
+
+// Controle negativo: deixar `identidades` fora de `mesclar` (some da mescla), ou juntá-la ao registro de acesso (a
+// mudança de pessoa num aparelho e a de acesso noutro disputariam um carimbo só, e uma delas sumiria).
+test('mesclagem: a identidade vence pelo maior carimbo, e a mudança de acesso gravada ao mesmo tempo também fica', () => {
+  const velha = { pessoa: 'ana', ninguem: false, t: 5, por: 'a' };
+  const nova = { pessoa: null, ninguem: true, t: 9, por: 'b' };
+  const a = doc({ identidades: { c1: velha } });
+  const b = doc({ identidades: { c1: nova } });
+  for (const [x, y] of [[a, b], [b, a]]) assert.deepEqual(mesclar(x, y).identidades.c1, nova);
+  assert.deepEqual(mesclar(a, doc()).identidades, { c1: velha }, 'a chave que só uma cópia tem fica como está');
+  // A pessoa mudou aqui, com carimbo menor; o acesso mudou lá, com carimbo maior: as duas mudanças ficam.
+  const aqui = doc({ identidades: { c1: { pessoa: 'bruno', ninguem: false, t: 6, por: 'a' } } });
+  const la = doc({ acessos: { c1: { somenteLeitura: true, perms: [], t: 8, por: 'b' } } });
+  for (const [x, y] of [[aqui, la], [la, aqui]]) {
+    const mescla = mesclar(x, y);
+    assert.equal(mescla.identidades.c1.pessoa, 'bruno', 'a pessoa nova fica');
+    assert.equal(mescla.acessos.c1.somenteLeitura, true, 'e o acesso novo também');
   }
 });

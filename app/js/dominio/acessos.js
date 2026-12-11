@@ -63,7 +63,7 @@ function registroDoConvite(documento, conviteId) {
 }
 
 /** Diz se o registro do convite é o de uma equipe extra: o nome com a marca, e no máximo o Modo administrador. */
-function ehRegistroDeExtra(convite) {
+export function ehRegistroDeExtra(convite) {
   return typeof convite.nome === 'string' && convite.nome.endsWith(MARCA_DA_EXTRA)
     && (convite.perms === null || (Array.isArray(convite.perms) && convite.perms.every((perm) => perm === 'admin')));
 }

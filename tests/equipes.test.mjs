@@ -7,8 +7,9 @@ import test from 'node:test';
 
 import { ArmazemNaMemoria } from '../app/js/dados/armazem.js';
 import { acessoDaLicenca, definirAcesso } from '../app/js/dominio/acessos.js';
-import { ficarComDia, registrarConvite, revogarConvite, salvarPessoa } from '../app/js/dominio/edicao.js';
+import { ficarComDia, registrarConvite, removerPessoa, revogarConvite, salvarPessoa } from '../app/js/dominio/edicao.js';
 import { documentoVazio } from '../app/js/dominio/escala.js';
+import { definirIdentidade } from '../app/js/dominio/identidades.js';
 import { criarPedido } from '../app/js/dominio/pedidos.js';
 import { Equipes, arquivoSugerido, nomeSugeridoDoCaminho } from '../app/js/equipes.js';
 import { ErroDeConviteRevogado, ErroDeConviteUsado, Estado } from '../app/js/estado.js';
@@ -164,7 +165,7 @@ test('encontrarPorPedido, selecionar, remover e sincronizarTodas respeitam isola
   await assert.rejects(() => equipes.remover('principal'), /pelo menos uma equipe/);
 
   // Garante que documentoVazio continua sendo a base sem erro.
-  assert.equal(documentoVazio().formato, 9);
+  assert.equal(documentoVazio().formato, 10);
 });
 
 test('convite pessoal valida e trava eu nas duas equipes e sobrevive ao recarregamento', async () => {
@@ -658,4 +659,220 @@ test('Equipes: sincronizar as outras traz a escala nova de lá antes de decidir 
   assert.equal(Object.hasOwn(predial.estado.documento.pessoas, 'nova'), false);
   await equipes.sincronizarOutras(eletronica.id);
   assert.equal(Object.hasOwn(predial.estado.documento.pessoas, 'nova'), true);
+});
+
+// ---------------------------------------------------------------- Quem usa o aparelho de cada convite (formato 10)
+
+/**
+ * A Eletrônica (Ana Lima e Bruno Reis) e a Predial (Diego Alves e o mesmo Bruno, com o id dele), cada uma num
+ * aparelho de quem convida, ligadas ao mesmo GitHub falso, e o aparelho do convidado, ainda vazio.
+ */
+async function licencaComDuasEquipes() {
+  const github = criarGitHubFalso();
+  const origemA = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(1000) });
+  await origemA.carregar();
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e1', { nome: 'Ana Lima', telefone: '' }, c));
+  await origemA.editar((doc, c) => salvarPessoa(doc, 'e2', { nome: 'Bruno Reis', telefone: '' }, c));
+  await origemA.conectar({ ...github.dados, caminho: 'eletronica.json' }, 'https://ex.test/app/');
+  const origemB = new Estado({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(2000) });
+  await origemB.carregar();
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'p1', { nome: 'Diego Alves', telefone: '' }, c));
+  await origemB.editar((doc, c) => salvarPessoa(doc, 'e2', { nome: 'Bruno Reis', telefone: '' }, c));
+  await origemB.conectar({ ...github.dados, caminho: 'predial.json' }, 'https://ex.test/app/');
+  const convidado = new Equipes({ armazem: new ArmazemNaMemoria(), fetch: github.fetch, relogio: () => new Date(3000) });
+  await convidado.carregar();
+  const entrar = (partes) => convidado.entrarComConvite({
+    ...origemA.conexao, id: 'conv1', equipe: 'Eletrônica', ver: [{ ...origemB.conexao, equipe: 'Predial' }], ...partes,
+  });
+  const quem = (nome) => {
+    const { estado } = convidado.todas.find((entrada) => entrada.nome === nome);
+    return [estado.aparelho.eu, estado.aparelho.euTravado];
+  };
+  /** O emissor muda a pessoa do convite na Eletrônica, a principal, e o convidado sincroniza. */
+  const mudarPessoa = async (identidade) => {
+    await origemA.sincronizarAgora();
+    await origemA.editar((doc, c) => definirIdentidade(doc, 'conv1', identidade, c));
+    await origemA.sincronizarAgora();
+    await convidado.sincronizarTodas();
+  };
+  return { github, origemA, origemB, convidado, entrar, quem, mudarPessoa };
+}
+
+// Controles negativos: a correspondência ou o destravar da consulta que vira participa (a regra da 0.6.0) passando por
+// cima do "ninguém em especial".
+test('Equipes: o convite "ninguém em especial" trava sem pessoa a principal e a extra, mesmo com a extra participando', async () => {
+  const { origemB, convidado, entrar, quem } = await licencaComDuasEquipes();
+  await entrar({ ninguem: true });
+  assert.deepEqual(quem('Eletrônica'), [null, true]);
+  assert.deepEqual(quem('Predial'), [null, true]);
+  const predial = convidado.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.equal(predial.estado.documento.convites.conv1.ninguem, true, 'o uso grava o ninguém também na extra');
+  await origemB.sincronizarAgora();
+  await origemB.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: [] }, c));
+  await origemB.sincronizarAgora();
+  await convidado.sincronizarTodas();
+  assert.equal(convidado.ehSomenteLeitura(predial.id), false, 'a Predial passou a participa');
+  assert.deepEqual(quem('Predial'), [null, true], 'e continua sem pessoa e travada');
+});
+
+// Controles negativos: não seguir o registro da principal, manter a correspondência velha na extra, zerar quem usa ao
+// destravar, ou destravar quando a pessoa sai da escala.
+test('Equipes: a pessoa mudada pelo emissor chega ao convidado, na principal e na pessoa correspondente da extra', async () => {
+  const { origemA, entrar, quem, mudarPessoa, convidado } = await licencaComDuasEquipes();
+  await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  assert.deepEqual(quem('Eletrônica'), ['e1', true]);
+  assert.deepEqual(quem('Predial'), [null, true], 'Ana não está na Predial');
+
+  await mudarPessoa({ pessoa: 'e2', ninguem: false });
+  assert.deepEqual(quem('Eletrônica'), ['e2', true], 'a principal fica em Bruno');
+  assert.deepEqual(quem('Predial'), ['e2', true], 'e a Predial no Bruno de lá');
+
+  await mudarPessoa({ pessoa: null, ninguem: false });
+  assert.deepEqual(quem('Eletrônica'), ['e2', false], 'qualquer pessoa: destrava e mantém quem estava');
+  assert.deepEqual(quem('Predial'), [null, true], 'a Predial, só de consulta, fica sem pessoa');
+
+  await mudarPessoa({ pessoa: null, ninguem: true });
+  assert.deepEqual(quem('Eletrônica'), [null, true]);
+  assert.deepEqual(quem('Predial'), [null, true]);
+
+  await mudarPessoa({ pessoa: 'e2', ninguem: false });
+  await origemA.editar((doc, c) => removerPessoa(doc, 'e2', c));
+  await origemA.sincronizarAgora();
+  await convidado.sincronizarTodas();
+  assert.deepEqual(quem('Eletrônica'), [null, true], 'a pessoa saiu da escala: sem pessoa, e travado');
+});
+
+// Controles negativos: aplicar qualquer registro de identidade da escala (o de um convite que o aparelho emitiu mudaria
+// quem usa o próprio aparelho), ou aplicar a regra só na sincronia seguinte à entrada.
+test('Equipes: o registro vale já na entrada, e o de outro convite não muda quem usa o aparelho', async () => {
+  const { origemA, convidado, entrar, quem } = await licencaComDuasEquipes();
+  // Um aparelho que já tem uma escala: a entrada cria equipes novas, que ainda não são ouvidas durante ela.
+  await convidado.estado.editar((doc, c) => salvarPessoa(doc, 'x1', { nome: 'Xavier', telefone: '' }, c));
+  await origemA.editar((doc, c) => registrarConvite(doc, 'conv1', { pessoa: 'e1', nome: 'Ana Lima', criadoEm: 900 }, c));
+  await origemA.editar((doc, c) => definirIdentidade(doc, 'conv1', { pessoa: 'e2', ninguem: false }, c));
+  await origemA.sincronizarAgora();
+  await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  assert.deepEqual(quem('Eletrônica'), ['e2', true], 'o link dizia Ana, mas o registro, já mudado, diz Bruno');
+
+  const eletronica = convidado.todas.find((entrada) => entrada.nome === 'Eletrônica');
+  await eletronica.estado.editar((doc, c) => definirIdentidade(doc, 'outro-convite', { pessoa: 'e1', ninguem: false }, c));
+  await convidado.ajustarIdentidades();
+  assert.deepEqual(quem('Eletrônica'), ['e2', true], 'o registro de outro convite não conta');
+});
+
+// Controle negativo: o aviso que não conta o "ninguém em especial" como trava (entrar por ele tiraria a pessoa calado).
+test('Equipes: abrir um convite "ninguém em especial" num aparelho com pessoa ou destravado é rebaixar', async () => {
+  const { origemA, convidado, entrar } = await licencaComDuasEquipes();
+  await entrar({});
+  assert.equal(convidado.rebaixariaAcesso({ ...origemA.conexao, ninguem: true }), true, 'destravado, passaria a travado');
+  await entrar({ id: 'conv2', pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  assert.equal(convidado.rebaixariaAcesso({ ...origemA.conexao, ninguem: true }), true, 'com pessoa, passaria a ninguém');
+  assert.equal(convidado.rebaixariaAcesso({ ...origemA.conexao, pessoa: 'e1' }), false, 'a mesma pessoa não é rebaixar');
+});
+
+// Controle negativo: a correspondência que trava a equipe de um convite "Qualquer pessoa" (quem usa o aparelho não
+// poderia trocar o nome que veio de outra equipe, e o convite diz que ele escolhe).
+test('Equipes: no convite "Qualquer pessoa", a pessoa que vem de outra equipe entra sem trava', async () => {
+  const { origemA, origemB, convidado, quem } = await licencaComDuasEquipes();
+  await convidado.entrarComConvite({ ...origemA.conexao, id: 'conv-a', equipe: 'Eletrônica', pessoa: 'e2', pessoaNome: 'Bruno Reis' });
+  assert.deepEqual(quem('Eletrônica'), ['e2', true]);
+  // Logo depois da entrada, que acerta quem usa o aparelho uma vez: a primeira passada já sai sem trava, e a tela não
+  // mostra uma trava passageira até a passada seguinte.
+  await convidado.entrarComConvite({ ...origemB.conexao, id: 'conv-b', equipe: 'Predial' });
+  assert.deepEqual(quem('Predial'), ['e2', false], 'o mesmo Bruno, que ele pode trocar');
+});
+
+// Controles negativos: sem a regra, a equipe caía no caminho antigo, que destrava o "eu" vazio de quem participa. A trava
+// se soltaria enquanto a escala que decide não se lê (o token, a chave, o arquivo), e a pessoa poderia escolher-se.
+test('Equipes: a trava fica como está enquanto a escala que decide não se lê', async () => {
+  const { origemB, convidado, entrar, quem } = await licencaComDuasEquipes();
+  await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  await origemB.sincronizarAgora();
+  await origemB.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: [] }, c));
+  await origemB.sincronizarAgora();
+  await convidado.sincronizarTodas();
+  const eletronica = convidado.todas.find((entrada) => entrada.nome === 'Eletrônica');
+  const predial = convidado.todas.find((entrada) => entrada.nome === 'Predial');
+  assert.equal(convidado.ehSomenteLeitura(predial.id), false, 'a Predial participa');
+  assert.deepEqual(quem('Predial'), [null, true], 'Ana não está na Predial: sem pessoa, e travada');
+
+  const falhar = (entrada) => {
+    entrada.estado.sincronia = { ...entrada.estado.sincronia, erro: { tipo: 'chave', mensagem: 'chave trocada' } };
+  };
+  const ler = (entrada) => {
+    entrada.estado.sincronia = { ...entrada.estado.sincronia, erro: null };
+  };
+  falhar(eletronica);
+  await convidado.ajustarIdentidades();
+  assert.deepEqual(quem('Predial'), [null, true], 'a principal não se lê: a extra continua travada');
+  assert.deepEqual(quem('Eletrônica'), ['e1', true], 'e a principal continua com Ana');
+  ler(eletronica);
+  falhar(predial);
+  await convidado.ajustarIdentidades();
+  assert.deepEqual(quem('Predial'), [null, true], 'a própria extra não se lê: continua travada');
+  ler(predial);
+  await convidado.ajustarIdentidades();
+  assert.deepEqual(quem('Predial'), [null, true], 'as duas se leem: a regra decide, e decide o mesmo');
+});
+
+// Controle negativo: ler a licença no item da lista antes da conexão. Na entrada por um convite novo numa equipe que já
+// existe, a conexão muda antes do item, e o ajuste que roda no meio aplicaria a regra do convite velho: o Super
+// administrador voltaria travado na pessoa do convite pessoal de antes.
+test('Equipes: o convite de Super administrador num aparelho travado numa pessoa o deixa sem pessoa e sem trava', async () => {
+  const { origemA, convidado, entrar, quem } = await licencaComDuasEquipes();
+  await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  assert.deepEqual(quem('Eletrônica'), ['e1', true]);
+  await origemA.sincronizarAgora();
+  await origemA.editar((doc, c) => registrarConvite(doc, 'super1', { nome: 'Super administrador', superAdmin: true, criadoEm: 900 }, c));
+  await origemA.sincronizarAgora();
+  // Quem usa o aparelho demora a se gravar, como no IndexedDB: o ajuste que a entrada agendou roda enquanto ela espera,
+  // antes de o item da lista receber o convite novo.
+  const { armazem } = convidado;
+  const gravar = armazem.gravar.bind(armazem);
+  armazem.gravar = async (chave, valor) => {
+    if (chave === 'aparelho' || chave.endsWith(':eu')) await new Promise((pronto) => setTimeout(pronto, 20));
+    return gravar(chave, valor);
+  };
+  await convidado.entrarComConvite({ ...origemA.conexao, id: 'super1', equipe: 'Eletrônica', superAdmin: true });
+  assert.equal(convidado.ehSuperAdmin, true);
+  assert.deepEqual(quem('Eletrônica'), [null, false], 'o Super administrador não fica preso a ninguém');
+});
+
+// Controle negativo: sem regra quando a principal sai do aparelho. O caminho antigo destravaria a extra, e o convidado
+// escolheria qualquer pessoa dela sem o convite mudar (achado do revisor, 2026-12-10).
+test('Equipes: tirar a escala principal do aparelho não solta a trava das outras equipes da licença', async () => {
+  for (const tirar of ['remover', 'sair']) {
+    const { origemB, convidado, entrar, quem } = await licencaComDuasEquipes();
+    await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+    await origemB.sincronizarAgora();
+    await origemB.editar((doc, c) => definirAcesso(doc, 'conv1', { somenteLeitura: false, perms: [] }, c));
+    await origemB.sincronizarAgora();
+    await convidado.sincronizarTodas();
+    assert.deepEqual(quem('Predial'), [null, true], `${tirar}: a Predial participa, sem Ana, travada`);
+    const eletronica = convidado.todas.find((entrada) => entrada.nome === 'Eletrônica');
+    if (tirar === 'remover') {
+      await convidado.selecionar(convidado.todas.find((entrada) => entrada.nome === 'Predial').id);
+      await convidado.remover(eletronica.id);
+    } else {
+      await eletronica.estado.sair();
+      assert.deepEqual(quem('Eletrônica'), [null, false], 'quem sai da escala sai sem pessoa e sem trava');
+    }
+    await convidado.ajustarIdentidades();
+    assert.deepEqual(quem('Predial'), [null, true], `${tirar}: a Predial continua sem pessoa e travada`);
+  }
+});
+
+// Controle negativo: ler a licença no item da lista, que guarda o id velho depois de "Sair da escala". A escala que o
+// aparelho liga depois nesse lugar ficaria presa ao convite de antes, sem deixar escolher a pessoa.
+test('Equipes: a equipe que sai da escala e liga outra deixa de seguir o convite de antes', async () => {
+  const { github, convidado, entrar, quem } = await licencaComDuasEquipes();
+  await entrar({ pessoa: 'e1', pessoaNome: 'Ana Lima' });
+  assert.deepEqual(quem('Predial'), [null, true], 'Ana não está na Predial');
+  const predial = convidado.todas.find((entrada) => entrada.nome === 'Predial');
+  await predial.estado.sair();
+  await predial.estado.editar((doc, c) => salvarPessoa(doc, 'z1', { nome: 'Zeca', telefone: '' }, c));
+  await predial.estado.conectar({ ...github.dados, caminho: 'propria.json' }, 'https://ex.test/app/');
+  await convidado.ajustarIdentidades();
+  assert.deepEqual(quem('Predial'), [null, false], 'a escala nova é deste aparelho: sem trava');
+  assert.deepEqual(quem('Eletrônica'), ['e1', true], 'e a Eletrônica continua com Ana');
 });

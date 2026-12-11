@@ -127,18 +127,33 @@
  * uso do convite gravado ao mesmo tempo em outro aparelho. Pessoas, dias e
  * ajustes continuam com o mesmo sentido, e `leitura` continua 1. O PWA 0.6.x
  * recusa o formato 9 e para de sincronizar, sem gravar, até ser atualizado.
+ *
+ * O FORMATO 10
+ * ------------
+ * Soma `identidades`: quem usa o aparelho de cada convite (a licença), que
+ * quem convida muda depois de emitido, um registro por id de convite
+ * ({ pessoa, ninguem, t, por }), na escala principal da licença, onde a pessoa
+ * existe (dominio/identidades.js). `pessoa` trava o aparelho nela; `ninguem`
+ * o trava sem pessoa da escala ("Ninguém em especial"); os dois vazios deixam
+ * quem usa o aparelho escolher o próprio nome. Mora fora de `convites` e de
+ * `acessos`: com o registro de acesso, a mudança de pessoa num aparelho e a de
+ * acesso noutro disputariam um carimbo só. O registro do convite ganha também
+ * o `ninguem` da emissão, gravado só quando é verdadeiro (o registro de antes
+ * fica igual). Pessoas, dias e ajustes continuam com o mesmo sentido, e
+ * `leitura` continua 1. O PWA 0.7.x recusa o formato 10 e para de
+ * sincronizar, sem gravar, até ser atualizado.
  */
 import { PERMISSOES_DO_CONVITE, arquivoDaEquipe, lerArquivoDaEquipe } from './convite.js';
 import { diasDoMes, diasEntre, ehChave, ehHora, ehMes } from './datas.js';
 
 /** A versão do formato que este app lê e grava. */
-export const FORMATO = 9;
+export const FORMATO = 10;
 
 const CONJUNTO_PERMISSOES_CONVITE = new Set(PERMISSOES_DO_CONVITE);
 
 /**
  * A menor versão de quem só lê o documento (o widget, que lê pessoas, dias e
- * ajustes): do formato 2 ao 9, esses três não mudaram desde o formato 1.
+ * ajustes): do formato 2 ao 10, esses três não mudaram desde o formato 1.
  */
 export const LEITURA = 1;
 
@@ -211,6 +226,7 @@ export function documentoVazio() {
     formato: FORMATO, leitura: LEITURA, pessoas: {}, dias: {}, ajustes: null,
     pedidos: {}, propostas: {}, aceites: {}, ausencias: {}, feriados: {},
     propostaHora: null, aceitesHora: {}, convites: {}, exportacao: null, acessos: {}, vinculos: {}, descricoes: {},
+    identidades: {},
   };
 }
 
@@ -489,6 +505,11 @@ function normalizarConvite(id, bruto) {
   if (typeof oculto !== 'boolean') return null;
   if (oculto && !bruto.revogado) return null;
 
+  // O "Ninguém em especial" (formato 10): só sem pessoa e sem Super administrador. O falso não é gravado.
+  const ninguem = bruto.ninguem === undefined ? false : bruto.ninguem;
+  if (typeof ninguem !== 'boolean') return null;
+  if (ninguem && (pessoa !== null || bruto.superAdmin)) return null;
+
   return {
     pessoa,
     nome: nomeLimpo(bruto.nome),
@@ -501,6 +522,7 @@ function normalizarConvite(id, bruto) {
     revogado: bruto.revogado,
     revogadoEm: bruto.revogado ? bruto.revogadoEm : null,
     oculto,
+    ...(ninguem ? { ninguem: true } : {}),
     ...carimboDe(bruto),
   };
 }
@@ -575,9 +597,22 @@ function normalizarDescricao(id, bruto) {
 }
 
 /**
- * As coleções dos formatos 2 a 9 e quem confere cada registro, a chave junto:
+ * Quem usa o aparelho de um convite (formato 10): `pessoa` é id ou null,
+ * `ninguem` é booleano, e os dois juntos tiram o registro inteiro: o aparelho
+ * não saberia qual vale. Uma pessoa que não é id também sai inteira, em vez de
+ * virar "qualquer pessoa", que destravaria o aparelho.
+ */
+function normalizarIdentidade(id, bruto) {
+  if (!ehId(id) || !ehObjeto(bruto) || typeof bruto.ninguem !== 'boolean') return null;
+  if (bruto.pessoa !== null && !ehId(bruto.pessoa)) return null;
+  if (bruto.pessoa !== null && bruto.ninguem) return null;
+  return { pessoa: bruto.pessoa, ninguem: bruto.ninguem, ...carimboDe(bruto) };
+}
+
+/**
+ * As coleções dos formatos 2 a 10 e quem confere cada registro, a chave junto:
  * na proposta e no aceite, ela diz o mês; no feriado, o dia; em aceitesHora, a pessoa;
- * em acessos e em descricoes, o convite; no vínculo, a pessoa e o arquivo da outra equipe.
+ * em acessos, descricoes e identidades, o convite; no vínculo, a pessoa e o arquivo da outra equipe.
  */
 const COLECOES_NOVAS = [
   ['pedidos', normalizarPedido],
@@ -590,6 +625,7 @@ const COLECOES_NOVAS = [
   ['acessos', normalizarAcesso],
   ['vinculos', normalizarVinculo],
   ['descricoes', normalizarDescricao],
+  ['identidades', normalizarIdentidade],
 ];
 
 /**
@@ -751,6 +787,7 @@ export function maiorCarimbo(documento) {
     ...Object.values(documento.acessos).map((registro) => registro.t),
     ...Object.values(documento.vinculos).map((registro) => registro.t),
     ...Object.values(documento.descricoes).map((registro) => registro.t),
+    ...Object.values(documento.identidades).map((registro) => registro.t),
   ];
   return Math.max(0, ...carimbos);
 }

@@ -44,7 +44,7 @@ import { criarCarrosselHorizontal } from '../gesto.js';
 import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { avatar } from '../pessoa.js';
 import { esperandoVoce } from '../pedido.js';
-import { adminAtivo, podeVer } from '../permissoes.js';
+import { adminAtivo, podeEscolherUsuario, podeVer } from '../permissoes.js';
 import { faixasDasPropostas } from '../proposta.js';
 import { linhaDeSincronia } from '../sincronia.js';
 import { faixaDosConflitos } from '../vinculo.js';
@@ -309,7 +309,8 @@ function meusDias(ctx) {
   const eu = estado.aparelho.eu;
   const documento = estado.documento;
   if (!eu || !documento.pessoas[eu] || documento.pessoas[eu].removida) {
-    if (ctx.equipes?.ehSuperAdmin) return null;
+    // O Super administrador não precisa de pessoa, e o aparelho travado pelo convite não a escolhe em Ajustes.
+    if (ctx.equipes?.ehSuperAdmin || !podeEscolherUsuario(ctx)) return null;
     return h('p', { class: 'apoio-texto' }, 'Diga em Ajustes quem usa este aparelho para ver aqui os seus próximos dias. ',
       h('a', { href: '#/ajustes/aparelho' }, 'Abrir Ajustes'));
   }

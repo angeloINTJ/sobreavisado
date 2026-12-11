@@ -436,6 +436,28 @@ test('estado: sair apaga a conexão e a cópia local, e mantém o id do aparelho
   assert.equal((await armazem.ler('aparelho')).id, id);
 });
 
+// Controle negativo: sair sem zerar quem usa o aparelho. A trava do convite desta escala (formato 10) ficaria no
+// aparelho fora dela, e a equipe que ligasse outra escala não deixaria escolher a pessoa.
+test('estado: sair tira quem usa o aparelho e a trava, também numa equipe com prefixo', async () => {
+  const github = criarGitHubFalso();
+  for (const prefixo of ['', 'equipe:x:']) {
+    const armazem = new ArmazemNaMemoria();
+    const a = new Estado({ armazem, fetch: github.fetch, relogio, prefixo });
+    await a.carregar();
+    await a.editar((doc, c) => salvarPessoa(doc, 'ana', { nome: 'Ana' }, c));
+    await a.conectar(conexaoDo(github, `sair-${prefixo || 'principal'}.json`), APP);
+    await a.definirEu('ana', { travar: true });
+    await a.sair();
+    assert.deepEqual([a.aparelho.eu, a.aparelho.euTravado], [null, false], `${prefixo || 'sem prefixo'}: sem pessoa e sem trava`);
+    const guardado = prefixo === '' ? await armazem.ler('aparelho') : await armazem.ler(`${prefixo}eu`);
+    assert.ok(guardado === undefined || (guardado.eu === null && !guardado.euTravado && !guardado.travado),
+      `${prefixo || 'sem prefixo'}: e o guardado também`);
+    const outro = new Estado({ armazem, fetch: github.fetch, relogio, prefixo });
+    await outro.carregar();
+    assert.deepEqual([outro.aparelho.eu, outro.aparelho.euTravado], [null, false], `${prefixo || 'sem prefixo'}: ao abrir de novo`);
+  }
+});
+
 test('estado: trocar o token mantém a chave e a escala, e confere o token antes', async () => {
   const github = criarGitHubFalso();
   const a = await aparelho(github);
@@ -1152,4 +1174,21 @@ test('estado: a edição que devolve o mesmo documento não grava, não fica pen
   await a.editar((documento) => documento);
   assert.deepEqual(retrato(a), antes, 'o documento, a sincronia e o armazém ficam iguais');
   assert.deepEqual(avisos, []);
+});
+
+// Controles negativos: entrar destravado pelo convite "ninguém em especial", ou não levar o ninguém ao registro do uso
+// (sem ele, a lista de convites e a regra de quem usa o aparelho o tomariam por um convite aberto).
+test('estado: o convite "ninguém em especial" entra sem pessoa e travado, e o uso grava o ninguém no registro', async () => {
+  const github = criarGitHubFalso();
+  const [ana] = await escalaLigada(github, escalaDeTres(), 1);
+  const armazem = new ArmazemNaMemoria();
+  const visitante = new Estado({ armazem, fetch: github.fetch, relogio });
+  await visitante.carregar();
+  await visitante.entrarComConvite({ ...ana.conexao, id: 'cid-fora', ninguem: true });
+  assert.deepEqual([visitante.aparelho.eu, visitante.aparelho.euTravado], [null, true]);
+  assert.equal(visitante.documento.convites['cid-fora'].ninguem, true, 'o registro do uso leva o ninguém');
+  assert.equal((await remoto(github, ana)).convites['cid-fora'].ninguem, true, 'e ele sobe');
+  const deNovo = new Estado({ armazem, fetch: github.fetch, relogio });
+  await deNovo.carregar();
+  assert.deepEqual([deNovo.aparelho.eu, deNovo.aparelho.euTravado], [null, true], 'recarregado, continua sem pessoa e travado');
 });

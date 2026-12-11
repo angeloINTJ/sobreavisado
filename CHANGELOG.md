@@ -1,5 +1,40 @@
 # Mudanças
 
+## 0.8.0 — 2026-12-10
+
+**Atualize todos os aparelhos antes da primeira edição.** O formato 10 faz a 0.7.x parar de sincronizar, sem gravar nada, assim que um aparelho na 0.8.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O convite "Ninguém em especial" vai na versão 2 do link, que a 0.7.x recusa com "Atualize o app". O widget não muda (`leitura: 1`, e o link dele continua na versão 1).
+
+Pedido do dono do projeto (2026-12-10): travar quem usa o celular dentro do app. O convite já vem com a pessoa da escala, e isso deve poder mudar a partir do convite. "Ninguém em especial" deve deixar entrar um usuário de fora da escala, que não pode passar a ninguém das escalas nem das equipes. Das três perguntas, o dono escolheu: a pessoa muda pela lista de convites (com o formato novo), o "Ninguém em especial" ao lado do "Qualquer pessoa" no formulário, e o modo administrador que não solta mais a trava.
+
+O que muda:
+
+- **Formato 10 (`app/js/dominio/escala.js`, `app/js/dominio/mesclagem.js`, `app/js/dominio/identidades.js`).** Soma `identidades`: quem usa o aparelho de cada convite, que quem convidou muda depois de emitido. O registro fica na escala principal da licença, onde a pessoa existe, e a mesclagem fica com o de carimbo maior. O registro do convite ganha `ninguem`, gravado só quando é verdadeiro. Sem registro de identidade, vale o do convite. `leitura` continua 1.
+- **"Ninguém em especial" no convite (`app/js/ui/telas/conexao.js`, `app/js/dominio/convite.js`).** O formulário escolhe "Qualquer pessoa (escolhe no aparelho)", "Ninguém em especial (fora da escala)" ou uma pessoa. O "Ninguém em especial" entra sem pessoa da escala e travado, na equipe do convite e nas outras dele, mesmo onde participa. O link dele vai na versão 2. A tela de entrar diz o que ele faz quando pede confirmação.
+- **A pessoa do convite muda em "Mudar acesso".** O primeiro campo da folha é quem usa o aparelho do convite. Quem muda é quem muda o acesso naquela equipe, com as mesmas recusas: quem não concede o que o convite tem não troca a pessoa dele. A pessoa que saiu da escala não se escolhe. O título do convite na lista passa a ser o de quem usa o aparelho agora. O aparelho do convidado segue na sincronia dele, e já na entrada. Nas outras equipes do convite, ele fica na pessoa que corresponde à do convite lá, ou sem pessoa e travado. "Qualquer pessoa" destrava e mantém quem estava.
+- **O modo administrador não solta mais a trava (`app/js/ui/permissoes.js`).** Antes, ele deixava trocar a pessoa do convite pessoal em Ajustes. Agora só o convite muda quem usa o aparelho. Ajustes mostra quem é e diz por quê, sem falar do modo administrador. Agora deixa de mandar escolher em Ajustes uma pessoa que não se escolhe, e as telas que perguntariam quem usa o aparelho dizem por que não há escolha (`travaDeQuemUsa`, `textoDaTrava`). A trava da equipe só de consulta, sem pessoa, também não se solta mais pelo modo administrador.
+- **O aparelho que se destravou pelo modo administrador volta para a pessoa do convite** na primeira sincronia da 0.8.0. O convite de antes, sem registro de identidade, segue a pessoa do registro do convite.
+- **A trava não se solta por uma falha (`app/js/equipes.js`).** Enquanto a escala principal está no aparelho mas não se lê (o token, a chave, o arquivo), quem usa o aparelho fica como está. O caminho antigo destravaria o "eu" vazio de quem participa.
+- **A licença de uma equipe é a do convite na conexão dela, e não a do item da lista.** Na entrada por um convite novo numa equipe que já existe, a conexão muda antes do item, e o ajuste que roda no meio leria o convite velho. O e2e achou isso: o Super administrador voltava com a pessoa do convite pessoal de antes. O teste novo reproduz a corrida no Node, com a gravação de quem usa o aparelho atrasada como no IndexedDB. O item também guardava o id depois de "Sair da escala", e a escala que o aparelho ligasse depois nesse lugar ficaria presa ao convite de antes.
+- **Tirar a escala principal do aparelho não solta a trava (achado do revisor).** Remover a equipe principal, ou sair da escala dela, deixava as outras equipes da licença sem regra, e o caminho antigo as destravava: o convidado escolheria qualquer pessoa delas. Agora elas ficam como estão.
+- **Sair da escala tira quem usa o aparelho e a trava (`app/js/estado.js`, achado do revisor).** Como na revogação. Antes, a trava do convite ficava no lugar da equipe, e a escala ligada depois ali não deixaria escolher a pessoa; até a 0.7.1, o modo administrador era a saída.
+- **A escolha de quem usa o aparelho confere a trava antes de gravar (`app/js/ui/pessoa.js`, `app/js/ui/telas/ajustes.js`).** A trava pode chegar com uma folha aberta, que a sincronia não redesenha; a escolha, então, avisa e não grava.
+- **A tela de entrar não escreve mais "undefined" nem "false".** Quando ela pede confirmação de um convite, as faixas que não valiam (sem Super administrador, sem pessoa, a equipe que já existe) iam ao `append` nativo, que as escrevia como texto. O defeito vinha de antes, e a faixa nova do "Ninguém em especial" o aumentaria. Achado na captura do e2e.
+
+O que foi medido em 2026-12-10 na versão 0.8.0 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 818 testes em 37 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 75 passos no Chromium, 0 falhas | `npm run e2e` |
+| O e2e como controle negativo | antes da correção da corrida, falhou no passo do Super administrador: o aparelho ficava com Bruno Reis, a pessoa do convite pessoal de antes, em vez de ninguém | o e2e novo, com a regra que lia a licença no item da lista |
+| Mutações | 54 nos testes de unidade (19 do formato 10 e do domínio, 4 do link, 9 da regra do aparelho, 2 da trava mantida, 9 de por que o aparelho está travado e dos textos, 7 do título, da escolha e de quem muda a pessoa, e 4 das correções da revisão) e 7 no e2e (o link sem o "ninguém", o modo administrador que solta a trava, Agora que manda escolher a pessoa, a faixa do "ninguém" que falta, o título sem a pessoa de agora, a folha que não grava a pessoa, e a tela de entrar sem o filtro): todas fazem um teste falhar. Duas da regra do aparelho não mordiam de primeira, e os testes foram corrigidos; uma terceira era de código morto, que saiu | cada uma aplicada sozinha e desfeita; as do e2e, numa cópia do repositório |
+| As correções provadas pela reprodução | a trava mantida, a corrida da entrada e os dois achados do revisor (a principal que sai do aparelho, e sair da escala com a trava): os testes novos falham sem a correção e passam com ela | `node --test tests/equipes.test.mjs tests/estado.test.mjs` |
+| Revisão | um revisor de contexto limpo: com ressalvas. Os dois achados importantes estão corrigidos acima, e o de um link montado à mão sem o id do convite ficou registrado como limite (`docs/PLANO.md` §9) | a leitura do diff, e os achados executados numa cópia |
+| O que não tem teste automático | a conferência da trava na escolha de quem usa o aparelho com a folha aberta, e a leitura da licença pela conexão em `travaDeQuemUsa` (a mesma da regra, que tem teste) | lidas |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `npm run vetores && git diff --exit-code -- tests/vetores` |
+| O widget | não muda: `android/`, `app/widget/` e `tests/vetores/` são os da 0.7.1, e o APK publicado continua o `0.7.0` | `git diff main` |
+
 ## 0.7.1 — 2026-12-10
 
 Dois pedidos do dono do projeto (2026-12-10): tirar as ações do GitHub do Node 20 e, na edição do mês da Escala livre, limpar um dia com um toque. Nenhuma mudança no formato da escala: a 0.7.0 e a 0.7.1 sincronizam juntas.

@@ -42,8 +42,9 @@ import { faixaDaHora, podeEditarEquipe } from '../hora.js';
 import { RESUMO_LICENCA, TEXTO_LICENCA_MIT, textoAvisosDeTerceiros } from '../licenca.js';
 import { CATEGORIAS_DE_AJUSTES, VERSAO } from '../menu.js';
 import {
-  acessoIndisponivel, adminAtivo, listarPermissoesDaEquipe, podeEscolherUsuario, podeUsarAdmin, podeVer,
+  acessoIndisponivel, adminAtivo, listarPermissoesDaEquipe, podeEscolherUsuario, podeUsarAdmin, podeVer, travaDeQuemUsa,
 } from '../permissoes.js';
+import { textoDaTrava } from '../pessoa.js';
 import {
   CORES_DE_DESTAQUE, TEMAS, corDeDestaque, definirModoAdmin, escolherCorDeDestaque, escolherTema, modoAdmin,
   temaEscolhido,
@@ -226,7 +227,11 @@ function grupoDaEscala(ctx) {
     const adminOuUnica = adminAtivo(ctx) || ordemDoRodizio(docAtual).length <= 1;
     const eu = estado.aparelho.eu;
     if (horaMudou && !adminOuUnica && (!eu || !ordemDoRodizio(docAtual).includes(eu))) {
-      mostrarErros(formulario, { horaPassagem: 'Escolha quem usa este aparelho em "Este aparelho" para propor a mudança de hora.' });
+      mostrarErros(formulario, {
+        horaPassagem: podeEscolherUsuario(ctx)
+          ? 'Escolha quem usa este aparelho em "Este aparelho" para propor a mudança de hora.'
+          : 'Só quem está no revezamento propõe a mudança de hora, e quem usa este aparelho não está nele.',
+      });
       return;
     }
 
@@ -271,6 +276,12 @@ function grupoDaEscala(ctx) {
 function grupoDoAparelho(ctx) {
   const { estado } = ctx;
   const eu = h('select', { name: 'eu', onchange: async () => {
+    // A trava pode ter chegado depois de a tela se desenhar: só o convite muda quem usa o aparelho.
+    if (!podeEscolherUsuario(ctx)) {
+      avisar('O convite deste aparelho passou a travar quem o usa. Para mudar, peça a quem convidou você.');
+      ctx.navegar(location.hash || '#/ajustes/aparelho');
+      return;
+    }
     await estado.definirEu(eu.value || null);
     avisar(eu.value ? 'Pronto: a tela Agora mostra os seus próximos dias.' : 'Este aparelho não está ligado a ninguém.');
   } },
@@ -317,12 +328,13 @@ function grupoDoAparelho(ctx) {
   if (!podeEditar) {
     blocoQuemUsa = null;
   } else if (!podeEscolher) {
-    blocoQuemUsa = h('div', { class: 'campo' },
+    // Travado pelo convite: só ele muda quem usa o aparelho, e o modo administrador não solta a trava.
+    const trava = travaDeQuemUsa(ctx);
+    const texto = textoDaTrava(trava, trava === 'pessoa' ? nomeDe(estado.documento, estado.aparelho.eu) : '');
+    blocoQuemUsa = texto && h('div', { class: 'campo' },
       h('span', { class: 'campo-rotulo' }, `Quem usa este aparelho${sufixo}`),
-      h('p', { class: 'corpo-texto' }, h('strong', {}, nomeDe(estado.documento, estado.aparelho.eu))),
-      h('p', { class: 'campo-ajuda' }, podeAdmin
-        ? 'Validado pelo convite pessoal. Para trocar, abra outro convite ou ative o modo administrador.'
-        : 'Validado pelo convite pessoal.'));
+      h('p', { class: 'corpo-texto' }, h('strong', {}, texto.quem)),
+      h('p', { class: 'campo-ajuda' }, texto.porque));
   } else {
     blocoQuemUsa = campo({
       id: 'ajuste-eu',

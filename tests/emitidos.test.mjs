@@ -8,7 +8,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { dataHoraCurta } from '../app/js/dominio/textos.js';
-import { decisaoDaDescricao, resumoDoConvite, tituloDoConvite } from '../app/js/ui/emitidos.js';
+import { ehId } from '../app/js/dominio/escala.js';
+import {
+  NINGUEM_EM_ESPECIAL, VALOR_DO_NINGUEM, decisaoDaDescricao, escolhaDaIdentidade, identidadeDaEscolha, resumoDoConvite,
+  tituloDoConvite,
+} from '../app/js/ui/emitidos.js';
 
 const DOCUMENTO = Object.freeze({
   pessoas: Object.freeze({
@@ -57,4 +61,36 @@ test('emitidos: a folha grava onde falta, não grava o que já está, e não sob
   assert.equal(decisaoDaDescricao({ nova: 'B', deAbertura: 'A', agora: ['B', 'B'] }), 'igual',
     'quem digitou o mesmo texto que chegou não tem o que gravar');
   assert.equal(decisaoDaDescricao({ nova: '', deAbertura: 'A', agora: ['A'] }), 'gravar', 'apagar é gravar a lápide');
+});
+
+const PRINCIPAL = Object.freeze({
+  pessoas: Object.freeze({
+    bruno: Object.freeze({ nome: 'Bruno Reis', telefone: '', foto: null, ordem: 0, removida: false, t: 1, por: 'a' }),
+    diego: Object.freeze({ nome: 'Diego Alves', telefone: '', foto: null, ordem: 1, removida: false, t: 1, por: 'a' }),
+  }),
+});
+
+// Controles negativos: o título que fica no da emissão depois de a pessoa mudar, ou que lê o nome da pessoa na escala
+// da lista (a extra), e não na principal, onde ela existe.
+test('emitidos: o título segue quem usa o aparelho do convite agora, lido da escala principal', () => {
+  const pessoal = convite({ pessoa: 'bruno' });
+  assert.equal(tituloDoConvite(DOCUMENTO, pessoal, { identidade: { pessoa: 'diego', ninguem: false }, documento: PRINCIPAL }), 'Diego Alves');
+  assert.equal(tituloDoConvite(DOCUMENTO, pessoal, { identidade: { pessoa: null, ninguem: true }, documento: PRINCIPAL }), NINGUEM_EM_ESPECIAL);
+  assert.equal(tituloDoConvite(DOCUMENTO, pessoal, { identidade: { pessoa: null, ninguem: false }, documento: PRINCIPAL }), 'Convite aberto');
+  const extra = convite({ nome: 'Bruno Reis (consulta)' });
+  assert.equal(tituloDoConvite({ pessoas: {} }, extra, { identidade: { pessoa: 'diego', ninguem: false }, documento: PRINCIPAL }), 'Diego Alves',
+    'na extra, o nome vem da principal');
+  assert.equal(tituloDoConvite(DOCUMENTO, convite({ nome: 'Ninguém em especial', ninguem: true })), NINGUEM_EM_ESPECIAL, 'sem a principal, o registro');
+  assert.equal(tituloDoConvite(DOCUMENTO, convite({ superAdmin: true }), { identidade: null, documento: PRINCIPAL }), 'Super administrador');
+});
+
+// Controles negativos: um valor de "ninguém" que pudesse ser o id de uma pessoa, ou a ida e a volta que perdem o ninguém.
+test('emitidos: o seletor de quem usa o aparelho do convite vai e volta pela identidade', () => {
+  assert.equal(ehId(VALOR_DO_NINGUEM), false, 'o valor do ninguém nunca é o id de uma pessoa');
+  for (const identidade of [{ pessoa: 'bruno', ninguem: false }, { pessoa: null, ninguem: true }, { pessoa: null, ninguem: false }]) {
+    assert.deepEqual(identidadeDaEscolha(escolhaDaIdentidade(identidade)), identidade, JSON.stringify(identidade));
+  }
+  assert.equal(escolhaDaIdentidade({ pessoa: null, ninguem: true }), VALOR_DO_NINGUEM);
+  assert.equal(escolhaDaIdentidade({ pessoa: null, ninguem: false }), '');
+  assert.deepEqual(identidadeDaEscolha(''), { pessoa: null, ninguem: false });
 });

@@ -271,10 +271,10 @@ const LEGENDA_DO_FERIADO = 'Número sublinhado: feriado.';
 const NOTA_DO_SALDO = 'O saldo compara os dias de cada um nos últimos 12 meses com a parte justa: cada dia se divide entre quem estava disponível nele. Férias e dias indisponíveis não contam contra ninguém.';
 const LEGENDA_DO_CONSTRUTOR = 'Toque num dia para trocar a pessoa: o dia fica fixo, com o alfinete. Sugerir de novo refaz só os dias soltos.';
 const FALHA_AO_GUARDAR_AJUSTES = 'Não foi possível guardar os ajustes neste aparelho. Libere espaço no navegador, ou saia do modo anônimo, e tente de novo.';
-/** As partes do documento do formato 9, escritas à mão: o que o app guarda, e nada além. */
-const CHAVES_DO_FORMATO_9 = [
+/** As partes do documento do formato 10, escritas à mão: o que o app guarda, e nada além. */
+const CHAVES_DO_FORMATO_10 = [
   'aceites', 'aceitesHora', 'acessos', 'ajustes', 'ausencias', 'convites', 'descricoes', 'dias', 'exportacao', 'feriados', 'formato',
-  'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas', 'vinculos',
+  'identidades', 'leitura', 'pedidos', 'pessoas', 'propostaHora', 'propostas', 'vinculos',
 ];
 
 /** As páginas abertas, para a captura de tela de quando um passo falha. */
@@ -890,7 +890,7 @@ async function principal() {
       assert.ok(documento.aceites[`${mesA}/${ana}`], 'quem monta conta como tendo aceitado');
       assert.deepEqual(documento.propostas[mesA].dias, sugestao, 'o gravado é a sugestão do domínio (os dias encerrados, sem ninguém, vêm da escala aceita)');
       assert.deepEqual(abertos.filter((dia) => documento.propostas[mesA].dias[dia] === null), [], 'a sugestão põe alguém em cada dia que ainda não acabou');
-      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_9, 'o documento guardado tem só as partes do formato 9');
+      assert.deepEqual(Object.keys(documento).sort(), CHAVES_DO_FORMATO_10, 'o documento guardado tem só as partes do formato 10');
 
       // Com um dia só por acabar, ele pode ser de quem montou: aí ninguém mais precisa aceitar, e a escala vale na
       // hora, sem GitHub (ui/proposta.js, FAZER VALER SEM GITHUB). Quem está envolvido não muda com a proposta
@@ -936,7 +936,7 @@ async function principal() {
       await a.getByRole('heading', { level: 1, name: `Proposta de ${tituloDe(mesB).toLocaleLowerCase('pt-BR')}` }).waitFor();
       const depois = await lerDoArmazem(a, 'documento');
       assert.deepEqual(depois.propostas[mesB].dias, sugestao, 'os dias são os da sugestão do domínio');
-      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_9, 'o documento guardado tem só as partes do formato 9');
+      assert.deepEqual(Object.keys(depois).sort(), CHAVES_DO_FORMATO_10, 'o documento guardado tem só as partes do formato 10');
 
       // Sem GitHub, ninguém mais vê a proposta: a tela não oferece "Pedir aceite", e diz o que fazer.
       for (const [nome, texto] of [['Ana Lima', 'Aceitou'], ['Bruno Reis', 'Falta aceitar'], ['Carla Dias', 'Falta aceitar']]) {
@@ -3411,7 +3411,7 @@ async function principal() {
         assert.equal(await dRestrito.getByLabel('Modo administrador').isChecked(), false);
 
         await dRestrito.goto(`${base}#/ajustes`);
-        await dRestrito.getByText('Validado pelo convite pessoal.').waitFor();
+        await dRestrito.getByText('Validado pelo convite pessoal. Para mudar, peça a quem convidou você.', { exact: true }).waitFor();
         assert.equal(new URL(dRestrito.url()).hash, '#/ajustes/aparelho', '#/ajustes normaliza para #/ajustes/aparelho');
         assert.equal(await dRestrito.getByLabel('Quem usa este aparelho').count(), 0, 'o seletor fica travado');
         assert.equal(await dRestrito.getByLabel('Modo administrador').count(), 0, 'modo administrador não aparece sem permissão');
@@ -3514,15 +3514,18 @@ async function principal() {
         await ctxSuper.close();
       }
 
-      // Agora com convite que inclui a permissão de Modo administrador.
+      // Agora com convite que inclui a permissão de Modo administrador: ele libera a edição, mas não solta a pessoa do
+      // convite, que só o convite muda.
       const { contexto: ctxAdmin, pagina: dAdmin } = await abrirContextoD();
       try {
         await dAdmin.goto(achadoAdmin[0]);
         await dAdmin.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
         await dAdmin.goto(`${base}#/ajustes/aparelho`);
         await dAdmin.getByLabel('Modo administrador').check();
-        await dAdmin.getByLabel('Quem usa este aparelho').waitFor();
-        assert.equal(await dAdmin.getByLabel('Quem usa este aparelho').locator('option:checked').innerText(), 'Bruno Reis');
+        await avisoDe(dAdmin, 'Modo administrador ativado neste aparelho.').waitFor();
+        await dAdmin.getByText('Validado pelo convite pessoal. Para mudar, peça a quem convidou você.', { exact: true }).waitFor();
+        await dAdmin.getByText('Bruno Reis', { exact: true }).waitFor();
+        assert.equal(await dAdmin.getByLabel(/Quem usa este aparelho/).count(), 0, 'o modo administrador não solta a pessoa do convite');
 
         await dAdmin.getByLabel('Equipe', { exact: true }).selectOption({ label: 'Predial' });
         await dAdmin.goto(`${base}#/pessoas`);
@@ -4113,7 +4116,7 @@ async function principal() {
         assert.equal(bruto.includes(segredo), false, `"${segredo}" não vai às claras para o GitHub`);
       }
       const remoto = await decifrar(deBase64Url(conexao.chave), JSON.parse(bruto));
-      assert.equal(remoto.formato, 9, 'documento remoto gravado no formato 9');
+      assert.equal(remoto.formato, 10, 'documento remoto gravado no formato 10');
       assert.equal(remoto.exportacao?.area, 'MANUTENÇÃO');
       assert.equal(remoto.exportacao?.codigo, '0123');
       assert.match(remoto.exportacao?.logo || '', /^data:image\/jpeg;base64,/, 'logo JPEG salvo cifrado no JSON da equipe');
@@ -4728,7 +4731,7 @@ async function principal() {
       const [naEletronica, naPredial] = await descricoesNoGitHub();
       assert.deepEqual([naEletronica?.texto, naPredial?.texto], [texto, texto], 'a descrição sobe nas duas escalas do convite');
       for (const caminho of ['escala.json', 'predial.json']) {
-        assert.equal((await noArquivo(caminho, caminho === 'escala.json' ? conexaoE.chave : conexaoP.chave)).formato, 9, `${caminho} no formato 9`);
+        assert.equal((await noArquivo(caminho, caminho === 'escala.json' ? conexaoE.chave : conexaoP.chave)).formato, 10, `${caminho} no formato 10`);
         assert.equal(github.arquivos.get(caminho).conteudo.includes('Celular novo'), false, `a descrição não vai às claras em ${caminho}`);
       }
 
@@ -4806,6 +4809,124 @@ async function principal() {
         noSummary: document.activeElement?.tagName === 'SUMMARY', contorno: getComputedStyle(document.activeElement).outlineStyle,
       }));
       assert.deepEqual(foco, { noSummary: true, contorno: 'solid' }, 'o summary focado pelo teclado mostra o anel');
+    });
+
+    await passo('quem usa o aparelho do convite: "Ninguém em especial" entra sem pessoa e travado, nem o modo administrador solta; Mudar acesso põe Ana Lima, "Qualquer pessoa" destrava, e o convidado segue na sincronia', async () => {
+      const { eletronica, predial, conexaoE, conexaoP, ana } = duas;
+      await escolherEquipe(a, 'Eletrônica');
+      const NINGUEM = 'Ninguém em especial (fora da escala)';
+      const link = await conviteDeA({ pessoa: NINGUEM, permissoes: ['Modo administrador'], extras: [{ nome: 'Predial', acesso: 'participa' }] });
+      await a.getByText('Ao abrir este link, o app entra sem pessoa da escala e não deixa escolher uma, nem nas outras equipes do convite.', { exact: true }).waitFor();
+      // A carga crua do link: a versão 2, que o app de antes da 0.8.0 recusa (ele entraria destravado), com o ninguém e sem pessoa.
+      const carga = JSON.parse(Buffer.from(link.slice(link.indexOf('#convite=') + '#convite='.length), 'base64url').toString('utf8'));
+      assert.deepEqual([carga.v, carga.ninguem, Object.hasOwn(carga, 'pessoa')], [2, true, false], 'o link vai na versão 2, com o ninguém');
+      const { id } = lerConvite(link);
+      await esperarEquipeSemPendencia(a, predial.prefixo, 'o registro do convite subiu na Predial');
+      const [registroE, registroP] = [(await noArquivo('escala.json', conexaoE.chave)).convites[id], (await noArquivo('predial.json', conexaoP.chave)).convites[id]];
+      assert.deepEqual([registroE.ninguem, registroE.pessoa, registroE.nome], [true, null, 'Ninguém em especial'], 'o registro da principal');
+      assert.deepEqual([registroP.ninguem, registroP.nome], [true, 'Ninguém em especial (consulta)'], 'e o da extra');
+
+      // O convidado entra sem pessoa e travado nas duas equipes; Agora não manda escolher a pessoa, e Ajustes diz por quê.
+      const { contexto: contextoT, pagina: t } = await abrirAparelho(navegador, base, problemas, { nome: 'T' });
+      await t.goto(link);
+      await t.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      assert.equal(await t.getByText('Diga em Ajustes quem usa este aparelho', { exact: false }).count(), 0, 'Agora não manda escolher a pessoa');
+      const listaT = (await lerDoArmazem(t, 'equipes')).lista;
+      const [prefixoE, prefixoP] = ['Eletrônica', 'Predial'].map((nome) => listaT.find((item) => item.nome === nome).prefixo);
+      // A primeira equipe guarda quem usa o aparelho em "aparelho" ({eu, euTravado}); as outras, em "<prefixo>eu" ({eu, travado}).
+      const quemUsa = async (prefixo) => {
+        if (prefixo === '') {
+          const { eu, euTravado } = await lerDoArmazem(t, 'aparelho');
+          return [eu, euTravado];
+        }
+        const { eu, travado } = await lerDoArmazem(t, `${prefixo}eu`);
+        return [eu, travado];
+      };
+      assert.deepEqual([await quemUsa(prefixoE), await quemUsa(prefixoP)], [[null, true], [null, true]], 'sem pessoa e travado nas duas');
+      const SEM_PESSOA = 'O convite deste aparelho não o liga a ninguém da escala. Para mudar, peça a quem convidou você.';
+      const PESSOAL = 'Validado pelo convite pessoal. Para mudar, peça a quem convidou você.';
+      const conferirTravado = async (equipe, quem, porque) => {
+        await escolherEquipe(t, equipe);
+        const bloco = t.locator('.campo').filter({ has: t.getByText(`Quem usa este aparelho (${equipe})`, { exact: true }) });
+        await bloco.getByText(quem, { exact: true }).waitFor();
+        await bloco.getByText(porque, { exact: true }).waitFor();
+        assert.equal(await t.getByLabel(/Quem usa este aparelho/).count(), 0, `${equipe}: sem o campo de escolher`);
+      };
+      await conferirTravado('Predial', 'Ninguém em especial', SEM_PESSOA);
+      await conferirTravado('Eletrônica', 'Ninguém em especial', SEM_PESSOA);
+      await t.getByLabel('Modo administrador', { exact: true }).check();
+      await avisoDe(t, 'Modo administrador ativado neste aparelho.').waitFor();
+      await conferirTravado('Eletrônica', 'Ninguém em especial', SEM_PESSOA);
+      await semAviso(t);
+      await capturar(t, '28a-ninguem-em-especial');
+
+      // A sabe do uso antes de gravar (sem isso, a gravação dele levaria um 409), e muda a pessoa para Ana Lima.
+      await a.goto(`${base}#/convite`);
+      await a.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => (await documentoDe(a, eletronica.prefixo)).convites[id].usadoPor !== null, 'A soube do uso do convite', 15_000);
+      await esperarEquipeSemPendencia(a, predial.prefixo, 'a Predial de A em dia');
+      const linha = a.locator('.convite-linha').filter({ has: a.locator('summary', { hasText: 'Ninguém em especial · ' }) });
+      await abrirConvite(linha);
+      await linha.getByRole('button', { name: 'Mudar acesso' }).click();
+      const folha = a.locator('dialog.folha');
+      await folha.getByRole('heading', { name: 'Mudar o acesso do convite sem pessoa' }).waitFor();
+      const seletor = folha.getByLabel('Quem usa o aparelho do convite', { exact: true });
+      assert.equal(await seletor.locator('option:checked').innerText(), NINGUEM, 'a folha abre com quem usa agora');
+      await folha.getByText('O aparelho do convite fica sem pessoa da escala, aqui e nas outras equipes do convite.', { exact: true }).waitFor();
+      await seletor.selectOption({ label: 'Ana Lima' });
+      await folha.getByText('O aparelho do convite fica com Ana Lima, sem deixar trocar.', { exact: true }).waitFor();
+      await capturar(a, '28b-mudar-pessoa');
+      await folha.getByRole('button', { name: 'Salvar acesso' }).click();
+      const SALVO = 'Convite salvo. O aparelho que entrou por ele passa a seguir a mudança na próxima sincronia dele.';
+      await avisoDe(a, SALVO).waitFor();
+      await folha.waitFor({ state: 'detached' });
+      const identidadeNoGitHub = async () => {
+        const registro = (await noArquivo('escala.json', conexaoE.chave)).identidades[id];
+        return registro && { pessoa: registro.pessoa, ninguem: registro.ninguem };
+      };
+      assert.deepEqual(await identidadeNoGitHub(), { pessoa: ana, ninguem: false }, 'a pessoa nova no GitHub, antes do aviso');
+      assert.equal(Object.hasOwn((await noArquivo('predial.json', conexaoP.chave)).identidades, id), false, 'ela mora só na principal');
+      const aberto = a.locator('.convite-linha').filter({ has: a.locator('details[open]') });
+      assert.ok((await aberto.locator('summary').innerText()).trim().startsWith('Ana Lima · '), 'o item leva o nome de quem usa agora');
+
+      // O convidado sincroniza: Ana nas duas equipes (na Predial, a mesma Ana), e travado.
+      await t.goto(base);
+      await t.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => (await quemUsa(prefixoE))[0] === ana, 'a pessoa nova chegou ao convidado', 15_000);
+      assert.deepEqual([await quemUsa(prefixoE), await quemUsa(prefixoP)], [[ana, true], [ana, true]], 'Ana, travada, nas duas');
+      await conferirTravado('Eletrônica', 'Ana Lima', PESSOAL);
+      await conferirTravado('Predial', 'Ana Lima', PESSOAL);
+
+      // "Qualquer pessoa": o convidado destrava e fica com quem estava, e pode trocar em Ajustes.
+      await semAviso(a);
+      await aberto.getByRole('button', { name: 'Mudar acesso' }).click();
+      await folha.getByRole('heading', { name: 'Mudar o acesso de Ana Lima' }).waitFor();
+      await folha.getByLabel('Quem usa o aparelho do convite', { exact: true }).selectOption({ label: 'Qualquer pessoa (escolhe no aparelho)' });
+      await folha.getByRole('button', { name: 'Salvar acesso' }).click();
+      await avisoDe(a, SALVO).waitFor();
+      await folha.waitFor({ state: 'detached' });
+      assert.deepEqual(await identidadeNoGitHub(), { pessoa: null, ninguem: false }, 'qualquer pessoa, no GitHub');
+      await t.goto(base);
+      await t.locator('.topo-direita').getByRole('button', { name: 'Sincronizar agora' }).click();
+      await esperarAte(async () => (await quemUsa(prefixoE))[1] === false, 'o convidado destravou', 15_000);
+      assert.deepEqual(await quemUsa(prefixoE), [ana, false], 'destravado, com quem estava');
+      await escolherEquipe(t, 'Eletrônica');
+      const campoDoEu = t.getByLabel('Quem usa este aparelho (Eletrônica)', { exact: true });
+      assert.equal(await campoDoEu.locator('option:checked').innerText(), 'Ana Lima', 'e o campo de escolher volta, com Ana');
+
+      // Outro convite "Ninguém em especial" no aparelho destravado: a tela de entrar diz o que ele faz antes de aplicar.
+      const outro = await conviteDeA({ pessoa: NINGUEM, permissoes: [] });
+      await t.goto(outro);
+      await t.getByRole('heading', { level: 1, name: 'Entrar na escala' }).waitFor();
+      await t.getByText('Convite sem pessoa da escala. O app entra sem nome e não deixa escolher um.', { exact: true }).waitFor();
+      // As faixas que não valem (sem Super administrador, sem pessoa) não deixam rastro: nada de "undefined" nem "false".
+      assert.doesNotMatch(await t.locator('#conteudo').innerText(), /undefined|false/, 'a tela de entrar não escreve o que não vale');
+      await capturar(t, '28c-entrar-sem-pessoa');
+      await t.getByRole('button', { name: 'Manter meu acesso' }).click();
+      await t.getByRole('heading', { level: 1, name: 'De sobreaviso agora' }).waitFor();
+      assert.deepEqual(await quemUsa(prefixoE), [ana, false], 'mantido, nada mudou');
+      await contextoT.close();
+      PAGINAS.delete('T');
     });
 
     await passo('nenhuma exceção, nenhum erro de console, nenhuma violação de CSP; o único 409 é o das edições simultâneas; o relógio continuou parado', async () => {

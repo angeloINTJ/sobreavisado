@@ -254,3 +254,31 @@ test('convite: o arquivo da equipe tem dono e repositório em minúsculas, como 
     { dono: 'angelo', repo: 'sobreavisado-dados', caminho: 'Equipes/Predial.json' });
   assert.equal(lerArquivoDaEquipe('Angelo/sobreavisado-dados/predial.json'), null, 'a forma com maiúsculas não é a da identidade');
 });
+
+/** A versão gravada no código do convite, lida direto do base64. */
+function versaoDo(codigo) {
+  return JSON.parse(new TextDecoder().decode(deBase64Url(codigo))).v;
+}
+
+// Controles negativos: o link "ninguém em especial" na versão 1 (o app 0.7.x o leria e entraria destravado), todo link
+// na versão 2 (o widget, que lê só a 1, recusaria o "Configurar o widget"), ou o `ninguem` junto de uma pessoa.
+test('convite: "ninguém em especial" vai no link da versão 2, e o resto continua na 1', () => {
+  const semPessoa = { ...DADOS, ninguem: true, equipe: 'Eletrônica' };
+  const codigo = criarConvite(semPessoa);
+  assert.equal(versaoDo(codigo), 2, 'o app de antes recusa o convite e pede para atualizar, em vez de entrar destravado');
+  assert.deepEqual(lerConvite(codigo), semPessoa);
+  assert.equal(versaoDo(criarConvite(DADOS)), 1, 'o convite sem o ninguém continua na versão 1');
+  assert.equal(versaoDo(criarConvite({ ...DADOS, pessoa: 'bruno', pessoaNome: 'Bruno Reis' })), 1);
+  const comPessoa = lerConvite(linkDoConvite({ ...DADOS, pessoa: 'bruno', pessoaNome: 'Bruno Reis', ninguem: true }));
+  assert.equal(comPessoa.pessoa, 'bruno');
+  assert.equal(Object.hasOwn(comPessoa, 'ninguem'), false, 'com uma pessoa, o ninguém não vai');
+  const comSuper = lerConvite(linkDoConvite({ ...DADOS, superAdmin: true, ninguem: true }));
+  assert.equal(comSuper.superAdmin, true);
+  assert.equal(Object.hasOwn(comSuper, 'ninguem'), false, 'o Super administrador não fica preso a ninguém');
+  assert.equal(Object.hasOwn(lerConvite(linkDoConvite({ ...DADOS, ninguem: 'sim' })), 'ninguem'), false, 'só o true vale');
+  const widget = linkParaWidget(semPessoa);
+  assert.equal(widget, linkParaWidget({ ...DADOS, equipe: 'Eletrônica' }), 'o widget não leva o ninguém');
+  assert.equal(versaoDo(widget.slice('intent://convite/'.length, widget.indexOf('#'))), 1, 'e fica na versão 1, a que o widget lê');
+  const tres = paraBase64Url(new TextEncoder().encode(JSON.stringify({ v: 3, ...DADOS })));
+  assert.throws(() => lerConvite(tres), /Atualize o app/, 'a versão 3 ainda é de um app mais novo');
+});

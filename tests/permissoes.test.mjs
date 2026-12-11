@@ -6,8 +6,9 @@ import { test } from 'node:test';
 
 import { PERMISSOES_DO_CONVITE } from '../app/js/dominio/convite.js';
 import {
-  DESCRICAO_DAS_PERMISSOES, adminPermitidoEmAlguma, equipesParaSuperAdmin, listarPermissoesDaEquipe, permissoesQuePodeConceder,
-  exigeEdicao, podeCriarSuperAdmin, podeDarAcesso, podeEditarAcesso, podeGravarAcesso, podeVer, temPermissao,
+  DESCRICAO_DAS_PERMISSOES, adminAtivo, adminPermitidoEmAlguma, equipesParaSuperAdmin, listarPermissoesDaEquipe,
+  permissoesQuePodeConceder, exigeEdicao, podeCriarSuperAdmin, podeDarAcesso, podeEditarAcesso, podeEditarPessoa, podeEscolherUsuario,
+  podeGravarAcesso, podeGravarPessoa, podeVer, temPermissao, travaDeQuemUsa,
 } from '../app/js/ui/permissoes.js';
 
 function criarCtx({ ativaId = 'e1', lista = [], euTravado = false, ehSuperAdmin = false } = {}) {
@@ -227,4 +228,129 @@ test('permissoes: o acesso de agora de uma equipe extra tem o Modo administrador
 // Controle negativo: tirar Escala livre de exigeEdicao (o editor deixaria a consulta com a Escala livre, que lá não vale).
 test('permissoes: as permissões que só valem onde o aparelho edita', () => {
   assert.deepEqual(PERMISSOES_DO_CONVITE.filter(exigeEdicao), ['escala', 'feriados', 'pessoas', 'montar', 'livre', 'convidar']);
+});
+
+/** Liga o modo administrador deste aparelho durante `fazer` (preferencias.js lê o localStorage, que o Node não tem). */
+function comModoAdmin(fazer) {
+  globalThis.localStorage = {
+    getItem: (chave) => (chave === 'sobreavisado:admin' ? '1' : null), setItem() {}, removeItem() {},
+  };
+  try {
+    fazer();
+  } finally {
+    delete globalThis.localStorage;
+  }
+}
+
+// Controles negativos: o modo administrador de volta em podeEscolherUsuario (ele soltaria a trava do convite), ou ler a
+// trava da equipe ativa quando a pergunta é sobre outra.
+test('permissoes: o modo administrador não solta quem usa o aparelho travado pelo convite', () => {
+  const equipe = (id, euTravado) => ({
+    id, nome: id, somenteLeitura: false, permissoes: null, estado: { ligada: true, aparelho: { eu: null, euTravado } },
+  });
+  const travado = criarCtx({ ativaId: 'e1', lista: [equipe('e1', true), equipe('e2', false)], euTravado: true });
+  comModoAdmin(() => {
+    assert.equal(adminAtivo(travado), true, 'o modo administrador está ligado');
+    assert.equal(podeEscolherUsuario(travado), false, 'travado, só o convite muda quem usa o aparelho');
+    assert.equal(podeEscolherUsuario(travado, 'e2'), true, 'a trava é da equipe: a outra, destravada, escolhe');
+    assert.equal(podeEscolherUsuario({ ...travado, equipes: { ...travado.equipes, ehSuperAdmin: true } }), true,
+      'o Super administrador não fica preso');
+  });
+  assert.equal(podeEscolherUsuario(travado), false, 'sem o modo administrador, também não');
+  assert.equal(podeEscolherUsuario(criarCtx({ lista: [equipe('e1', false)] })), true, 'destravado, escolhe');
+  assert.equal(podeEscolherUsuario(criarCtx({ lista: [{ ...equipe('e1', false), estado: { ligada: true } }], euTravado: true })), false,
+    'sem a trava na equipe, vale a do estado do contexto');
+});
+
+// Controles negativos: mudar a pessoa numa equipe extra (o id de lá é outro), deixar de fora as recusas do acesso (o
+// próprio convite, o Super administrador, o revogado, o teto, sem convidar), ou gravar uma pessoa que saiu da escala.
+test('permissoes: quem pode mudar a pessoa de um convite emitido, e por que não', () => {
+  const pessoas = {
+    ana: { nome: 'Ana', removida: false }, velho: { nome: 'Velho', removida: true },
+  };
+  const ctx = (permissoes, convites) => criarCtx({
+    lista: [{
+      id: 'e1', nome: 'Eletrônica', somenteLeitura: false, permissoes, conviteId: 'meu',
+      estado: { documento: { convites, acessos: {}, pessoas }, conexao: { conviteId: 'meu' } },
+    }],
+  });
+  const pleno = ctx(null, {
+    c1: convite({ nome: 'Ana', pessoa: 'ana' }), meu: convite({ nome: 'Eu' }), extra: convite({ nome: 'Ana (consulta)', perms: [] }),
+    sup: convite({ nome: 'Super administrador', superAdmin: true, perms: null }), rev: convite({ nome: 'Ana', revogado: true }),
+  });
+  assert.equal(podeEditarPessoa(pleno, 'e1', 'c1'), null);
+  assert.equal(podeEditarPessoa(pleno, 'e1', 'extra'), 'A pessoa deste convite muda na equipe em que ele foi emitido.');
+  assert.equal(podeEditarPessoa(pleno, 'e1', 'meu'), 'Este é o convite deste aparelho. Para mudar o seu acesso, peça a quem convidou você.');
+  assert.equal(podeEditarPessoa(pleno, 'e1', 'sup'), 'O acesso de Super administrador não muda. Para mudar, revogue este convite e mande outro.');
+  assert.equal(podeEditarPessoa(pleno, 'e1', 'rev'), 'Este convite foi revogado. Para dar acesso de novo, mande outro convite.');
+  const restrito = ctx(['convidar', 'widget'], { c2: convite({ nome: 'Ana', perms: ['widget', 'admin'] }) });
+  assert.equal(podeEditarPessoa(restrito, 'e1', 'c2'), 'Este convite tem Modo administrador, que você não pode conceder.',
+    'quem não concede o que o convite tem não troca a pessoa dele');
+  assert.equal(podeEditarPessoa(ctx(['widget'], { c1: convite({ nome: 'Ana' }) }), 'e1', 'c1'),
+    'Este aparelho não pode convidar nesta equipe, e por isso não muda o acesso dos convites dela.');
+
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'c1', { pessoa: 'ana', ninguem: false }), null);
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'c1', { pessoa: null, ninguem: true }), null);
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'c1', { pessoa: null, ninguem: false }), null);
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'c1', { pessoa: 'velho', ninguem: false }), 'Esta pessoa saiu da escala. Escolha outra.');
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'c1', { pessoa: 'fantasma', ninguem: false }), 'Esta pessoa saiu da escala. Escolha outra.');
+  assert.equal(podeGravarPessoa(pleno, 'e1', 'extra', { pessoa: 'ana', ninguem: false }), 'A pessoa deste convite muda na equipe em que ele foi emitido.');
+  assert.throws(() => podeGravarPessoa(pleno, 'e1', 'c1'), TypeError);
+});
+
+/**
+ * Um aparelho que entrou pela licença `lic`: a Eletrônica (e1) é a principal, com o registro sem a marca de extra, e a
+ * Predial (e2) a extra. `quem` diz, por equipe, quem usa o aparelho ([eu, travado]); `principal` e `extra`, o que muda
+ * no registro do convite de cada uma; `identidade`, o registro de quem usa o aparelho na principal (formato 10).
+ */
+function aparelhoDaLicenca({ quem = {}, principal = {}, extra = {}, identidade = null, consulta = false, semPrincipal = false } = {}) {
+  const pessoas = { ana: { nome: 'Ana', removida: false }, velho: { nome: 'Velho', removida: true } };
+  const equipe = (id, registro, somenteLeitura) => {
+    const [eu, euTravado] = quem[id] ?? [null, false];
+    return {
+      id, nome: id, somenteLeitura, permissoes: null, conviteId: 'lic',
+      estado: {
+        ligada: true, conexao: { conviteId: 'lic' }, aparelho: { eu, euTravado },
+        documento: {
+          convites: { lic: registro }, acessos: {}, pessoas,
+          identidades: identidade && id === 'e1' ? { lic: { ...identidade, t: 5, por: 'x' } } : {},
+        },
+      },
+    };
+  };
+  const lista = [
+    !semPrincipal && equipe('e1', convite({ nome: 'Ana', pessoa: null, ...principal }), false),
+    equipe('e2', convite({ nome: 'Ana (consulta)', pessoa: null, perms: [], ...extra }), consulta),
+  ].filter(Boolean);
+  return criarCtx({ ativaId: lista[0].id, lista });
+}
+
+// Controles negativos: ler a trava de outra equipe, deixar o Super administrador preso, ler o "ninguém" só do registro
+// da própria equipe (ele fica velho quando quem convidou muda a pessoa) ou só da principal (sem ela neste aparelho, o
+// registro do uso é o que há), ou chamar de consulta a pessoa que não está na escala.
+test('permissoes: por que quem usa o aparelho está travado, em cada equipe da licença', () => {
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca()), null, 'sem trava');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca({ quem: { e1: ['ana', true] } })), 'pessoa');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca({ quem: { e2: ['ana', true] } }), 'e1'), null, 'a trava é a da equipe perguntada');
+  const travadoSemPessoa = aparelhoDaLicenca({ quem: { e1: [null, true] }, principal: { ninguem: true } });
+  assert.equal(travaDeQuemUsa(travadoSemPessoa), 'ninguem');
+  assert.equal(travaDeQuemUsa({ ...travadoSemPessoa, equipes: { ...travadoSemPessoa.equipes, ehSuperAdmin: true } }), null,
+    'o Super administrador não fica preso');
+
+  const ninguemDepois = { quem: { e1: [null, true], e2: [null, true] }, identidade: { pessoa: null, ninguem: true } };
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(ninguemDepois), 'e1'), 'ninguem', 'o registro da principal diz ninguém');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(ninguemDepois), 'e2'), 'ninguem', 'e vale na extra');
+
+  const pessoaDepois = { quem: { e1: [null, true], e2: [null, true] }, extra: { ninguem: true }, identidade: { pessoa: 'velho', ninguem: false } };
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(pessoaDepois), 'e1'), 'fora', 'a pessoa do convite saiu da escala');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(pessoaDepois), 'e2'), 'fora', 'o ninguém do uso, na extra, ficou velho');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca({ ...pessoaDepois, consulta: true }), 'e2'), 'fora', 'com pessoa, não é a consulta');
+
+  const qualquer = { quem: { e2: [null, true] }, consulta: true };
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(qualquer), 'e2'), 'consulta', 'qualquer pessoa, na extra só de consulta');
+
+  const soExtra = { quem: { e2: [null, true] }, semPrincipal: true };
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca({ ...soExtra, extra: { ninguem: true } })), 'ninguem', 'sem a principal, o registro do uso');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca({ ...soExtra, consulta: true })), 'consulta');
+  assert.equal(travaDeQuemUsa(aparelhoDaLicenca(soExtra)), 'fora');
 });
