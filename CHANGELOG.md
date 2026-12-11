@@ -1,5 +1,24 @@
 # Mudanças
 
+## 0.8.1 — 2026-12-10
+
+Pedido do dono do projeto (2026-12-10): a opção de Ajustes que deixa o aparelho sem pessoa passa a se chamar "Ninguém". Nenhuma mudança no formato da escala: a 0.8.0 e a 0.8.1 sincronizam juntas.
+
+O que muda:
+
+- **"Ninguém" em Ajustes (`app/js/ui/telas/ajustes.js`).** No campo "Quem usa este aparelho", a opção que deixa o aparelho sem pessoa, e destravado, passa de "Ninguém em especial" a "Ninguém", o mesmo nome da edição do mês. "Ninguém em especial" fica só para o convite que trava o aparelho sem pessoa da escala (0.8.0), e cada nome tem um sentido só.
+
+O que foi medido em 2026-12-10 na versão 0.8.1 neste computador (Node 22.23.2):
+
+| O que | Resultado | Como |
+| --- | --- | --- |
+| Testes de unidade e portão do Ângulo | 818 testes em 37 arquivos, todos passando; Ângulo sem achado | `npm run portoes` |
+| Fluxo completo ponta a ponta | 75 passos no Chromium, 0 falhas | `npm run e2e` |
+| O e2e como controle negativo | com o rótulo antigo em Ajustes, falha ao escolher "Ninguém" no campo "Quem usa este aparelho" | o e2e novo numa cópia do repositório com a tela da 0.8.0 |
+| Prova isolada da passkey | 12 passos no Chromium, 0 falhas | `node tests/e2e/prova.e2e.mjs` |
+| Vetores do widget | iguais aos que o JavaScript gera | `npm run vetores && git diff --exit-code -- tests/vetores` |
+| O widget | não muda: o APK publicado continua o `0.7.0` | `git diff` |
+
 ## 0.8.0 — 2026-12-10
 
 **Atualize todos os aparelhos antes da primeira edição.** O formato 10 faz a 0.7.x parar de sincronizar, sem gravar nada, assim que um aparelho na 0.8.0 grava a escala: ela não conhece o formato e para, como manda a regra de formato. O convite "Ninguém em especial" vai na versão 2 do link, que a 0.7.x recusa com "Atualize o app". O widget não muda (`leitura: 1`, e o link dele continua na versão 1).

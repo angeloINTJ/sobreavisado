@@ -321,7 +321,7 @@ Onde não dá para saber se alguém viu uma mudança, o app pede o aceite de nov
 
 ## 10. Como se prova
 
-Contagens medidas em 2026-12-10, na versão **0.8.0**. `npm run portoes` roda 818 testes em 37 arquivos, todos passando, e o portão do Ângulo, sem achado.
+Contagens medidas em 2026-12-10, na versão **0.8.1**. `npm run portoes` roda 818 testes em 37 arquivos, todos passando, e o portão do Ângulo, sem achado.
 
 | O quê | Como |
 | --- | --- |
@@ -353,3 +353,4 @@ Contagens medidas em 2026-12-10, na versão **0.8.0**. `npm run portoes` roda 81
 9. A descrição do convite e a lista retraída (0.7.0): formato 9 com `descricoes`, a descrição no formulário do convite e em "Editar descrição", e a lista de convites emitidos retraída, com os botões numa grade alinhada. Feito e publicado em 2026-12-10.
 10. O toque que inverte o dia na edição do mês e as ações do GitHub no Node 24 (0.7.1). Feito e publicado em 2026-12-10.
 11. A trava de quem usa o aparelho (0.8.0): formato 10 com `identidades`, o "Ninguém em especial" no convite (link na versão 2), a pessoa do convite que muda em "Mudar acesso", e o modo administrador que não solta a trava. Feito e publicado em 2026-12-10.
+12. "Ninguém" na opção de Ajustes que deixa o aparelho sem pessoa e destravado, e "Ninguém em especial" só para o convite que trava sem pessoa (0.8.1). Feito e publicado em 2026-12-10.

@@ -623,7 +623,7 @@ async function principal() {
     const usarComo = async (pagina, rotulo) => {
       await pagina.goto(`${base}#/ajustes/aparelho`);
       await pagina.getByLabel('Quem usa este aparelho').selectOption({ label: rotulo });
-      const esperado = rotulo === 'Ninguém em especial' ? null : idDe(await lerDoArmazem(pagina, 'documento'), rotulo);
+      const esperado = rotulo === 'Ninguém' ? null : idDe(await lerDoArmazem(pagina, 'documento'), rotulo);
       await esperarAte(async () => (await lerDoArmazem(pagina, 'aparelho')).eu === esperado, `${rotulo} usa o aparelho`);
     };
     const proposta = {};
@@ -1186,8 +1186,8 @@ async function principal() {
       }
 
       // Os passos das ausências escolhem quem usa cada aparelho no próprio formulário: os dois voltam a "ninguém".
-      await usarComo(b, 'Ninguém em especial');
-      await usarComo(a, 'Ninguém em especial');
+      await usarComo(b, 'Ninguém');
+      await usarComo(a, 'Ninguém');
       await esperarAte(async () => {
         await sincronizar(a);
         // Pelo conteúdo, e não pelo texto: a efetivação acrescenta os dias no fim, e a mesclagem os põe em ordem.
@@ -1397,8 +1397,8 @@ async function principal() {
       // Os passos das ausências escolhem quem usa cada aparelho no próprio formulário: os dois voltam a "ninguém",
       // com a mesma escala (chegando no meio deles, a troca mudaria os dias de Bruno).
       await convergir('os dois aparelhos com a troca e os pedidos');
-      await usarComo(b, 'Ninguém em especial');
-      await usarComo(a, 'Ninguém em especial');
+      await usarComo(b, 'Ninguém');
+      await usarComo(a, 'Ninguém');
     });
 
     // ---- ausências: no aparelho B quem usa é Bruno, e no A é Ana. Cada um escolhe no formulário, ali mesmo.

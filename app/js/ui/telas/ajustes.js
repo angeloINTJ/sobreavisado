@@ -285,7 +285,8 @@ function grupoDoAparelho(ctx) {
     await estado.definirEu(eu.value || null);
     avisar(eu.value ? 'Pronto: a tela Agora mostra os seus próximos dias.' : 'Este aparelho não está ligado a ninguém.');
   } },
-  h('option', { value: '' }, 'Ninguém em especial'),
+  // "Ninguém": sem pessoa, e destravado. "Ninguém em especial" é só o convite que trava sem pessoa (ui/emitidos.js).
+  h('option', { value: '' }, 'Ninguém'),
   pessoasAtivas(estado.documento).map((pessoa) => h('option', { value: pessoa.id, selected: estado.aparelho.eu === pessoa.id }, pessoa.nome)));
 
   const escolhido = temaEscolhido();
